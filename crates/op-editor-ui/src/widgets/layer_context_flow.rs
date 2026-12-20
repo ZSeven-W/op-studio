@@ -217,6 +217,8 @@ fn apply_layer_context_ids(
         }
         (A::RenameLayer, T::Layer(id)) => {
             if state.start_rename_layer(id) {
+                // The canvas menu gets here with Layers folded; show the field.
+                state.editor_ui.layer_sections_collapsed.layers = false;
                 if let Some(rename) = state.ui.layer_rename.as_mut() {
                     rename.input.touch(now_ms);
                 }

@@ -194,6 +194,7 @@ impl DesktopApp {
         let snapshot = crate::ui_prefs::UiPrefsSnapshot {
             pencil_cursor: ui.pencil_cursor_style,
             agent_swarm: ui.agent_swarm_enabled,
+            layer_sections: ui.layer_sections_collapsed,
             layer_pages_height: ui.layer_split.pages_height,
             composer_collapsed: ui.composer_collapsed,
         };

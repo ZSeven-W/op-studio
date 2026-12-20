@@ -307,8 +307,7 @@ pub struct EditorUiState {
     pub icon_picker_panel_pos: Option<(f32, f32)>,
     /// Live text filter for the native Lucide icon picker.
     pub icon_picker_search: String,
-    /// True after Cmd/Ctrl+A in the icon search box. The next edit
-    /// replaces the whole search query.
+    /// True after Cmd/Ctrl+A in the icon search box. The next edit replaces the whole search query.
     pub icon_picker_select_all: bool,
     /// Remote Iconify search results appended by the desktop host.
     pub icon_picker_remote: crate::icon_picker_state::IconPickerRemoteState,
@@ -687,8 +686,9 @@ pub struct EditorUiState {
     /// rebuilt on load, never serialized, and toggling it never pushes
     /// a history entry.
     pub collapsed_layers: HashSet<NodeId>,
-    /// LayerPanel Pages / Layers divider: chosen Pages height + live drag.
-    /// A chrome preference, not document-derived (kept across documents).
+    /// LayerPanel Pages / Layers sections folded to their header; kept across documents.
+    pub layer_sections_collapsed: LayerSectionsCollapsed,
+    /// LayerPanel Pages / Layers divider: chosen Pages height + live drag; kept across documents.
     pub layer_split: LayerSplitState,
     /// Last selection anchor that was expanded and revealed in the layers
     /// panel. Compared each frame to auto-reveal when the user changes the

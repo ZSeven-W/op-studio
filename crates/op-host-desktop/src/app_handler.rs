@@ -198,9 +198,10 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         // time) so the user isn't greeted by five "Connect" buttons on
         // every launch.
         self.restore_remembered_connections();
-        let (pencil_cursor, agent_swarm, layer_pages_height, composer_collapsed) =
+        let (pencil_cursor, agent_swarm, layer_sections, layer_pages_height, composer_collapsed) =
             crate::ui_prefs::load();
         let ui = &mut self.host.editor_state_mut().editor_ui;
+        ui.layer_sections_collapsed = layer_sections;
         ui.layer_split.pages_height = layer_pages_height;
         ui.composer_collapsed = composer_collapsed;
         if let Some(style) = pencil_cursor {

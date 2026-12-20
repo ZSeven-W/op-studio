@@ -1,48 +1,6 @@
 use super::*;
 impl LayerPanel {
     pub(super) fn paint_page_rows(&self, cx: &mut PaintCx<'_>, rect: Rect, r: &LayerRegions) {
-        let mut y = r.pages_header_y;
-
-        // Pages section header.
-        paint_section_header_with_metrics(
-            cx,
-            &self.theme,
-            rect.origin.x,
-            y,
-            rect.size.x,
-            self.pages_label,
-            self.metrics,
-        );
-        // "+" add-page affordance, top-right of header row.
-        let plus = glyph_rect_in(
-            add_page_target(rect, y, self.metrics),
-            self.metrics.glyph_size,
-        );
-        draw_icon(
-            cx.backend,
-            Icon::Plus,
-            plus.origin,
-            self.metrics.glyph_size,
-            self.theme.muted_foreground,
-            1.4,
-        );
-        {
-            let step = if self.metrics.touch {
-                add_page_target(rect, y, self.metrics).size.x.max(36.)
-            } else {
-                28.
-            };
-            for (shift, icon) in [(step, Icon::FolderOpen), (step * 2., Icon::MoreHorizontal)] {
-                draw_icon(
-                    cx.backend,
-                    icon,
-                    Point2D::new(plus.origin.x - shift, plus.origin.y),
-                    self.metrics.glyph_size,
-                    self.theme.muted_foreground,
-                    1.4,
-                );
-            }
-        }
         // Page rows — clipped + scrolled inside the bounded viewport.
         cx.backend.save();
         cx.backend.clip_rect(Rect {
@@ -56,7 +14,7 @@ impl LayerPanel {
             self.metrics.page_row_height,
         ) {
             let page = &self.pages[index];
-            y = r.pages_rows_top - r.pages.offset + index as f32 * self.metrics.page_row_height;
+            let y = r.pages_rows_top - r.pages.offset + index as f32 * self.metrics.page_row_height;
             let row = Rect {
                 origin: Point2D::new(rect.origin.x + 6.0, y + 2.0),
                 size: Point2D::new(rect.size.x - 12.0, self.metrics.page_row_height - 4.0),

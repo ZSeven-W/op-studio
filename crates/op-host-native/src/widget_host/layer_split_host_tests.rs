@@ -2,7 +2,8 @@
 //! press on the divider wins over the rows, the drag holds the pointer
 //! even over the rows, the cursor reads north-south, and the release ends
 //! the drag without touching the document history; a double-click puts
-//! the divider back at its default height.
+//! the divider back at its default height, and folding a section from its
+//! header takes the divider away.
 
 use crate::widget_host::{CursorHint, WidgetHostNative};
 use op_editor_core::EditorState;
@@ -97,4 +98,31 @@ fn double_clicking_the_divider_restores_the_default_split() {
     assert!(host.layer_drag.is_none(), "not a row reorder");
     assert!(!host.editor_state().history.can_undo());
     assert_eq!(host.layer_panel().regions(rect).pages_view_h, default);
+}
+
+#[test]
+fn folding_a_section_from_its_header_takes_the_divider_away() {
+    let mut host = host();
+    let rect = host.layers_content_rect(VW, VH);
+    let open = host.layer_panel().regions(rect);
+    let x = rect.origin.x + rect.size.x / 2.0;
+    assert!(host.apply_press(x, open.layers_header_y + 14.0, VW, VH));
+    host.apply_release_with_viewport(VW, VH);
+    assert!(
+        host.editor_state()
+            .editor_ui
+            .layer_sections_collapsed
+            .layers
+    );
+    let (x, y) = divider(&host);
+    assert_ne!(host.cursor_hint(x, y, VW, VH), CursorHint::ResizeNs);
+
+    // The header, now at the bottom of the rail, opens the section again.
+    let folded = host.layer_panel().regions(rect);
+    assert!(folded.layers_header_y > open.layers_header_y);
+    assert!(host.apply_press(x, folded.layers_header_y + 14.0, VW, VH));
+    host.apply_release_with_viewport(VW, VH);
+    let reopened = host.layer_panel().regions(rect);
+    assert_eq!(reopened.layers_header_y, open.layers_header_y);
+    assert!(!host.editor_state().history.can_undo());
 }
