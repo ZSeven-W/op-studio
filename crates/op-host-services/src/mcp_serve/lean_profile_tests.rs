@@ -98,7 +98,9 @@ fn full_tools_list_is_unchanged_by_the_lean_profile() {
     let tools = tools_list(McpAccessProfile::UNRESTRICTED, false);
     assert_eq!(
         tools.len(),
-        TOOL_SCHEMAS.len() + op_mcp::element_tools::element_tool_schemas(&state).len(),
+        TOOL_SCHEMAS.len()
+            + op_mcp::element_tools::element_tool_schemas(&state).len()
+            + op_mcp::design_tools::enabled().len(),
         "the full catalog keeps every static schema plus the kit insert tools"
     );
 }

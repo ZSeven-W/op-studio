@@ -141,11 +141,21 @@ fn the_online_profile_still_serves_the_in_memory_catalog() {
 fn tool_search_catalog_uses_the_same_online_surface_filter() {
     let local = tool_search_schemas(McpAccessProfile::UNRESTRICTED);
     assert_eq!(
-        local, TOOL_SCHEMAS,
+        &local[..TOOL_SCHEMAS.len()],
+        TOOL_SCHEMAS,
         "local discovery keeps the full catalog"
     );
 
+    let extensions = op_mcp::design_tools::enabled();
+    assert_eq!(local.len(), TOOL_SCHEMAS.len() + extensions.len());
     let online = tool_search_schemas(McpAccessProfile::online(McpScopes::FULL));
+    for tool in extensions {
+        assert!(local.contains(&tool.schema()) && online.contains(&tool.schema()));
+        assert!(!tool_writes(tool.name()));
+        assert!(McpAccessProfile::online(McpScopes::READ_ONLY)
+            .refuse(tool.name())
+            .is_none());
+    }
     let names: Vec<String> = online
         .iter()
         .filter_map(|schema| schema_name(schema))

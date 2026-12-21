@@ -10,7 +10,6 @@ use op_editor_core::EditorState;
 use super::lean_profile::lean_tool_schemas;
 #[cfg(feature = "mcp-debug-tools")]
 use super::schemas::DEBUG_TOOL_SCHEMAS;
-use super::schemas::TOOL_SCHEMAS;
 use super::tool_catalog::McpToolCatalog;
 use super::tool_profile;
 
@@ -37,9 +36,8 @@ pub(super) fn tools_list_response(
             entries.join(",")
         );
     }
-    let mut entries: Vec<String> = TOOL_SCHEMAS
+    let mut entries: Vec<String> = tool_profile::tool_search_schemas(profile)
         .iter()
-        .filter(|schema| listed(schema))
         .map(|s| (*s).to_string())
         .collect();
     entries.extend(

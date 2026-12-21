@@ -1,0 +1,235 @@
+[
+  {
+    "id": "saas-flagship-launch",
+    "name": "Design tool launch",
+    "useCases": "AI SaaS developer product demo 设计工具 旗舰官网 工作台",
+    "description": "Show what teams receive at handoff and let buyers inspect it before requesting access.",
+    "pattern": {
+      "action": "Book a walkthrough",
+      "inputs": [
+        "Product, buyer and deliverable",
+        "Three verified product captures with file specs",
+        "Matched source and flat export",
+        "Price per unit and billing cadence",
+        "Delivery terms and contact route"
+      ],
+      "sequence": [
+        "Lead with a 5:7 split. Set one short claim opposite a dark live workbench. Let the product occupy at least half the stage.",
+        "Switch three named workflows in place. Pair each capture with measured file properties.",
+        "Change a single layer and preserve image and price. Offer the source and a flat control.",
+        "Compare per-seat cost with a separate annual total. Keep custom terms explicit.",
+        "Resolve handoff objections. Open a labeled dialog from the masthead and closing action."
+      ],
+      "interactions": [
+        "Keyboard and touch change the active proof and inspector together.",
+        "Switch the output twice without moving the viewport. Keep file links in sync.",
+        "Recompute the annual price and total. Validate the request, preserve input on error and restore focus."
+      ],
+      "mobile": "Stack the claim, CTA and preview in that order. Keep all three switches visible and leave room for a thumb.",
+      "avoid": [
+        "Do not imply the preview runs an editor or that a draft has been delivered.",
+        "Exclude generic icons and invented adoption statistics. Tie every claim to a specific file."
+      ],
+      "palette": "Porcelain #F8F8F5, graphite #151615 and signal orange #FF683D on graphite.",
+      "typography": "DM Sans optical display at 6.5vw with tight tracking, JetBrains Mono file data at 12px."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "b2b-enterprise-solution",
+    "name": "Enterprise review",
+    "useCases": "B2B procurement security compliance platform 团队平台 合规 预约演示",
+    "description": "Give procurement the path from a measured outcome to an evidence review.",
+    "pattern": {
+      "action": "Schedule a technical demo",
+      "inputs": [
+        "Buyer role and costly workflow",
+        "Named case, baseline, sample size, period and measurement owner",
+        "Current audit scope and report links",
+        "Hosting responsibility and service levels",
+        "Demo agenda and team timezone"
+      ],
+      "sequence": [
+        "Align the outcome with a single oversized proof figure on an architectural white grid.",
+        "Show the baseline and result on one scale. Link the dated case study.",
+        "Use a narrow trust rail with control, scope, owner and expiry.",
+        "Compare managed and self-hosted responsibilities as rows.",
+        "Offer a demo with a named purpose, deployment model and time zone."
+      ],
+      "interactions": [
+        "Reveal the methodology behind each number.",
+        "Changing hosting model updates both responsibility rows and the form.",
+        "Reject unavailable slots. Acknowledge receipt only after the booking service confirms."
+      ],
+      "mobile": "Lead with outcome and demo, then a linked proof figure. Collapse comparisons into paired labeled rows.",
+      "avoid": [
+        "Omit unsupported certifications and unauthorised logos.",
+        "Show the denominator. Never report development volume as customer demand."
+      ],
+      "palette": "Porcelain #FFFFFF with steel #243746 and muted blue #255F78 for links.",
+      "typography": "Swiss grotesk at 72px, tabular figures at 108px, 16px minimum for scope notes."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "agency-commercial-redesign",
+    "name": "Fixed-scope redesign",
+    "useCases": "agency website redesign before after studio fee 工作室 商业改版 报价",
+    "description": "Let a buyer inspect a real intervention, then price its scope.",
+    "pattern": {
+      "action": "Request a scope review",
+      "inputs": [
+        "Cleared before and after shots at matching dimensions",
+        "Audience, constraint and release date",
+        "Approved results with measurement window",
+        "Deliverables, revision caps, rights, fees and exclusions"
+      ],
+      "sequence": [
+        "Use a Swiss 4:8 spread with a terse project title and one full-fidelity image.",
+        "Compare the same fold at identical scale. Anchor both edges and label the release dates.",
+        "Explain the decision and measured outcome in a margin note.",
+        "Itemize the fixed fee, handoff, revision limit and delivery calendar.",
+        "Ask for the existing site URL and target release."
+      ],
+      "interactions": [
+        "Provide a labeled range control with arrow keys and before/after buttons.",
+        "Expose scope exclusions next to the price and carry selected scope to the inquiry."
+      ],
+      "mobile": "Stack the caption below a full-width comparison. Preserve a 44px handle and two direct view buttons.",
+      "avoid": [
+        "Never fabricate a client, percentage improvement or endorsement.",
+        "Do not compare different crops or hide third-party costs."
+      ],
+      "palette": "Bone #F6F3ED, carbon #171715 and brick #9B331C for the active control.",
+      "typography": "Condensed display at 92px, 20px body, fixed-width figures for fee and timeline."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "ai-workspace-pricing-hub",
+    "name": "Workspace subscriptions",
+    "useCases": "AI SaaS pricing monthly annual matrix billing 订阅 定价 年付",
+    "description": "Let a team price the next billing cycle and understand its constraints.",
+    "pattern": {
+      "action": "Start a workspace",
+      "inputs": [
+        "Currency, region and tax policy",
+        "Billable role and minimum seats",
+        "Monthly cents and annual discount",
+        "Usage limits, overages and cancellation terms"
+      ],
+      "sequence": [
+        "Place billing controls beside the decision headline, before the first price.",
+        "Use one aligned comparison ledger with plan names, unit rates and total due.",
+        "Explain included credits and limits directly below the numbers.",
+        "Group renewal, refund, export and cancellation answers by concern.",
+        "Repeat plan, cadence and total at checkout."
+      ],
+      "interactions": [
+        "Calculate unit and annual total from integer cents. Announce rate changes.",
+        "Open FAQ using Enter or Space and keep controls reachable.",
+        "Changing seats recomputes the due amount, including minimums."
+      ],
+      "mobile": "Switch to plan rows with repeated units. Keep renewal and cancellation next to the CTA.",
+      "avoid": [
+        "No false discount, prechecked paid extras or hidden annual charge.",
+        "Separate estimates from quotes and usage credits from seats."
+      ],
+      "palette": "Chalk #FAFAF9, ink #101815 and spruce #095540 for the selected cadence.",
+      "typography": "Medium grotesk at 64px with tabular prices, regular 16px comparison labels."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "single-product-commerce",
+    "name": "Single product release",
+    "useCases": "commerce hardware edition specifications cart 旗舰单品 规格 购买",
+    "description": "Make the selected finish, compatibility and total cost unambiguous.",
+    "pattern": {
+      "action": "Review order",
+      "inputs": [
+        "Licensed studio photographs for each SKU",
+        "Scale and verified technical drawing",
+        "SKU inventory, price, tax and shipping region",
+        "Warranty, returns and checkout destination"
+      ],
+      "sequence": [
+        "Anchor a large studio photograph against a narrow buying column.",
+        "Pair each specification with the matching detail shot and units.",
+        "Expose finish, stock, ship window and compatibility before purchase.",
+        "Summarize shipping, returns and warranty in plain language.",
+        "Open a cart drawer with exact image, SKU, quantity and payable amount."
+      ],
+      "interactions": [
+        "Select a variant by name or swatch. Synchronize photo, price, stock and cart.",
+        "Disable unavailable variants. Retain quantity after a rejected checkout."
+      ],
+      "mobile": "Put the selected finish and price under the photo. Keep the bottom bar clear of the final terms.",
+      "avoid": [
+        "No mock stock counts or countdowns.",
+        "Do not reuse one photograph for visually different finishes or suggest an unconfirmed sale."
+      ],
+      "palette": "Studio gray #EDECE9, obsidian #181817 and cobalt #184B8B for active selection.",
+      "typography": "Geometric sans at 76px with a tabular 20px unit scale and short descriptive captions."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "local-premium-booking",
+    "name": "Local appointment studio",
+    "useCases": "local services calendar appointment hours reviews 本地商业 预约 营业时间",
+    "description": "Help nearby clients verify the location, price and next available appointment.",
+    "pattern": {
+      "action": "Check availability",
+      "inputs": [
+        "Licensed venue photography and street address",
+        "Service duration, accessibility and price",
+        "Live slots, timezone, hours and closures",
+        "Permitted reviews, original links, deposit and cancellation terms"
+      ],
+      "sequence": [
+        "Lead with location, service and price alongside one real room photograph.",
+        "Offer a short service selector and immediate booking form.",
+        "Show dated reviews with attribution and source.",
+        "Pair opening hours with transit, accessibility and arrival details.",
+        "Repeat appointment time, deposit and cancellation cutoff before confirmation."
+      ],
+      "interactions": [
+        "Changing service refreshes duration and available times in venue time.",
+        "Handle a slot conflict with alternatives and keep entered details.",
+        "Distinguish a request from a confirmed appointment and offer rescheduling."
+      ],
+      "mobile": "Show a readable address and availability button before scrolling. Use a single-column day picker.",
+      "avoid": [
+        "Never invent reviews, staff photos or live availability.",
+        "Do not collect medical details or expose other clients on the calendar."
+      ],
+      "palette": "Warm white #FBF9F5, bark #332922 and pine #225345 for actions.",
+      "typography": "High-contrast roman display at 68px, humanist sans at 18px and tabular local times."
+    },
+    "category": "web-studio"
+  },
+  {
+    "id": "monograph-deck",
+    "name": "Daylight studies",
+    "category": "pro-deck",
+    "useCases": "slides presentation editorial research 画册 演讲 幻灯片",
+    "description": "Pair a short claim with a single measured quantity in an editable two-slide example.",
+    "pattern": {
+      "action": "Read the two claims in order, then verify the example value for your own material.",
+      "inputs": [
+        "Subject and one claim per slide",
+        "Measured quantity, source and unit"
+      ],
+      "sequence": [
+        "Introduce the subject with a live headline and a small rule.",
+        "Place the measured value above the claim it supports."
+      ],
+      "avoid": [
+        "Do not imply a sample measurement applies to every material."
+      ],
+      "palette": "White #FFFFFF and porcelain #F5F6F8 with ink #0B0D10 and a vermilion #D9381E rule.",
+      "typography": "Use a 120px opening headline and a single 480px figure on a 1920 × 1080 board."
+    }
+  }
+]

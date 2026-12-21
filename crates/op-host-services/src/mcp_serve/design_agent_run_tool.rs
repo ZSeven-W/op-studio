@@ -3,7 +3,7 @@
 //!
 //! This is the daemon-side equivalent of the desktop design generation
 //! (`chat_session_launch_design.rs`): the same skills-assembled system
-//! prompt (`op_ai_skills::design_agent_system_prompt_with_skills`), the
+//! prompt (`op_ai_skills::design_agent_system_prompt_for_model`), the
 //! same tool-executing loop (`ConfiguredBuiltinProvider::send` →
 //! `run_{anthropic,openai}_agent_loop`, `DESIGN_LOOP_MAX_TURNS`), the same
 //! design tool surface including real offscreen `get_screenshot`, and the same
@@ -462,8 +462,11 @@ impl McpTool for RunDesignAgentTool {
 
         let clone = Arc::new(Mutex::new(self.state.clone()));
         let executor = Arc::new(HeadlessDesignExecutor::new(clone.clone(), &parsed.brief));
-        let driver: Box<dyn DesignLoopDriver> = match &self.driver_factory {
-            Some(factory) => factory(executor.clone()),
+        let (driver, model_id): (Box<dyn DesignLoopDriver>, String) = match &self.driver_factory {
+            Some(factory) => (
+                factory(executor.clone()),
+                parsed.model.clone().unwrap_or_default(),
+            ),
             None => {
                 match resolve_provider(
                     &self.state,
@@ -472,7 +475,10 @@ impl McpTool for RunDesignAgentTool {
                     parsed.max_turns,
                     executor.clone(),
                 ) {
-                    Ok(provider) => Box::new(BuiltinLoopDriver { provider }),
+                    Ok(provider) => {
+                        let model_id = provider.model_id().to_owned();
+                        (Box::new(BuiltinLoopDriver { provider }), model_id)
+                    }
                     Err(error) => {
                         return ToolOutcome::Err(ToolErrorCode::InvalidArgument, error.to_string())
                     }
@@ -481,7 +487,11 @@ impl McpTool for RunDesignAgentTool {
         };
 
         let request = ChatRequest {
-            system_prompt: op_ai_skills::design_agent_system_prompt_with_skills(&parsed.brief),
+            system_prompt: op_ai_skills::design_agent_system_prompt_for_model(
+                &parsed.brief,
+                op_ai_skills::DesignVerifyProtocol::Screenshot,
+                &model_id,
+            ),
             user_message: parsed.brief.clone(),
             history: Vec::new(),
             max_output_tokens: DESIGN_LOOP_MAX_OUTPUT_TOKENS,
@@ -556,4 +566,33 @@ impl McpTool for RunDesignAgentTool {
         .to_string();
         ToolOutcome::OkJsonWithCommand(json, command)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn resolved_model_follows_saved_default_or_explicit_choice() {
+    use op_editor_core::{BuiltinAgentConfig, BuiltinAgentKind, BuiltinAgentPresetKey};
+    let mut state = EditorState::new();
+    state.editor_ui.agent_settings.builtin_agents = vec![BuiltinAgentConfig {
+        id: "demo".into(),
+        preset: BuiltinAgentPresetKey::Custom,
+        display_name: "Demo".into(),
+        kind: BuiltinAgentKind::OpenAiCompat,
+        api_key: "test-only".into(),
+        models: vec!["gpt-6.3-astra".into(), "other".into()],
+        base_url: "https://example.org".into(),
+        enabled: true,
+    }];
+    let executor = Arc::new(HeadlessDesignExecutor::new(
+        Arc::new(Mutex::new(state.clone())),
+        "A product page",
+    ));
+    for (requested, expected) in [(None, "gpt-6.3-astra"), (Some("other"), "other")] {
+        let provider = resolve_provider(&state, None, requested, None, executor.clone()).unwrap();
+        assert_eq!(provider.model_id(), expected);
+    }
+    assert!(matches!(
+        resolve_provider(&state, None, Some("missing"), None, executor),
+        Err(DesignAgentRunError::ModelNotSaved { .. })
+    ));
 }

@@ -14,7 +14,7 @@ SCOPE — every number below is the SCREEN / PAGE scale (web app, landing page, 
 
 - Type scale with real contrast: display 48-64, heading 28-36, body 16. Weight: 700 titles, 500 subtitles, 400 body.
 - Line height: tighter at large sizes (1.05-1.15 for 40px+), looser at small (1.5-1.6 for 16px).
-- Palette: 1 primary action color, 1 accent, neutral scale. Max 2 saturated colors. Page bg slightly tinted (#F8FAFC not #FFFFFF).
+- Palette: 1 primary action color, 1 accent, neutral scale. Max 2 saturated colors. Respect the pinned canvas color. Otherwise use #F8FAFC.
 - Contrast law: WCAG AA (4.5:1 body, 3:1 large text). Text: primary #0F172A for headings, muted #475569 for body.
 - 8px grid spacing: related items 8-16px, groups 24-32px, sections 48-80px. Section padding 80-120px vertical.
 - Avoid crowded output: fewer, stronger modules with visible negative space beat dense screens full of equal-weight blocks.

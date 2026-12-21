@@ -86,6 +86,7 @@ const GUIDELINE_TOPICS: &[(&str, &[&str], &[&str])] = &[
         &["webapp"],
         &["product-principles", "web-app", "design-principles"],
     ),
+    ("web-studio", &[], &["web-studio"]),
     ("mobile", &["mobile-app"], &["mobile-app"]),
     ("code-to-design", &[], &["code-to-design"]),
     (
@@ -103,6 +104,8 @@ const GUIDELINE_TOPICS: &[(&str, &[&str], &[&str])] = &[
         &["deck", "presentation"],
         &["slides", "deck-patterns"],
     ),
+    ("pro-deck", &[], &["pro-deck"]),
+    ("cinema-deck", &[], &["cinema-deck"]),
     ("form", &["form-ui"], &["form-ui"]),
     ("design-system", &[], &["design-system-composition"]),
     ("interactivity", &[], &["interactivity"]),
@@ -115,6 +118,7 @@ const GUIDELINE_TOPICS: &[(&str, &[&str], &[&str])] = &[
         &["scroll-orchestration", "parallax", "page-scroll"],
         &["scroll-orchestration"],
     ),
+    ("quiet-craft", &[], &["quiet-craft"]),
     // Card boards had no MCP-side contract either (0825 A/B: the gap was
     // the contract, not the model).
     ("card", &["cards", "card-item"], &["cards"]),
@@ -152,6 +156,10 @@ fn compose_skills(names: &[&str]) -> Option<String> {
 /// Supported topics (aliases in parens) — see [`GUIDELINE_TOPICS`] for the
 /// canonical table; [`guideline_topics`] returns the flattened name list:
 /// - `"web-app"` (`webapp`) — product principles + web-app depth laws + design craft
+/// - `"web-studio"` — commercial website flows and verification
+/// - `"pro-deck"` — editable reports and business presentations
+/// - `"cinema-deck"` — live presentation design and playback
+/// - `"quiet-craft"` — composition checks
 /// - `"mobile"` (`mobile-app`) — the mobile-app three-section architecture
 /// - `"code-to-design"` — agent workflow for converting frontend codebases
 /// - `"landing-page"` (`landing`) — landing-page domain + design craft
@@ -319,8 +327,7 @@ pub fn design_agent_system_prompt() -> &'static str {
 ///
 /// - every intent-matched `domain` skill (dashboard / web-app / mobile-app /
 ///   landing-page / slides / form-ui / cjk-typography / anti-slop / …), and
-/// - the two always-on principle bases (`product-principles`,
-///   `design-principles`).
+/// - the shared `product-principles`, `design-principles` and `quiet-craft` rules.
 ///
 /// Output-protocol skills (schema / layout / text-rules / codegen-* / …)
 /// are deliberately NOT appended: the loop's protocol is the tool loop
@@ -341,11 +348,24 @@ pub fn design_agent_system_prompt_with_skills_for(
     user_message: &str,
     verify: DesignVerifyProtocol,
 ) -> String {
+    design_agent_system_prompt_for_model(user_message, verify, "")
+}
+
+/// Resolve the same family-specific skills as orchestrated generation.
+/// Use the actual provider model id, or an empty string when unresolved.
+pub fn design_agent_system_prompt_for_model(
+    user_message: &str,
+    verify: DesignVerifyProtocol,
+    model_id: &str,
+) -> String {
     let base = design_agent_system_prompt_for(verify);
     let ctx = resolve::resolve_skills(
         types::Phase::Generation,
         user_message,
-        &types::ResolveOptions::default(),
+        &types::ResolveOptions {
+            model_id: model_id.to_owned(),
+            ..Default::default()
+        },
     );
     let depth: Vec<&str> = ctx
         .skills
@@ -354,7 +374,7 @@ pub fn design_agent_system_prompt_with_skills_for(
             s.meta.category == types::SkillCategory::Domain
                 || matches!(
                     s.meta.name.as_str(),
-                    "product-principles" | "design-principles"
+                    "product-principles" | "design-principles" | "quiet-craft"
                 )
         })
         .map(|s| s.content.trim())

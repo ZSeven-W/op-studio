@@ -427,6 +427,9 @@ fn parse_flat_object_body(body: &str, tool: &str) -> Option<BTreeMap<String, Str
         if i >= bytes.len() {
             return None;
         }
+        if !crate::design_tools::wire_arg_allowed(tool, &key, bytes[i]) {
+            return None;
+        }
         // Parse value.
         match bytes[i] {
             b'"' => {
@@ -512,6 +515,7 @@ fn structured_arg_allowed(tool: &str, key: &str) -> bool {
             | ("upsert_component", "node_json")
             | ("upsert_screen", "node_json")
             | ("set_themes", "themes")
+            | ("deck_lint", "boardIds")
             | ("read_nodes", "nodeIds")
             | ("export_nodes", "nodeIds")
             | ("get_screenshot", "nodeIds")

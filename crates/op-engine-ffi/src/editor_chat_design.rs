@@ -50,10 +50,15 @@ not designed anything.";
 /// (`launch_design_loop_turn`): protocol + prompt-matched depth skills, the
 /// canvas consistency brief when the canvas already holds work, then the
 /// mobile capability note.
-pub(crate) fn mobile_design_system_prompt(state: &EditorState, user_text: &str) -> String {
-    let mut prompt = op_ai_skills::design_agent_system_prompt_with_skills_for(
+pub(crate) fn mobile_design_system_prompt(
+    state: &EditorState,
+    user_text: &str,
+    model_id: &str,
+) -> String {
+    let mut prompt = op_ai_skills::design_agent_system_prompt_for_model(
         user_text,
         op_ai_skills::DesignVerifyProtocol::LayoutSnapshot,
+        model_id,
     );
     if let Some(brief) = op_chat_agent::design_context::design_context_brief(state) {
         prompt.push_str("\n\n---\n\n");
@@ -161,7 +166,7 @@ mod tests {
     #[test]
     fn mobile_prompt_carries_protocol_and_anti_html_ban() {
         let state = op_editor_core::EditorState::new();
-        let prompt = mobile_design_system_prompt(&state, "设计一个音乐 App 首页");
+        let prompt = mobile_design_system_prompt(&state, "设计一个音乐 App 首页", "");
         assert!(prompt.contains("batch_design"));
         // Script-first protocol (desktop parity) — the script arm is live on
         // mobile now that rquickjs builds via bindgen.
@@ -173,6 +178,16 @@ mod tests {
         assert!(prompt.contains("Verify with `snapshot_layout`"));
         assert!(!prompt.contains("The screenshot check is mandatory"));
         assert!(!prompt.contains("select:get_editor_state,get_guidelines,get_style_guide_tags,get_style_guide,get_variables,batch_get,snapshot_layout,batch_design,get_screenshot"));
+    }
+
+    #[test]
+    fn mobile_uses_the_resolved_model_without_changing_verification() {
+        let state = EditorState::new();
+        for (model, expected) in [("", false), ("base", false), ("vendor/gpt-6.3-astra", true)] {
+            let prompt = mobile_design_system_prompt(&state, "A product page", model);
+            assert_eq!(prompt.contains("ASTRA 6.3 QUALITY"), expected);
+            assert!(prompt.contains("Verify with `snapshot_layout`"));
+        }
     }
 
     #[test]

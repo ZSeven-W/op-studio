@@ -628,3 +628,65 @@ fn planning_resolves_the_mobile_screen_archetype_for_phone_briefs() {
         "mobile banking must resolve screen archetypes; got {names:?}"
     );
 }
+
+#[test]
+fn public_quality_topics_resolve_and_reach_the_matching_prompt() {
+    for (name, brief) in [
+        ("web-studio", "Design a commercial website"),
+        ("web-studio", "制作订阅定价页"),
+        ("pro-deck", "Prepare an editable PowerPoint"),
+        ("pro-deck", "设计一套可编辑演示"),
+        ("cinema-deck", "Design a live keynote"),
+        ("cinema-deck", "设计一套旗舰演示"),
+        ("quiet-craft", "Sketch a navigation menu"),
+    ] {
+        let source = get_skill_by_name(name).unwrap();
+        let guide = guideline_for(name).unwrap();
+        assert!(guide.starts_with(source.content.trim()));
+        assert!(guide.contains("call finalize_design once"));
+        assert!(guideline_topics().contains(&name));
+        let prompt = design_agent_system_prompt_with_skills(brief);
+        assert!(
+            prompt.contains(source.content.trim()),
+            "Missing or truncated {name} for {brief}"
+        );
+    }
+    let validation = resolve_skills(Phase::Validation, "", &ResolveOptions::default());
+    assert!(validation
+        .skills
+        .iter()
+        .any(|s| s.meta.name == "quiet-craft" && !s.truncated));
+}
+
+#[test]
+fn quality_overlay_requires_a_matching_resolved_model_on_both_protocols() {
+    let overlay = get_skill_by_name("astra-quality").unwrap().content.trim();
+    assert!(guideline_for("astra-quality").is_none());
+    let brief = "Design a commercial website";
+    for protocol in [
+        DesignVerifyProtocol::Screenshot,
+        DesignVerifyProtocol::LayoutSnapshot,
+    ] {
+        let default_prompt = design_agent_system_prompt_with_skills_for(brief, protocol);
+        assert!(!default_prompt.contains(overlay));
+        for model in ["", "unrelated", "vendor/ordinary"] {
+            assert_eq!(
+                design_agent_system_prompt_for_model(brief, protocol, model),
+                default_prompt
+            );
+        }
+        for model in ["gpt-6.3-astra", "provider/ASTRA-6.3"] {
+            let prompt = design_agent_system_prompt_for_model(brief, protocol, model);
+            assert!(prompt.starts_with(&design_agent_system_prompt_for(protocol)));
+            assert_eq!(prompt.matches(overlay).count(), 1);
+            assert!(prompt.ends_with(IMAGE_SELF_CHECK_SCOPE));
+        }
+    }
+}
+
+#[test]
+fn generation_respects_the_pinned_canvas() {
+    let prompt = design_agent_system_prompt_with_skills("Build a landing page");
+    assert!(prompt.contains("Respect the pinned canvas color"));
+    assert!(prompt.contains("Honor a pinned gallery"));
+}

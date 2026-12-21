@@ -83,6 +83,11 @@ pub struct ConfiguredBuiltinProvider {
 }
 
 impl ConfiguredBuiltinProvider {
+    /// The wire model after saved-model validation and default selection.
+    pub(crate) fn model_id(&self) -> &str {
+        &self.model
+    }
+
     /// Build a provider from operator-owned (trusted) configuration.
     pub fn from_builtin_agent(config: &BuiltinAgentConfig) -> Option<Self> {
         let model = config.first_model()?;

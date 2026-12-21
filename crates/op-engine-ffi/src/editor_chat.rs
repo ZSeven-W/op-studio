@@ -296,7 +296,8 @@ impl MobileChatHost {
                     // Clear the starter BEFORE building the prompt so the
                     // consistency brief sees what the model will see.
                     clear_fresh_starter_frame_for_design(state);
-                    turn.system_prompt = mobile_design_system_prompt(state, &user_text);
+                    turn.system_prompt =
+                        mobile_design_system_prompt(state, &user_text, &turn.model);
                     turn.max_output_tokens = DESIGN_LOOP_MAX_OUTPUT_TOKENS;
                     let hints = root_seed_hints(state, &user_text);
                     // Chat header shows "1/1 designing…" while the loop runs.

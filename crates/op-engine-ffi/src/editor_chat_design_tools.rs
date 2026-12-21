@@ -149,6 +149,16 @@ mod tests {
                 serde_json::from_str(&tool.input_schema_json).unwrap();
             strip_parameter_help(&mut expected);
             assert_eq!(entry["inputSchema"], expected, "{}", tool.name);
+            if tool.name == "get_guidelines" {
+                let topics = op_ai_skills::guideline_topics();
+                assert_eq!(
+                    entry["inputSchema"]["properties"]["topic"]["enum"],
+                    serde_json::json!(topics)
+                );
+                for topic in topics {
+                    assert!(op_ai_skills::guideline_for(topic).is_some(), "{topic}");
+                }
+            }
             if tool.name == "create_3d_scene" {
                 let parts = &entry["inputSchema"]["properties"]["scene"]["properties"]["parts"];
                 assert_eq!(parts["maxItems"], 256);

@@ -213,6 +213,17 @@ pub(crate) fn builtin_provider_with_design_tools(
     Some((Box::new(provider), tool_rx))
 }
 
+fn design_loop_prompt(chat: &op_editor_core::ChatState, user_text: &str) -> String {
+    let model_id = chat
+        .selected_model_entry()
+        .and_then(|entry| entry.builtin_model_id());
+    op_ai_skills::design_agent_system_prompt_for_model(
+        user_text,
+        op_ai_skills::DesignVerifyProtocol::Screenshot,
+        model_id.unwrap_or_default(),
+    )
+}
+
 /// Effective thinking mode for a design turn (design-agent loop and
 /// orchestrator sub-agent spawns alike).
 ///
@@ -304,7 +315,7 @@ pub(super) fn launch_design_loop_turn(
     // measured p14-type richness gap). On a non-empty canvas the consistency
     // brief rides along so screen 2+ reads as the same product (shared chrome
     // node ids, palette, typefaces).
-    let mut system_prompt = op_ai_skills::design_agent_system_prompt_with_skills(&user_text);
+    let mut system_prompt = design_loop_prompt(chat, &user_text);
     if let Some(brief) = op_host_services::design_context::design_context_brief(host.editor_state())
     {
         system_prompt.push_str("\n\n---\n\n");
@@ -351,6 +362,32 @@ mod tests {
     use super::*;
 
     // ── design-turn thinking policy ───────────────────────────────────────
+    #[test]
+    fn design_loop_uses_the_selected_model_id_and_never_the_picker_label() {
+        use op_editor_core::{AgentProvider, EditorState, ModelEntry};
+        let mut chat = EditorState::new().chat;
+        chat.available_models = vec![
+            ModelEntry::builtin(
+                AgentProvider::CodexCli,
+                "p:id",
+                "builtin:p:id:base",
+                "astra-6.3",
+            ),
+            ModelEntry::builtin(
+                AgentProvider::CodexCli,
+                "p:id",
+                "builtin:p:id:gpt-6.3-astra",
+                "Selected",
+            ),
+        ];
+        for (index, expected) in [(0, false), (1, true), (2, false)] {
+            chat.selected_model = index;
+            let prompt = super::design_loop_prompt(&chat, "A product page");
+            assert_eq!(prompt.contains("ASTRA 6.3 QUALITY"), expected);
+            assert!(prompt.contains("The screenshot check is mandatory"));
+        }
+    }
+
     #[test]
     fn reasoning_model_forces_thinking_off_for_design() {
         // glm-5.2 is `thinking_disabled` in the profile: with thinking left on

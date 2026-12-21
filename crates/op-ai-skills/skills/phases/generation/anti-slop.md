@@ -13,7 +13,7 @@ ANTI-SLOP RULES (mandatory for every design):
 
 ## Visual Diversity
 
-1. NO flat solid-color backgrounds for major sections.
+1. Honor a pinned gallery’s flat canvas. Otherwise avoid flat solid-color backgrounds for major sections.
    Give each a texture that fits it: noise, geometric pattern, layered fills,
    photography, or a gradient — a gradient is one option, not the default,
    and never the answer for every section.

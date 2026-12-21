@@ -36,6 +36,11 @@ pub(super) fn rebuild_registry(
             }
         }
     }
+    for tool in op_mcp::design_tools::enabled() {
+        if should_register(requested_tool, tool.name()) {
+            r.register(Box::new(tool.snapshot(doc)));
+        }
+    }
     for name in op_mcp::model3d::NAMES {
         if should_register(requested_tool, name) {
             r.register(Box::new(op_mcp::model3d::snapshot(doc, name).unwrap()));

@@ -1,0 +1,28 @@
+{
+  "version": "1.1",
+  "children": [],
+  "pages": [{
+    "id": "talk", "name": "Daylight Studies",
+    "children": [
+      {
+        "type": "frame", "id": "light", "name": "Daylight", "width": 1920, "height": 1080,
+        "fill": [{"type": "solid", "color": "#FFFFFF"}],
+        "children": [
+          {"type": "text", "name": "title", "id": "claim", "x": 110, "y": 360, "width": 1700, "height": 190,
+           "fontSize": 120, "fontWeight": "700", "content": "同一束天光决定投影方向", "fill": [{"type": "solid", "color": "#0B0D10"}]},
+          {"type": "rectangle", "id": "tick", "x": 112, "y": 268, "width": 98, "height": 10, "fill": [{"type": "solid", "color": "#D9381E"}]}
+        ]
+      },
+      {
+        "type": "frame", "id": "glass", "name": "Optical glass", "x": 2060, "width": 1920, "height": 1080,
+        "fill": [{"type": "solid", "color": "#F5F6F8"}],
+        "children": [
+          {"type": "text", "name": "title", "id": "mechanism", "x": 110, "y": 800, "width": 1700, "height": 110,
+           "fontSize": 62, "fontWeight": "600", "content": "玻璃倒角让光线偏折", "fill": [{"type": "solid", "color": "#0B0D10"}]},
+          {"type": "text", "name": "Index of refraction", "id": "ior", "x": 104, "y": 130, "width": 1600, "height": 590,
+           "fontSize": 480, "fontWeight": "700", "content": "1.46", "fill": [{"type": "solid", "color": "#0B0D10"}]}
+        ]
+      }
+    ]
+  }]
+}

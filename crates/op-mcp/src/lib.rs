@@ -47,6 +47,7 @@ mod batch_layered_guidelines;
 #[cfg(test)]
 mod batch_layered_tests;
 mod batch_page;
+pub mod design_tools;
 mod image_annotation;
 pub mod motion_tools;
 pub mod prototype_tools;

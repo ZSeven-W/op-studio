@@ -358,6 +358,12 @@ fn surface_of(name: &str) -> ToolSurface {
 /// unclassified tool is assumed to mutate, so a read-only credential cannot
 /// reach it. The dynamic insert tools this covers really are writes.
 fn access_of(name: &str) -> ToolAccess {
+    if op_mcp::design_tools::enabled()
+        .iter()
+        .any(|tool| tool.name() == name)
+    {
+        return ToolAccess::Read;
+    }
     profile_for(name).map_or(ToolAccess::Write, |profile| profile.access)
 }
 
@@ -383,16 +389,26 @@ pub fn denied_tool_names() -> Vec<&'static str> {
 /// Scope does not participate in discovery listing, hence there are exactly
 /// two variants: unrestricted and public/shared.
 pub(crate) fn tool_search_schemas(profile: McpAccessProfile) -> &'static [&'static str] {
+    static FULL: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        TOOL_SCHEMAS
+            .iter()
+            .copied()
+            .chain(
+                op_mcp::design_tools::enabled()
+                    .iter()
+                    .map(|tool| tool.schema()),
+            )
+            .collect()
+    });
     if !profile.deny_unshareable_tools {
-        return TOOL_SCHEMAS;
+        return &FULL;
     }
 
     static ONLINE_SCHEMAS: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     ONLINE_SCHEMAS
         .get_or_init(|| {
             let online = McpAccessProfile::online(McpScopes::FULL);
-            TOOL_SCHEMAS
-                .iter()
+            FULL.iter()
                 .copied()
                 .filter(|schema| schema_name(schema).is_none_or(|name| online.lists(&name)))
                 .collect()
