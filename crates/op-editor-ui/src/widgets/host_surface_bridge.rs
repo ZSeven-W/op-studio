@@ -45,6 +45,22 @@ pub trait EditorHostSurface {
 /// HTML-import diagnostics overlay, settings-modal caret editing, and shared
 /// overlay geometry getters.
 pub trait EditorHostSurfaceExt: EditorHostSurface {
+    /// The find overlay owns its selection drag ahead of canvas gestures,
+    /// including releases where the host has no viewport dimensions.
+    fn release_find_or_canvas_gesture(&mut self) -> bool {
+        let (state, scene) = self.host_state_and_scene_mut();
+        state.editor_ui.hint_pointer_down = false;
+        if super::document_find::release(state) {
+            return true;
+        }
+        if state.finish_model_orbit() || super::canvas_prototype_connections::release(state, scene)
+        {
+            self.host_mark_dirty();
+            return true;
+        }
+        false
+    }
+
     // --- Comments ---
 
     fn paint_comment_pins_layer(
