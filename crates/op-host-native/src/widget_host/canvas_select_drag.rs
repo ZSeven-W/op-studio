@@ -81,8 +81,12 @@ impl WidgetHostNative {
             origin: Point2D::new(left, top),
             size: Point2D::new(canvas_width, canvas_height),
         };
-        let canvas = CanvasViewport::from_editor(&self.editor_state, &self.layout_scene);
-        if let Some(root) = canvas.frame_label_at_point(rect, Point2D::new(x, y)) {
+        if let Some(root) = CanvasViewport::editor_frame_label_at_point(
+            &self.editor_state,
+            &self.layout_scene,
+            rect,
+            Point2D::new(x, y),
+        ) {
             return self.editor_state.selectable_canvas_path(&[root]);
         }
         let viewport = &self.editor_state.viewport;
@@ -166,6 +170,7 @@ impl WidgetHostNative {
             return;
         };
         if preview.mutated {
+            self.editor_state.invalidate_prototype_links();
             self.canvas_drop_index = None;
             // The drag threshold already committed history. Invalidate the
             // revision-keyed scene cache so sibling reflow observes the new
@@ -228,6 +233,7 @@ impl WidgetHostNative {
             &self.option_drag_source_ids,
         );
         if mutated {
+            self.editor_state.invalidate_prototype_links();
             self.canvas_drop_index = None;
             // The drag snapshot already consumed this gesture's document
             // revision, so the final tree mutation must invalidate the scene

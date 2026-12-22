@@ -201,6 +201,8 @@ impl WidgetHostNative {
                 (0.0, 0.0)
             };
             if translated && self.option_drag_source_ids.is_empty() {
+                self.editor_state
+                    .retain_links_after_translation(previous_revision);
                 op_editor_ui::widgets::LayerPanel::note_translation(
                     self.layer_panel_owner,
                     revision_before_activation,
@@ -445,6 +447,9 @@ impl WidgetHostNative {
     }
 
     fn route_cursor_move(&mut self, x: f32, y: f32) -> bool {
+        if let Some(changed) = self.hover_canvas_menu(op_editor_ui::Point2D::new(x, y), 0.0) {
+            return changed;
+        }
         if self.editor_state.preview_model_orbit(x, y)
             || op_editor_ui::widgets::canvas_prototype_connections::move_drag(
                 &mut self.editor_state,
