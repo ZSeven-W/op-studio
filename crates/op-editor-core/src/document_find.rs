@@ -31,6 +31,7 @@ pub struct DocumentFind {
     pub current: usize,
     pub top: usize,
     pub visited: bool,
+    pub selecting: bool,
 
     index: Arc<[Entry]>,
     origin: (Option<String>, SelectionState, Viewport),
@@ -192,6 +193,7 @@ impl EditorState {
             current: 0,
             top: 0,
             visited: false,
+            selecting: false,
             index: index(self),
             origin: (page, self.selection.clone(), self.viewport),
             revision: self.document_revision(),

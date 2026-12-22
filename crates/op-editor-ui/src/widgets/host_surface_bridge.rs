@@ -30,6 +30,9 @@ pub trait EditorHostSurface {
     fn host_layout_scene(&self) -> &LayoutScene;
     fn host_theme(&self) -> &Theme;
     fn host_now_ms(&self) -> u64;
+    fn host_find_geometry(&self) -> Option<&super::text_input::SingleLinePaintGeometry> {
+        None
+    }
     fn host_mark_dirty(&mut self);
     fn host_refresh_layout_scene(&mut self);
     fn host_invalidate_scene_cache(&mut self);

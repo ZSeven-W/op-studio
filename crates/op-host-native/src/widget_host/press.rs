@@ -212,14 +212,14 @@ impl WidgetHostNative {
         viewport_height: f32,
         allow_touch_panel_defer: bool,
     ) -> bool {
+        self.editor_state.editor_ui.control_hint = None;
+        self.last_viewport_w = viewport_width;
+        self.last_viewport_h = viewport_height;
         if op_editor_ui::widgets::document_find::press(self, x, y, viewport_width, viewport_height)
         {
             return true;
         }
-        self.editor_state.editor_ui.control_hint = None;
         self.editor_state.editor_ui.hint_pointer_down = true;
-        self.last_viewport_w = viewport_width;
-        self.last_viewport_h = viewport_height;
         // Any press hands Up / Down back to the selection; a slide click
         // takes them again on release (`slides_panel_flow::release`).
         self.editor_state

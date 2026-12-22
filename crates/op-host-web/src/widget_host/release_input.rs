@@ -35,6 +35,9 @@ impl WidgetHost {
     /// pan-drag.
     pub fn apply_release_with_viewport(&mut self, viewport_w: f32, viewport_h: f32) -> bool {
         self.editor_state.editor_ui.hint_pointer_down = false;
+        if op_editor_ui::widgets::document_find::release(&mut self.editor_state) {
+            return true;
+        }
         if self.editor_state.finish_model_orbit() {
             self.mark_dirty();
             return true;
@@ -167,6 +170,9 @@ impl WidgetHost {
     #[allow(dead_code)]
     pub fn apply_release(&mut self) -> bool {
         self.editor_state.editor_ui.hint_pointer_down = false;
+        if op_editor_ui::widgets::document_find::release(&mut self.editor_state) {
+            return true;
+        }
         if self.editor_state.finish_model_orbit() {
             self.mark_dirty();
             return true;
