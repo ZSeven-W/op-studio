@@ -122,6 +122,38 @@ fn a_scene_the_host_already_shifted_is_relaid_even_when_the_document_returned() 
 }
 
 #[test]
+fn reuse_instances_until_a_nested_or_missing_target_changes() {
+    let mut children = boards();
+    children[1]["children"] = serde_json::json!([
+        {"type":"ref", "id":"inner", "ref":"a"},
+        {"type":"ref", "id":"missing", "ref":"later"}
+    ]);
+    children.as_array_mut().unwrap().push(serde_json::json!({
+        "type":"frame", "id":"wrapper", "width":200, "height":120,
+        "children":[{"type":"ref", "id":"outer", "ref":"b"}]
+    }));
+    let mut fixture = Fixture::new(children);
+    fixture.state.commit_history();
+    fixture.state.active_children_mut()[2].base_mut().x = Some(202.);
+    fixture.state.mark_document_changed();
+    assert_eq!(fixture.refresh(), Some(vec![1, 2, 3]));
+    fixture.state.active_children_mut()[2].base_mut().x = Some(204.);
+    fixture.state.mark_document_changed();
+    assert_eq!(fixture.refresh(), Some(vec![2]));
+    fixture.state.active_children_mut()[0].base_mut().name = Some("changed".into());
+    fixture.state.mark_document_changed();
+    assert_eq!(fixture.refresh(), Some(vec![0, 1, 3]));
+    fixture.state.active_children_mut()[2].base_mut().id = "later".into();
+    fixture.state.mark_document_changed();
+    assert_eq!(fixture.refresh(), Some(vec![1, 2, 3]));
+    fixture.state.active_children_mut()[2].base_mut().id = "c".into();
+    fixture.state.mark_document_changed();
+    assert_eq!(fixture.refresh(), Some(vec![1, 2, 3]));
+    fixture.cache.invalidate();
+    assert_eq!(fixture.refresh(), None);
+}
+
+#[test]
 fn variables_and_component_instances_reach_every_dependent_root() {
     let mut children = boards();
     children[0]["reusable"] = true.into();
@@ -150,6 +182,25 @@ fn variables_and_component_instances_reach_every_dependent_root() {
     f.select("b");
     f.state.commit_history();
     f.state.active_children_mut()[0].base_mut().x = Some(44.0);
+    f.state.mark_document_changed();
+    f.refresh();
+}
+
+#[test]
+fn an_edit_beside_an_instance_still_picks_up_its_changed_component() {
+    let mut f = Fixture::new(serde_json::json!([
+        {"type":"frame","id":"button","reusable":true,"width":80,"height":30,"layout":"none",
+         "fill":[{"type":"solid","color":"#111111"}]},
+        {"type":"frame","id":"page","x":200,"width":300,"height":200,"layout":"none",
+         "clipContent":true,"children":[
+            {"type":"ref","id":"use","ref":"button","x":10,"y":10},
+            {"type":"rectangle","id":"mark","x":5,"y":90,"width":9,"height":9}]}
+    ]));
+    f.state.commit_history();
+    f.select("button");
+    assert!(f.state.set_selected_color(true, "#ff0000"));
+    f.select("mark");
+    assert!(f.state.translate_selected(3.0, 0.0));
     f.state.mark_document_changed();
     f.refresh();
 }

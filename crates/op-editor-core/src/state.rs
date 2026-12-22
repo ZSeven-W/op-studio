@@ -68,7 +68,7 @@ pub struct EditorState {
     /// The canonical `.op` document — node tree + pages + variables +
     /// themes. The single source of truth for everything that
     /// serializes to a file.
-    pub doc: jian_ops_schema::PenDocument,
+    pub doc: crate::tracked_doc::TrackedDoc,
     /// Selected node id(s) + anchor. Page-scoped (the active page
     /// index lives on `ui`).
     pub selection: SelectionState,
@@ -93,6 +93,7 @@ pub struct EditorState {
     /// (open / revert / sync replace), so `(generation, revision)` uniquely
     /// names a state; a save-ack from a previous generation must be dropped.
     pub(crate) document_generation: u64,
+    pub(crate) connection_cache: crate::prototype::ConnectionCache,
     /// Monotonic count of snapshots pushed onto `history.past`.
     /// Instance-write scopes use the delta to identify newly pushed
     /// snapshots even when the 100-entry deque evicts from the front.
@@ -160,7 +161,7 @@ impl EditorState {
         let components = ComponentLibrary::from_document(&doc);
         jian_ops_schema::image_thumbs::activate_for_document(&doc);
         Self {
-            doc,
+            doc: doc.into(),
             selection: SelectionState::empty(),
             tool: Tool::default(),
             viewport: Viewport::IDENTITY,
@@ -170,6 +171,7 @@ impl EditorState {
             saved_revision: 0,
             revision_counter: 0,
             document_generation: 0,
+            connection_cache: Default::default(),
             history_push_count: 0,
             committed_pose: None,
             page_facts: Default::default(),
@@ -220,7 +222,7 @@ impl EditorState {
     /// cleared via [`EditorUiState::clear_document_derived`].
     pub fn replace_document(&mut self, doc: jian_ops_schema::PenDocument) {
         self.components = ComponentLibrary::from_document(&doc);
-        let old_doc = std::mem::replace(&mut self.doc, doc);
+        let old_doc = std::mem::replace(&mut self.doc, doc.into()).into_inner();
         jian_ops_schema::image_thumbs::activate_for_document(&self.doc);
         self.selection = SelectionState::empty();
         self.history = History::new();
@@ -254,7 +256,7 @@ impl EditorState {
     pub fn replace_document_with_undo(&mut self, doc: jian_ops_schema::PenDocument) {
         let snap = self.snapshot_for_history();
         self.components = ComponentLibrary::from_document(&doc);
-        let old_doc = std::mem::replace(&mut self.doc, doc);
+        let old_doc = std::mem::replace(&mut self.doc, doc.into()).into_inner();
         jian_ops_schema::image_thumbs::activate_for_document(&self.doc);
         self.selection = SelectionState::empty();
         self.history_push_past(snap);

@@ -573,7 +573,7 @@ struct TabPositionSnapshot {
 struct NodePositionSnapshot {
     path: Vec<usize>,
     name: Option<String>,
-    events: Option<jian_ops_schema::events::EventHandlers>,
+    events: Option<Box<jian_ops_schema::events::EventHandlers>>,
 }
 
 fn snapshot_tab_position(node: &PenNode) -> TabPositionSnapshot {
@@ -593,7 +593,7 @@ fn collect_position_metadata(
     out.push(NodePositionSnapshot {
         path: path.clone(),
         name: node.base().name.clone(),
-        events: node.events().cloned(),
+        events: node.events().cloned().map(Box::new),
     });
     for (index, child) in node.children().into_iter().flatten().enumerate() {
         path.push(index);
@@ -657,14 +657,12 @@ fn restore_tab_position(node: &mut PenNode, snapshot: &TabPositionSnapshot) {
 fn clear_position_metadata(node: &mut PenNode) {
     node.base_mut().name = None;
     set_events(node, None);
-    if node.children().is_some() {
-        for child in node.children_mut().into_iter().flatten() {
-            clear_position_metadata(child);
-        }
+    for child in node.existing_children_mut().into_iter().flatten() {
+        clear_position_metadata(child);
     }
 }
 
-fn set_events(node: &mut PenNode, events: Option<jian_ops_schema::events::EventHandlers>) {
+fn set_events(node: &mut PenNode, events: Option<Box<jian_ops_schema::events::EventHandlers>>) {
     match node {
         PenNode::Frame(n) => n.events = events,
         PenNode::Group(n) => n.events = events,
@@ -710,14 +708,8 @@ fn restore_content_walk<'a>(
         }
         _ => {}
     }
-    // `children_mut()` materializes an empty `children: []` on container
-    // variants. Only borrow it when children already exist; active-style
-    // normalization must not change optional-child structure merely by
-    // traversing a leaf rectangle such as an active indicator.
-    if node.children().is_some() {
-        for child in node.children_mut().into_iter().flatten() {
-            restore_content_walk(child, texts, icons);
-        }
+    for child in node.existing_children_mut().into_iter().flatten() {
+        restore_content_walk(child, texts, icons);
     }
 }
 

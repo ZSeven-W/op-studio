@@ -271,8 +271,9 @@ pub fn canvas_hover_target(
     canvas_rect: Rect,
     point: Point2D,
 ) -> Option<NodeId> {
-    let canvas = CanvasViewport::from_editor(state, scene);
-    if let Some(root) = canvas.frame_label_at_point(canvas_rect, point) {
+    if let Some(root) =
+        CanvasViewport::editor_frame_label_at_point(state, scene, canvas_rect, point)
+    {
         return Some(NodeId::new(root));
     }
     let local = Point2D::new(
@@ -288,6 +289,10 @@ pub fn canvas_hover_target(
                 &path,
                 state.editor_ui.entered_container.as_ref(),
             )
-            .map(|targets| targets.primary)
+            .map(|targets| {
+                // The next frame asks which board holds the hovered node.
+                state.hint_page_root(&targets.primary, &path[0]);
+                targets.primary
+            })
         })
 }

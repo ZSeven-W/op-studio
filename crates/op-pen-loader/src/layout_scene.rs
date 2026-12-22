@@ -242,6 +242,7 @@ pub(crate) fn node_payload_to_scene(
         kind: str_to_kind(&node.kind),
         bounds,
         aggregate_bounds_cache,
+        hit_reach: Default::default(),
         // Carried so the image and canonical fill-stack painters can apply
         // direct paint opacity; legacy fill/stroke/gradient/shadow fields
         // already have `paint_opacity` folded into their alpha below.
@@ -269,7 +270,7 @@ pub(crate) fn node_payload_to_scene(
         shader: node
             .shader
             .as_ref()
-            .map(|s| payload_shader_to_scene(s, paint_opacity, [node.w, node.h])),
+            .map(|s| Box::new(payload_shader_to_scene(s, paint_opacity, [node.w, node.h]))),
         stroke: if is_unpainted_widget_stroke(node, &node_id, var_table) {
             // A first-class widget's stroke is its *inactive track / border*
             // role paint, not a literal outline. When the author declared a
@@ -358,7 +359,7 @@ pub(crate) fn node_payload_to_scene(
         widget: node
             .widget
             .as_ref()
-            .map(|w| widget_payload_to_scene(w, var_table)),
+            .map(|w| Box::new(widget_payload_to_scene(w, var_table))),
         children,
     }
 }
