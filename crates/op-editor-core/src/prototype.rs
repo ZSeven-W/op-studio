@@ -346,7 +346,7 @@ fn cached_instance_links_track_master_edits_history_pages_and_replacement() {
     assert_eq!(state.prototype_links(), links);
     assert!(state.redo());
     assert!(state.prototype_links().is_empty());
-    state.replace_document(EditorState::new().doc);
+    state.replace_document(EditorState::new().doc.into_inner());
     assert!(state.prototype_links().is_empty());
 }
 

@@ -150,7 +150,7 @@ impl EditorState {
         anchor: Option<&EditorSnapshot>,
     ) -> EditorSnapshot {
         EditorSnapshot {
-            doc: SharedDoc::capture(&self.doc, anchor.map(|snapshot| &snapshot.doc)),
+            doc: SharedDoc::capture_live(&self.doc, anchor.map(|snapshot| &snapshot.doc)),
             selection: self.selection.clone(),
             active_page_index: self.ui.active_page_index,
             components: SharedComponents::capture(
@@ -177,6 +177,15 @@ impl EditorState {
         self.mark_document_changed();
     }
 
+    /// The undo or redo entry captured at document revision `revision`.
+    pub fn history_snapshot_at(&self, revision: u64) -> Option<&EditorSnapshot> {
+        let History { past, future } = &self.history;
+        past.iter()
+            .rev()
+            .chain(future.iter().rev())
+            .find(|snapshot| snapshot.revision == revision)
+    }
+
     /// Push the current state before a transactional edit.
     pub fn commit_history(&mut self) {
         let snapshot = self.snapshot_for_history();
@@ -185,7 +194,8 @@ impl EditorState {
 
     /// Materialize and restore all undoable editor state from a snapshot.
     pub(crate) fn restore(&mut self, snapshot: EditorSnapshot) {
-        self.doc = snapshot.doc.materialize();
+        let epoch = snapshot.doc.epoch();
+        self.doc.restore(snapshot.doc.materialize(), epoch);
         self.selection = snapshot.selection;
         self.ui.active_page_index = snapshot.active_page_index;
         self.components = snapshot.components.materialize();
