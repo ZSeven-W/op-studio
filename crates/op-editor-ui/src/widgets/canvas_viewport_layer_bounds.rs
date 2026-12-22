@@ -96,6 +96,32 @@ pub(super) fn subtree_intersects_cull(
     intersect_rects(world_bounds, local_cull).is_some()
 }
 
+/// A moving board can be composited over the static page only if no
+/// higher sibling covers it. Use the same conservative, transformed ink
+/// bounds as the painter, including the anti-aliased edge on both sides.
+pub(in crate::widgets) fn can_replay_root(roots: &[SceneNode], index: usize, zoom: f32) -> bool {
+    if roots
+        .iter()
+        .any(|node| node.is_mask || node.mask_type.is_some())
+    {
+        return false;
+    }
+    let Ok(Some(bounds)) = subtree_visual_bounds(&roots[index], true, None) else {
+        return false;
+    };
+    let origin = Point2D::new(0.0, 0.0);
+    let Ok(ink) = doc_to_world_rect(bounds, origin, zoom)
+        .and_then(|bounds| outset_rect(bounds, DEVICE_EDGE_PAD))
+    else {
+        return false;
+    };
+    // Siblings are stored topmost first. On overlap the regular painter
+    // must handle the original order, blend modes and backdrop sampling.
+    !roots[..index]
+        .iter()
+        .any(|front| subtree_intersects_cull(front, origin, zoom, ink, None, &[]))
+}
+
 fn subtree_visual_bounds(
     node: &SceneNode,
     apply_root_transform: bool,
@@ -110,8 +136,20 @@ fn subtree_visual_bounds(
         .map(|bounds| stroke_visual_bounds(node, bounds))
         .transpose()?;
 
-    for child in &node.children {
-        visual = union_results(Ok(visual), subtree_visual_bounds(child, true, hidden_id))?;
+    // Mirror push_clip_content. A clipped container's own silhouette
+    // already bounds every descendant, even when the subtree overflows.
+    // Still include the container's own stroke, effects and transforms.
+    let clips_children = node.clip_content
+        && matches!(
+            node.kind,
+            NodeKind::Frame | NodeKind::Group | NodeKind::Rect
+        )
+        && node.bounds.size.x > 0.0
+        && node.bounds.size.y > 0.0;
+    if !clips_children {
+        for child in &node.children {
+            visual = union_results(Ok(visual), subtree_visual_bounds(child, true, hidden_id))?;
+        }
     }
 
     // The painter currently casts outer shadows only for shapes whose
@@ -474,6 +512,50 @@ mod tests {
         node.bounds = bounds;
         node.fill = Some(Color::RED);
         node
+    }
+
+    #[test]
+    fn drag_replay_respects_stacking_overflow_and_sibling_masks() {
+        let mut roots = [
+            rect("front", Rect::xywh(0.0, 0.0, 50.0, 50.0)),
+            rect("moving", Rect::xywh(80.0, 5.0, 20.0, 20.0)),
+        ];
+        assert!(can_replay_root(&roots, 1, 1.0));
+        roots[0]
+            .children
+            .push(rect("overflow", Rect::xywh(75.0, 0.0, 60.0, 60.0)));
+        assert!(!can_replay_root(&roots, 1, 1.0));
+        assert!(can_replay_root(&roots, 0, 1.0));
+        roots[0].children.clear();
+        roots[0].is_mask = true;
+        assert!(!can_replay_root(&roots, 1, 1.0));
+        roots[0].is_mask = false;
+        roots[1].mask_type = Some(crate::layout_scene::MaskType::Alpha);
+        assert!(!can_replay_root(&roots, 0, 1.0));
+    }
+
+    #[test]
+    fn clipped_board_culls_without_including_overflowing_children() {
+        let mut board = rect("board", Rect::xywh(50.0, 50.0, 200.0, 200.0));
+        board.kind = NodeKind::Frame;
+        board
+            .children
+            .push(rect("overflow", Rect::xywh(330.0, 90.0, 25.0, 25.0)));
+        let visible = |node: &SceneNode| {
+            subtree_intersects_cull(
+                node,
+                Point2D::ZERO,
+                1.0,
+                Rect::xywh(330.0, 90.0, 25.0, 25.0),
+                None,
+                &[],
+            )
+        };
+        assert!(visible(&board));
+        board.clip_content = true;
+        assert!(!visible(&board));
+        board.bounds.size.x = 0.0;
+        assert!(visible(&board), "an empty frame installs no clip");
     }
 
     #[test]
