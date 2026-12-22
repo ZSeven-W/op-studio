@@ -82,6 +82,7 @@ pub struct EditorState {
     /// (open / revert / sync replace), so `(generation, revision)` uniquely
     /// names a state; a save-ack from a previous generation must be dropped.
     pub(crate) document_generation: u64,
+    pub(crate) connection_cache: crate::prototype::ConnectionCache,
     /// Monotonic count of snapshots pushed onto `history.past`.
     /// Instance-write scopes use the delta to identify newly pushed
     /// snapshots even when the 100-entry deque evicts from the front.
@@ -157,6 +158,7 @@ impl EditorState {
             saved_revision: 0,
             revision_counter: 0,
             document_generation: 0,
+            connection_cache: Default::default(),
             history_push_count: 0,
             clipboard: Vec::new(),
             ui: UiDraftState::new(),

@@ -123,7 +123,7 @@ impl WidgetHostNative {
     /// Open a fresh node-drag gesture, snapshotting history so the whole
     /// drag undoes as one step.
     pub(in crate::widget_host) fn start_node_drag(&mut self, x: f32, y: f32) {
-        self.editor_state.commit_history();
+        self.editor_state.commit_node_drag_history();
         self.canvas_drop_index = None;
         self.option_drag_source_ids.clear();
         self.drag_from_frame_label = false;
@@ -168,6 +168,7 @@ impl WidgetHostNative {
             return;
         };
         if preview.mutated {
+            self.editor_state.invalidate_prototype_links();
             self.canvas_drop_index = None;
             // Drag history advances the document revision when the gesture
             // starts, before this live reorder mutates the tree. Invalidate the
@@ -231,6 +232,7 @@ impl WidgetHostNative {
             &self.option_drag_source_ids,
         );
         if mutated {
+            self.editor_state.invalidate_prototype_links();
             self.canvas_drop_index = None;
             // The drag snapshot already consumed this gesture's document
             // revision, so the final tree mutation must invalidate the scene
