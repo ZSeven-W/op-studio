@@ -508,7 +508,20 @@ fn retained_links_track_pan_drag_visibility_reorder_and_offscreen_crossings() {
         1
     );
     state.viewport.pan_x = 20.;
-    state.commit_node_drag_history();
+    let mut next_id = 100;
+    assert!(
+        !crate::widgets::host_scene_home_flow::activate_node_drag_into(
+            &mut state,
+            None,
+            &mut next_id,
+            false,
+            10.,
+            0.,
+            &mut Vec::new(),
+        )
+        .unwrap()
+    );
+    assert_eq!(state.history.past.len(), 1);
     assert!(std::sync::Arc::ptr_eq(&cached, &state.prototype_links()));
     assert_eq!(
         count_link(&paint(&state, &scene, None), 210., 470., 120.),

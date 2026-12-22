@@ -274,10 +274,9 @@ impl EditorState {
         )
     }
 
-    pub fn commit_node_drag_history(&mut self) {
-        let before = self.connection_identity();
-        self.commit_history();
+    pub fn retain_links_after_translation(&mut self, previous_revision: u64) {
         let after = self.connection_identity();
+        let before = (after.0, previous_revision, after.2);
         let cache = self
             .connection_cache
             .0
