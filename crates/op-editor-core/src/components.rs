@@ -383,7 +383,7 @@ fn replace_node_inner(children: &mut [PenNode], id: &NodeId, slot: &mut Option<P
         return false;
     }
     for child in children.iter_mut() {
-        if let Some(grand) = child.children_mut() {
+        if let Some(grand) = walkers::children_holding(child, id) {
             if replace_node_inner(grand, id, slot) {
                 return true;
             }
@@ -423,7 +423,7 @@ impl EditorState {
         }
 
         let snap = self.snapshot_for_history();
-        if let Some(live) = walkers::find_node_mut(self.active_children_mut(), node_id) {
+        if let Some(live) = self.node_mut(node_id) {
             set_reusable(live, true);
         }
         if !self.components.register_document_component(
@@ -509,9 +509,7 @@ impl EditorState {
         }
 
         let snap = self.snapshot_for_history();
-        let Some(PenNode::Ref(reference)) =
-            walkers::find_node_mut(self.active_children_mut(), node_id)
-        else {
+        let Some(PenNode::Ref(reference)) = self.node_mut(node_id) else {
             return false;
         };
         reference.target.clear();
@@ -545,7 +543,7 @@ impl EditorState {
         let reusable_frame = matches!(&node, PenNode::Frame(frame) if frame.reusable == Some(true));
         if is_component_root(&node) && (registered_component || reusable_frame) {
             let snap = self.snapshot_for_history();
-            if let Some(live) = walkers::find_node_mut(self.active_children_mut(), node_id) {
+            if let Some(live) = self.node_mut(node_id) {
                 set_reusable(live, false);
             }
             self.components.remove(node_id);

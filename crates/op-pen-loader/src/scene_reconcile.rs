@@ -13,7 +13,10 @@ use jian_ops_schema::variable::VariableDefinition;
 use jian_scene::layout_scene::{LayoutScene, SceneNode};
 use op_editor_core::history_snapshot::SharedDoc;
 use op_editor_core::scene_vars::VariableTable;
+use op_editor_core::tracked_doc::DocEpoch;
 use op_editor_core::{EditorState, PenNodeExt};
+
+use crate::scene_subtree::SubtreePatch;
 
 /// What [`SceneBuildCache::reconcile_edit`](crate::SceneBuildCache::reconcile_edit)
 /// replaced in the scene.
@@ -28,6 +31,8 @@ pub struct SceneEdit {
 /// The document roots a scene was built from, shared with undo history.
 pub(crate) struct RetainedRoots {
     roots: Vec<Root>,
+    /// The document content `roots` was taken from.
+    epoch: DocEpoch,
     page_id: Option<String>,
     variables: Option<BTreeMap<String, VariableDefinition>>,
     themes: Option<BTreeMap<String, Vec<String>>>,
@@ -58,7 +63,7 @@ impl RetainedRoots {
     /// Keep the live roots, sharing unchanged ones with the newest undo entry.
     pub(crate) fn capture(state: &EditorState) -> Self {
         let anchor = state.history.past.back().map(|snapshot| &snapshot.doc);
-        let doc = SharedDoc::capture(&state.doc, anchor);
+        let doc = SharedDoc::capture_live(&state.doc, anchor);
         Self::from_shared(&doc, state.ui.active_page_index, active_page_id(state))
     }
 
@@ -79,6 +84,7 @@ impl RetainedRoots {
                 .iter()
                 .map(|node| Root::new(Arc::clone(node)))
                 .collect(),
+            epoch: doc.epoch(),
             page_id: page_id.map(str::to_owned),
             variables: doc.variables().cloned(),
             themes: doc.themes().cloned(),
@@ -139,12 +145,13 @@ pub(crate) fn reconcile(
     }
     let shifted = roots_holding(built, moved);
 
+    let edited = state.page_roots_edited_since(base.epoch);
     let nodes: Vec<_> = base
         .roots
         .iter()
         .map(|root| Arc::clone(&root.node))
         .collect();
-    let mut kept = op_editor_core::root_diff::unchanged_roots(roots, &nodes);
+    let mut kept = op_editor_core::root_diff::unchanged_roots(roots, &nodes, edited.as_deref());
     let mut retained = Vec::with_capacity(roots.len());
     let mut rebuilt = Vec::new();
     let mut taken = vec![false; nodes.len()];
@@ -173,7 +180,33 @@ pub(crate) fn reconcile(
     if base.roots.iter().chain(&retained).any(|root| root.table) {
         return None;
     }
-    let changed: Vec<PenNode> = rebuilt.iter().map(|&index| roots[index].clone()).collect();
+    let mut changed: Vec<PenNode> = rebuilt.iter().map(|&index| roots[index].clone()).collect();
+
+    let same_roots = roots.len() == nodes.len()
+        && kept
+            .iter()
+            .enumerate()
+            .all(|(index, old)| old.is_none_or(|old| old == index))
+        && rebuilt
+            .iter()
+            .all(|&index| nodes[index].id_str() == roots[index].id_str());
+    // Where possible, lay out only the part of a root the edit reaches.
+    let authored = state.editor_ui.preserve_authored_geometry;
+    let patches: Vec<_> = rebuilt
+        .iter()
+        .map(|&index| {
+            // An instance also changes with its component.
+            let plain = same_roots && !retained[index].coupled && !base.roots[index].coupled;
+            plain
+                .then(|| SubtreePatch::plan(&nodes[index], &roots[index], moved, authored))
+                .flatten()
+        })
+        .collect();
+    for (root, patch) in changed.iter_mut().zip(&patches) {
+        if let Some(patch) = patch {
+            root.clone_from(&patch.reduced);
+        }
+    }
     let prepared = crate::editor_scene::prepare_roots(state, &changed, None, false, false);
     if prepared.len() != changed.len() {
         return None;
@@ -185,26 +218,27 @@ pub(crate) fn reconcile(
         &prepared,
         var_table,
     );
-    if fresh.len() != rebuilt.len() {
+    if fresh.len() != rebuilt.len()
+        || (rebuilt.iter().zip(&patches).zip(&fresh)).any(|((&index, patch), fresh)| {
+            patch
+                .as_ref()
+                .is_some_and(|patch| !patch.fits(&built[index], fresh))
+        })
+    {
         return None;
     }
 
-    let same_roots = roots.len() == nodes.len()
-        && kept
-            .iter()
-            .enumerate()
-            .all(|(index, old)| old.is_none_or(|old| old == index))
-        && rebuilt
-            .iter()
-            .all(|&index| nodes[index].id_str() == roots[index].id_str());
     for (page, shell) in scene.pages.iter_mut().zip(shells) {
         page.id = shell.id;
         page.name = shell.name;
     }
     let children = &mut scene.pages[page_index].children;
     if same_roots {
-        for (&index, node) in rebuilt.iter().zip(fresh) {
-            children[index] = node;
+        for ((&index, patch), node) in rebuilt.iter().zip(&patches).zip(fresh) {
+            match patch {
+                Some(patch) => patch.apply(&mut children[index], node),
+                None => children[index] = node,
+            }
         }
     } else {
         let mut old_nodes: Vec<_> = std::mem::take(children).into_iter().map(Some).collect();
@@ -221,6 +255,7 @@ pub(crate) fn reconcile(
         },
         RetainedRoots {
             roots: retained,
+            epoch: state.doc.epoch(),
             ..base
         },
     ))
