@@ -4,6 +4,7 @@
 //! Interactive hosts use the active-page builder so inactive pages do not pay
 //! ref/token expansion, layout, payload, or scene-allocation costs.
 
+use jian_ops_schema::node::PenNode;
 use jian_scene::layout_scene::{LayoutScene, ScenePage};
 use op_editor_core::scene_vars::VariableTable;
 
@@ -150,30 +151,41 @@ fn active_scene(
     paged: bool,
     full_content: bool,
 ) -> LayoutScene {
-    cached_scene(state, paged, full_content, None)
+    let Some((mut pages, active_page_index, roots)) = page_shells(state) else {
+        return LayoutScene::default();
+    };
+    let page_id = state
+        .doc
+        .pages
+        .as_ref()
+        .map(|_| pages[active_page_index].id.as_str());
+    let prepared = prepare_roots(state, roots, page_id, paged, full_content);
+    let active_meta = &pages[active_page_index];
+    let children = build_roots(
+        state,
+        active_meta,
+        active_page_index,
+        prepared.as_ref(),
+        &editor_state_var_table(state),
+    );
+    pages[active_page_index].children = children;
+
+    LayoutScene {
+        pages,
+        active_page_index,
+    }
 }
 
-mod root_cache;
-pub(crate) use root_cache::RootCache;
-
-pub(crate) fn cached_scene(
+/// Every page's id and name without render children, the active index, and
+/// the active page's document roots. `None` for an empty page list.
+pub(crate) fn page_shells(
     state: &op_editor_core::EditorState,
-    paged: bool,
-    full_content: bool,
-    cache: Option<&mut RootCache>,
-) -> LayoutScene {
-    let (mut pages, active_page_index, roots): (
-        Vec<ScenePage>,
-        usize,
-        &[jian_ops_schema::node::PenNode],
-    ) = if let Some(doc_pages) = state.doc.pages.as_ref() {
+) -> Option<(Vec<ScenePage>, usize, &[PenNode])> {
+    Some(if let Some(doc_pages) = state.doc.pages.as_ref() {
         if doc_pages.is_empty() {
-            return LayoutScene::default();
+            return None;
         }
-        let active_page_index = state
-            .ui
-            .active_page_index
-            .min(doc_pages.len().saturating_sub(1));
+        let active_page_index = state.ui.active_page_index.min(doc_pages.len() - 1);
         let pages = doc_pages
             .iter()
             .map(|page| ScenePage {
@@ -205,20 +217,18 @@ pub(crate) fn cached_scene(
             0,
             state.doc.children.as_slice(),
         )
-    };
+    })
+}
 
-    if let Some(cache) = cache {
-        if !paged && !full_content && roots.len() >= 8 {
-            if let Some(children) = cache.rebuild(state, roots, &pages[active_page_index]) {
-                pages[active_page_index].children = children;
-                return LayoutScene {
-                    pages,
-                    active_page_index,
-                };
-            }
-        }
-        cache.clear();
-    }
+/// Expand references, variables and presentation snapshots of `roots`, any
+/// subset of the active page's top-level nodes.
+pub(crate) fn prepare_roots<'a>(
+    state: &op_editor_core::EditorState,
+    roots: &'a [PenNode],
+    page_id: Option<&str>,
+    paged: bool,
+    full_content: bool,
+) -> std::borrow::Cow<'a, [PenNode]> {
     let mut prepared = std::borrow::Cow::Borrowed(roots);
     if op_editor_core::ref_resolve::roots_have_refs(prepared.as_ref()) {
         prepared = std::borrow::Cow::Owned(if state.document_revision() == 0 {
@@ -255,37 +265,35 @@ pub(crate) fn cached_scene(
     }
     if full_content && !state.editor_ui.preserve_authored_geometry {
         let mut nodes = prepared.into_owned();
-        let page_id = state
-            .doc
-            .pages
-            .as_ref()
-            .map(|_| pages[active_page_index].id.as_str());
         prepare_presentation(&mut nodes, &state.doc, page_id);
         prepared = std::borrow::Cow::Owned(nodes);
     }
-    let active_meta = &pages[active_page_index];
-    let payload = crate::adapter::pen_roots_to_page_payload(
-        &active_meta.id,
-        &active_meta.name,
-        prepared.as_ref(),
-        active_page_index,
-        state.editor_ui.preserve_authored_geometry,
-    );
-    let var_table = editor_state_var_table(state);
-    pages[active_page_index].children = payload
-        .children
-        .iter()
-        .map(|node| crate::layout_scene::node_payload_to_scene(node, &var_table, 1.0))
-        .collect();
+    prepared
+}
 
-    LayoutScene {
-        pages,
-        active_page_index,
-    }
+/// Lay out prepared roots, one independent layout per root.
+pub(crate) fn build_roots(
+    state: &op_editor_core::EditorState,
+    page: &ScenePage,
+    page_index: usize,
+    prepared: &[PenNode],
+    var_table: &VariableTable,
+) -> Vec<jian_scene::layout_scene::SceneNode> {
+    crate::adapter::pen_roots_to_page_payload(
+        &page.id,
+        &page.name,
+        prepared,
+        page_index,
+        state.editor_ui.preserve_authored_geometry,
+    )
+    .children
+    .iter()
+    .map(|node| crate::layout_scene::node_payload_to_scene(node, var_table, 1.0))
+    .collect()
 }
 
 fn prepare_presentation(
-    roots: &mut Vec<jian_ops_schema::node::PenNode>,
+    roots: &mut Vec<PenNode>,
     doc: &jian_ops_schema::PenDocument,
     page_id: Option<&str>,
 ) {

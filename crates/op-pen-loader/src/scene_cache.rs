@@ -22,10 +22,15 @@ use op_editor_core::scene_vars::VariableTable;
 #[derive(Default)]
 pub struct SceneBuildCache {
     last: Option<BuiltInputs>,
-    roots: crate::editor_scene::RootCache,
-    // The host has patched the live geometry in place. Reconcile the
-    // moved board from the canonical document on the next dirty refresh.
-    translation: Option<(op_editor_core::NodeId, u64)>,
+    // The host has patched the live geometry of these nodes in place.
+    // Reconcile the boards holding them from the canonical document on the
+    // next dirty refresh.
+    translation: Option<(Vec<String>, u64)>,
+    /// Document roots behind the current scene, once an edit needed them.
+    retained: Option<crate::scene_reconcile::RetainedRoots>,
+    /// The last edit had nothing to compare against; keep the next build's
+    /// roots so a run of edits without undo entries does not stay slow.
+    retain_next: bool,
 }
 
 /// Every value `editor_state_to_active_page_layout_scene` reads off the
@@ -82,23 +87,55 @@ impl SceneBuildCache {
         if self.translation.take().is_none() && self.last.as_ref() == Some(&inputs) {
             return None;
         }
-        let compatible = self.last.take().is_some_and(|mut last| {
-            last.document_revision = inputs.document_revision;
-            last == inputs
-        });
-        let scene = if compatible {
-            crate::editor_scene::cached_scene(
-                state,
-                inputs.normal_table_view,
-                inputs.normal_presentation,
-                Some(&mut self.roots),
-            )
-        } else {
-            self.roots.clear();
-            crate::editor_state_to_active_page_layout_scene(state)
-        };
+        let scene = crate::editor_state_to_active_page_layout_scene(state);
         self.last = Some(inputs);
+        self.retained = std::mem::take(&mut self.retain_next)
+            .then(|| crate::scene_reconcile::RetainedRoots::capture(state));
         Some(scene)
+    }
+
+    /// Bring `scene` up to date with a document edit by laying out only the
+    /// page roots it touched. Every root has its own layout engine, so the
+    /// result equals a full build. Returns `None`, leaving `scene` alone, when
+    /// that cannot be guaranteed; the caller then runs
+    /// [`maybe_rebuild`](Self::maybe_rebuild).
+    pub fn reconcile_edit(
+        &mut self,
+        state: &op_editor_core::EditorState,
+        scene: &mut LayoutScene,
+    ) -> Option<crate::SceneEdit> {
+        let last = self.last.as_ref()?;
+        let mut inputs = BuiltInputs::new(state);
+        let revision = std::mem::replace(&mut inputs.document_revision, last.document_revision);
+        if &inputs != last
+            || (revision == last.document_revision && self.translation.is_none())
+            || state.editor_ui.workspace.visible
+        {
+            return None;
+        }
+        let base = match self.retained.take() {
+            Some(retained) => Some(retained),
+            None => {
+                crate::scene_reconcile::RetainedRoots::from_history(state, last.document_revision)
+            }
+        };
+        let Some(base) = base else {
+            self.retain_next = true;
+            return None;
+        };
+        let moved = self.translation.as_ref().map(|(ids, _)| ids.as_slice());
+        let (edit, retained) = crate::scene_reconcile::reconcile(
+            state,
+            scene,
+            base,
+            moved.unwrap_or_default(),
+            &inputs.var_table,
+        )?;
+        inputs.document_revision = revision;
+        self.last = Some(inputs);
+        self.translation = None;
+        self.retained = Some(retained);
+        Some(edit)
     }
 
     /// A 3D pose is stored solely in the model widget's string. Updating
@@ -148,18 +185,23 @@ impl SceneBuildCache {
             return false;
         };
         raw.clone_into(value);
+        self.retained = None;
         inputs.document_revision = state.document_revision();
         self.last = Some(inputs);
         true
     }
 
-    /// Record only an uninterrupted sequence of single-node translations.
-    /// All other edits, including undo and reparenting, require a full build.
-    pub fn note_translation(&mut self, state: &op_editor_core::EditorState, previous: u64) {
+    /// Record an uninterrupted sequence of translations of the same nodes,
+    /// already applied to the scene in place. Anything else forgets the build.
+    pub fn note_translation(
+        &mut self,
+        state: &op_editor_core::EditorState,
+        previous: u64,
+        ids: &[String],
+    ) {
         let Some(last) = &self.last else { return };
-        let id = &state.selection.anchor;
         let matches = match &self.translation {
-            Some((moved, revision)) => moved == id && *revision == previous,
+            Some((moved, revision)) => moved == ids && *revision == previous,
             None => last.document_revision == previous,
         };
         if !matches
@@ -169,7 +211,10 @@ impl SceneBuildCache {
             self.invalidate();
             return;
         }
-        self.translation = Some((id.clone(), state.document_revision()));
+        match &mut self.translation {
+            Some((_, revision)) => *revision = state.document_revision(),
+            None => self.translation = Some((ids.to_vec(), state.document_revision())),
+        }
     }
 
     /// Each page root has its own layout engine. Rebuild just that root
@@ -182,7 +227,8 @@ impl SceneBuildCache {
         scene: &mut LayoutScene,
     ) -> Option<usize> {
         use op_editor_core::PenNodeExt;
-        let (id, revision) = self.translation.as_ref()?;
+        let (ids, revision) = self.translation.as_ref()?;
+        let [id] = ids.as_slice() else { return None };
         if *revision != state.document_revision() || state.editor_ui.workspace.visible {
             return None;
         }
@@ -203,7 +249,7 @@ impl SceneBuildCache {
         let index = page
             .children
             .iter()
-            .position(|root| root.find(id.as_str()).is_some())?;
+            .position(|root| root.find(id).is_some())?;
         let root = &roots[index];
         if root.id_str() != page.children[index].id {
             return None;
@@ -228,6 +274,9 @@ impl SceneBuildCache {
         );
         inputs.document_revision = *revision;
         self.translation = None;
+        if let Some(retained) = &mut self.retained {
+            retained.replace(index, root);
+        }
         self.last = Some(inputs);
         Some(index)
     }
@@ -238,9 +287,10 @@ impl SceneBuildCache {
     /// a fresh state may restart at the same generation/revision pair as the
     /// document it replaced even though its contents differ.
     pub fn invalidate(&mut self) {
-        self.roots.clear();
         self.last = None;
         self.translation = None;
+        self.retained = None;
+        self.retain_next = false;
     }
 }
 
@@ -356,7 +406,8 @@ mod tests {
         let translate = |cache: &mut SceneBuildCache, state: &mut EditorState| {
             let previous = state.document_revision();
             assert!(state.translate_selected(1.5, -2.25));
-            cache.note_translation(state, previous);
+            let ids = [state.selection.anchor.as_str().to_string()];
+            cache.note_translation(state, previous, &ids);
         };
         translate(&mut cache, &mut state);
         translate(&mut cache, &mut state);
@@ -421,130 +472,5 @@ mod tests {
             cache.maybe_rebuild(&state).is_some(),
             "invalidate must force the next rebuild"
         );
-    }
-
-    #[test]
-    fn warm_cache_preserves_translation_and_pose_patches_until_invalidated() {
-        use op_editor_core::PenNodeExt;
-        let mut state = state_with_rect(123.);
-        for index in 0..8 {
-            state.active_children_mut().push(
-                serde_json::from_value(serde_json::json!({
-                    "type":"frame", "id":format!("b{index}"), "width":80, "height":60
-                }))
-                .unwrap(),
-            );
-        }
-        let id = state
-            .create_model_3d(op_editor_core::model3d::Model3d::default(), (400., 300.))
-            .unwrap();
-        let mut cache = SceneBuildCache::new();
-        cache.maybe_rebuild(&state).unwrap();
-        assert_eq!(cache.roots.len(), 0);
-        state.mark_document_changed();
-        let mut scene = cache.maybe_rebuild(&state).unwrap();
-        assert_eq!(cache.roots.len(), 10);
-        state.set_single_selection(op_editor_core::NodeId::new("r"));
-        let previous = state.document_revision();
-        assert!(state.translate_selected(1.5, -2.25));
-        cache.note_translation(&state, previous);
-        assert!(cache.reconcile_translation(&state, &mut scene).is_some());
-        assert!(cache.maybe_rebuild(&state).is_none());
-        state.set_single_selection(id.clone());
-        assert!(state.begin_model_orbit(id, [0., 0.], None, 0.));
-        assert!(state.preview_model_orbit(20., 8.));
-        assert!(state.finish_model_orbit());
-        assert!(cache.reconcile_model_pose(&state, &mut scene));
-        assert!(cache.maybe_rebuild(&state).is_none());
-        state.active_children_mut()[2].base_mut().x = Some(48.);
-        state.mark_document_changed();
-        assert_eq!(
-            cache.maybe_rebuild(&state).unwrap(),
-            crate::editor_state_to_active_page_layout_scene(&state)
-        );
-        cache.invalidate();
-        assert_eq!(cache.roots.len(), 0);
-        assert!(cache.last.is_none() && cache.translation.is_none());
-    }
-
-    #[test]
-    fn shared_component_edits_and_missing_targets_refresh_cached_boards() {
-        use op_editor_core::PenNodeExt;
-        let mut boards: Vec<_> = (0..9)
-            .map(|index| {
-                serde_json::json!({
-                    "type":"frame", "id":format!("board{index}"), "width":200, "height":100,
-                    "children":[{"type":"ref","id":format!("instance{index}"),"ref":"shared"}]
-                })
-            })
-            .collect();
-        boards.push(serde_json::json!({"type":"rectangle","width":20,"height":30,"id":"shared"}));
-        let doc =
-            serde_json::from_value(serde_json::json!({"version":"1.1","children":boards})).unwrap();
-        let mut state = EditorState::from_document(doc);
-        let mut cache = SceneBuildCache::new();
-        cache.maybe_rebuild(&state).unwrap();
-        for name in ["shared", "removed", "shared"] {
-            state.active_children_mut()[9].base_mut().id = name.into();
-            state.mark_document_changed();
-            let scene = cache.maybe_rebuild(&state).unwrap();
-            assert_eq!(
-                scene,
-                crate::editor_state_to_active_page_layout_scene(&state)
-            );
-            assert_eq!(
-                scene.pages[0].children[1].children.is_empty(),
-                name == "removed"
-            );
-            assert_eq!(cache.roots.len(), 10);
-        }
-    }
-
-    #[test]
-    fn cached_boards_match_full_build_on_edit_reorder_and_theme_change() {
-        use op_editor_core::PenNodeExt;
-        let boards: Vec<_> = (0..12).map(|index| serde_json::json!({
-            "type":"frame", "id":format!("b{index}"), "width":200, "height":100, "x":index*250,
-            "children":[{"type":"rectangle","id":format!("item{index}"),"width":40,"height":20}]
-        })).collect();
-        let doc =
-            serde_json::from_value(serde_json::json!({"version":"1.1","children":boards})).unwrap();
-        let mut state = EditorState::from_document(doc);
-        let mut cache = SceneBuildCache::new();
-        for step in 0..5 {
-            match step {
-                1 => {
-                    state.active_children_mut()[2].children_mut().unwrap()[0]
-                        .base_mut()
-                        .x = Some(15.)
-                }
-                2 => state.active_children_mut().swap(0, 8),
-                3 => {
-                    state
-                        .ui
-                        .variables
-                        .active_theme
-                        .insert("mode".into(), "dark".into());
-                }
-                4 => {
-                    state.active_children_mut().remove(3);
-                    cache.invalidate();
-                }
-                _ => {}
-            }
-            state.mark_document_changed();
-            let mut result = cache.maybe_rebuild(&state).unwrap();
-            assert_eq!(
-                result,
-                crate::editor_state_to_active_page_layout_scene(&state)
-            );
-            let expected = if matches!(step, 1 | 2) {
-                state.active_children().len()
-            } else {
-                0
-            };
-            assert_eq!(cache.roots.len(), expected);
-            result.pages[0].children[0].id.clear();
-        }
     }
 }
