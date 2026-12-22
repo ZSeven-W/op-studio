@@ -3,11 +3,11 @@
 //! pan gesture is live, instead of re-walking every node on every frame.
 //!
 //! The host owns content validity (`op-host-native`'s `canvas_pan_cache`):
-//! it hands the canvas a [`CanvasPanLayer`] only while a pure pan is hot,
-//! nothing on the page animates or decodes, and its key changes whenever
-//! the scene does. The canvas mixes its own visual inputs (zoom, rect,
-//! background, grid) into that key. Layer pixels never depend on hover,
-//! selection or the pen draft; those overlays keep painting live on top.
+//! it hands the canvas a [`CanvasPanLayer`] while the scene is stable and
+//! changes its key on content changes. A live drag excludes its moving
+//! root and a zoom can project a prior sharp layer for one frame. The
+//! canvas mixes its own visual inputs (zoom, background, grid) into
+//! that key. Hover, selection and pen overlays keep painting live on top.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -17,6 +17,24 @@ use super::canvas_viewport_paint::{paint_scene_nodes_with_options_hiding, PaintN
 use crate::layout_scene::SceneNode;
 use crate::widgets::PaintCx;
 use crate::{Point2D, Rect, RenderBackend};
+
+/// A transition between a complete layer and the static page beneath a drag.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DragPatch {
+    /// Clear the previous board footprint, in document coordinates.
+    Lift { index: usize, old: Rect },
+    /// Composite the freshly laid out board back onto its background.
+    Drop { index: usize },
+}
+
+/// The outer band of a zoom preview, recorded at a coarser scale than
+/// the center. Its bounds are relative to the document origin at that zoom.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ZoomBorder {
+    pub key: u64,
+    pub zoom: f32,
+    pub bounds: Rect,
+}
 
 /// A retained layer covering `bounds` (canvas-space logical px at the
 /// current pan). The host changes `key` whenever the layer's content would.
@@ -29,6 +47,11 @@ pub struct CanvasPanLayer {
     /// only the strips it does not cover. Both layers must sit on the same
     /// device-pixel grid so the copy is exact.
     pub source: Option<(u64, Rect)>,
+    /// A draw-only projection of an existing layer. Bounds describe its
+    /// destination, while this scale identifies the original raster.
+    pub preview_from_zoom: Option<f32>,
+    pub border: Option<ZoomBorder>,
+    pub patch: Option<DragPatch>,
 }
 
 impl CanvasViewport<'_> {
@@ -39,61 +62,227 @@ impl CanvasViewport<'_> {
         let Some(layer) = self.pan_layer else {
             return false;
         };
-        // These paint into the document pass; the host already withholds
-        // the layer while they are live, so this is belt and braces.
         if self.starter_ghost.is_some()
-            || self.node_drag_overlay.is_some()
             || self.text_editing.is_some()
             || !cx.backend.supports_cached_layers()
         {
             return false;
         }
-        let key = self.pan_layer_key(layer.key, rect, cx.backend.dpi_scale());
-        if cx.backend.draw_cached_layer(key, layer.bounds) {
+        let moving = if self.node_drag_active {
+            let Some(root) = self.independent_drag_root() else {
+                return false;
+            };
+            Some(root)
+        } else if self.node_drag_overlay.is_some() {
+            return false;
+        } else {
+            None
+        };
+        let hidden = moving.map(|root| root.id.as_str());
+        let dpi = cx.backend.dpi_scale();
+        if let Some(zoom) = layer.preview_from_zoom {
+            let key = self.pan_layer_key(layer.key, dpi, zoom, None);
+            if moving.is_some() {
+                return false;
+            }
+            let covered = layer
+                .border
+                .filter(|_| self.canvas_background.a == 1.0)
+                .and_then(|border| self.paint_zoom_border(cx, rect, layer.bounds, border))
+                .unwrap_or(layer.bounds);
+            if !cx.backend.draw_cached_layer(key, layer.bounds) {
+                // A border can only have drawn over an opaque background.
+                // A direct document pass will cover it on a source miss.
+                return false;
+            }
+            self.paint_exposed(cx, rect, rect, covered, None);
             return true;
         }
-        if !cx.backend.begin_cached_layer(key, layer.bounds) {
-            return false;
-        }
-        let source = layer.source.filter(|(source_key, source_bounds)| {
-            let source_key = self.pan_layer_key(*source_key, rect, cx.backend.dpi_scale());
-            cx.backend.draw_cached_layer(source_key, *source_bounds)
-        });
-        match source {
-            Some((_, source_bounds)) => {
-                for strip in rect_difference(layer.bounds, source_bounds) {
-                    cx.backend.save();
-                    cx.backend.clip_rect(strip);
-                    self.paint_document_layer(cx, rect, strip);
-                    cx.backend.restore();
-                }
+        let key = self.pan_layer_key(layer.key, dpi, self.viewport.zoom, hidden);
+        if !cx.backend.draw_cached_layer(key, layer.bounds) {
+            if !cx.backend.begin_cached_layer(key, layer.bounds) {
+                return false;
             }
-            None => self.paint_document_layer(cx, rect, layer.bounds),
+            if !self.copy_source(cx, rect, layer, hidden) {
+                self.paint_document_layer(cx, rect, layer.bounds, hidden);
+            }
+            cx.backend.end_cached_layer();
+            if !cx.backend.draw_cached_layer(key, layer.bounds) {
+                return false;
+            }
         }
-        cx.backend.end_cached_layer();
-        cx.backend.draw_cached_layer(key, layer.bounds)
+        if let Some(root) = moving {
+            // Paint the whole board so nested clips and transforms remain
+            // intact. The viewport paints the floating flex child separately.
+            let overlay = self
+                .node_drag_overlay
+                .as_ref()
+                .map(|drag| drag.node_id.as_str());
+            self.paint_roots(cx, rect, rect, std::slice::from_ref(root), overlay);
+        }
+        true
     }
 
-    fn pan_layer_key(&self, host_key: u64, rect: Rect, dpi: f32) -> u64 {
+    /// Draw the border beneath the sharp center. Only the border is ever
+    /// sampled from this texture, so reversing a pinch cannot blur the center.
+    fn paint_zoom_border(
+        &self,
+        cx: &mut PaintCx<'_>,
+        rect: Rect,
+        center: Rect,
+        border: ZoomBorder,
+    ) -> Option<Rect> {
+        let ratio = self.viewport.zoom / border.zoom;
+        let dest = Rect {
+            origin: self.viewport_origin(rect) + border.bounds.origin * ratio,
+            size: border.bounds.size * ratio,
+        };
+        let key = self.pan_layer_key(border.key, cx.backend.dpi_scale(), border.zoom, None);
+        if cx.backend.draw_cached_layer(key, dest) {
+            return Some(dest);
+        }
+        let target = Rect {
+            origin: Point2D::ZERO,
+            size: border.bounds.size,
+        };
+        if !cx.backend.begin_cached_layer(key, target) {
+            return None;
+        }
+        let mut view = Self::from_scene(
+            self.scene,
+            op_editor_core::Viewport {
+                zoom: border.zoom,
+                pan_x: -border.bounds.origin.x,
+                pan_y: -border.bounds.origin.y,
+            },
+            self.theme,
+        );
+        view.show_grid = self.show_grid;
+        view.canvas_background = self.canvas_background;
+        view.focused_board = self.focused_board.clone();
+        view.now_ms = self.now_ms;
+        // Leave an overlap for filtering at the edge of the center texture.
+        let inset = Point2D::splat(2.0);
+        let inner = Rect {
+            origin: (center.origin - dest.origin) / ratio + inset,
+            size: (center.size / ratio - 2.0 * inset).max(Point2D::ZERO),
+        };
+        view.paint_exposed(cx, target, target, inner, None);
+        cx.backend.end_cached_layer();
+        cx.backend.draw_cached_layer(key, dest).then_some(dest)
+    }
+
+    /// A failed lookup leaves the recording untouched for a full redraw.
+    fn copy_source(
+        &self,
+        cx: &mut PaintCx<'_>,
+        rect: Rect,
+        layer: CanvasPanLayer,
+        hidden: Option<&str>,
+    ) -> bool {
+        let Some((source, bounds)) = layer.source else {
+            return false;
+        };
+        let Some(page) = self.scene.active_page() else {
+            return false;
+        };
+        let roots = self.focused_roots(page);
+        let source_hidden = match layer.patch {
+            Some(DragPatch::Lift { index, .. }) => {
+                if self.canvas_background.a != 1.0
+                    || self.focused_board.is_some()
+                    || roots.get(index).map(|n| n.id.as_str()) != hidden
+                {
+                    return false;
+                }
+                None
+            }
+            Some(DragPatch::Drop { index }) => {
+                if self.focused_board.is_some()
+                    || index >= roots.len()
+                    || !super::canvas_viewport_paint::can_replay_root(
+                        roots,
+                        index,
+                        self.viewport.zoom,
+                    )
+                    || bounds != layer.bounds
+                {
+                    return false;
+                }
+                Some(roots[index].id.as_str())
+            }
+            None => hidden,
+        };
+        let key = self.pan_layer_key(
+            source,
+            cx.backend.dpi_scale(),
+            self.viewport.zoom,
+            source_hidden,
+        );
+        if !cx.backend.draw_cached_layer(key, bounds) {
+            return false;
+        }
+        self.paint_exposed(cx, rect, layer.bounds, bounds, hidden);
+        match layer.patch {
+            Some(DragPatch::Lift { old, .. }) => {
+                let origin = self.viewport_origin(rect);
+                let zoom = self.viewport.zoom;
+                let damage = Rect::xywh(
+                    origin.x + old.origin.x * zoom - 2.0,
+                    origin.y + old.origin.y * zoom - 2.0,
+                    old.size.x * zoom + 4.0,
+                    old.size.y * zoom + 4.0,
+                );
+                cx.backend.save();
+                cx.backend.clip_rect(damage);
+                self.paint_document_layer(cx, rect, damage, hidden);
+                cx.backend.restore();
+            }
+            Some(DragPatch::Drop { index }) => {
+                self.paint_roots(cx, rect, layer.bounds, &roots[index..=index], None);
+            }
+            None => {}
+        }
+        true
+    }
+
+    fn independent_drag_root(&self) -> Option<&SceneNode> {
+        let [id] = self.selected_set.as_slice() else {
+            return None;
+        };
+        let roots = self.focused_roots(self.scene.active_page()?);
+        if roots.len() < 2 {
+            return None;
+        }
+        let index = roots.iter().position(|root| root.find(id).is_some())?;
+        super::canvas_viewport_paint::can_replay_root(roots, index, self.viewport.zoom)
+            .then(|| &roots[index])
+    }
+
+    fn paint_exposed(
+        &self,
+        cx: &mut PaintCx<'_>,
+        rect: Rect,
+        target: Rect,
+        source: Rect,
+        hidden: Option<&str>,
+    ) {
+        for strip in rect_difference(target, source) {
+            cx.backend.save();
+            cx.backend.clip_rect(strip);
+            self.paint_document_layer(cx, rect, strip, hidden);
+            cx.backend.restore();
+        }
+    }
+
+    fn pan_layer_key(&self, host_key: u64, dpi: f32, zoom: f32, hidden: Option<&str>) -> u64 {
         let mut hasher = DefaultHasher::new();
         host_key.hash(&mut hasher);
+        hidden.hash(&mut hasher);
         let grid = self.theme.muted_foreground;
         let bg = self.canvas_background;
         for value in [
-            self.viewport.zoom,
-            rect.origin.x,
-            rect.origin.y,
-            rect.size.x,
-            rect.size.y,
-            dpi,
-            bg.r,
-            bg.g,
-            bg.b,
-            bg.a,
-            grid.r,
-            grid.g,
-            grid.b,
-            grid.a,
+            zoom, dpi, bg.r, bg.g, bg.b, bg.a, grid.r, grid.g, grid.b, grid.a,
         ] {
             value.to_bits().hash(&mut hasher);
         }
@@ -102,7 +291,13 @@ impl CanvasViewport<'_> {
         hasher.finish()
     }
 
-    fn paint_document_layer(&self, cx: &mut PaintCx<'_>, rect: Rect, bounds: Rect) {
+    fn paint_document_layer(
+        &self,
+        cx: &mut PaintCx<'_>,
+        rect: Rect,
+        bounds: Rect,
+        hidden: Option<&str>,
+    ) {
         cx.backend.fill_rect(bounds, self.canvas_background);
         if self.show_grid {
             super::canvas_viewport_grid::paint_grid_from(
@@ -116,9 +311,20 @@ impl CanvasViewport<'_> {
         let Some(page) = self.scene.active_page() else {
             return;
         };
+        self.paint_roots(cx, rect, bounds, self.focused_roots(page), hidden);
+    }
+
+    fn paint_roots(
+        &self,
+        cx: &mut PaintCx<'_>,
+        rect: Rect,
+        bounds: Rect,
+        roots: &[SceneNode],
+        hidden: Option<&str>,
+    ) {
         let _ = paint_scene_nodes_with_options_hiding(
             cx,
-            self.focused_roots(page),
+            roots,
             self.viewport_origin(rect),
             self.viewport.zoom,
             None,
@@ -127,7 +333,7 @@ impl CanvasViewport<'_> {
             None,
             None,
             None,
-            None,
+            hidden,
             self.now_ms,
             None,
             None,

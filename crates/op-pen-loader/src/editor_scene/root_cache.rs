@@ -1,6 +1,7 @@
 use jian_ops_schema::node::PenNode;
 use jian_scene::layout_scene::{SceneNode, ScenePage};
 use op_editor_core::{ref_resolve::CanvasResolver, EditorState, PenNodeExt};
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 struct Board {
@@ -70,15 +71,18 @@ impl RootCache {
                 entry
             } else {
                 let (mut nodes, dependencies) = match &resolver {
-                    Some(lookup) => lookup.resolve(std::slice::from_ref(root)),
-                    None => (vec![root.clone()], BTreeSet::new()),
+                    Some(lookup) => {
+                        let (expanded, targets) = lookup.resolve(std::slice::from_ref(root));
+                        (Cow::Owned(expanded), targets)
+                    }
+                    None => (Cow::Borrowed(std::slice::from_ref(root)), BTreeSet::new()),
                 };
                 if crate::table_default_snapshot::owned(&nodes) {
                     return None;
                 }
                 if op_editor_core::variables_resolve::roots_have_tokens(&nodes) {
                     op_editor_core::variables_resolve::resolve_roots_for_canvas(
-                        &mut nodes,
+                        nodes.to_mut(),
                         &state.doc,
                         &state.ui.variables.active_theme,
                     );

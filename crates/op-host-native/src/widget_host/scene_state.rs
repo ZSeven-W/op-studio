@@ -41,7 +41,24 @@ impl WidgetHostNative {
             // marks (hover, scroll, selection, caret drafts, chat streaming)
             // leave them identical, and the scene carries no editor state, so
             // the rebuild would be a no-op.
-            if let Some(scene) = self.scene_cache.maybe_rebuild(&self.editor_state) {
+            let reconciled =
+                if !active_page_changed && self.node_drag.is_none() && self.preview.is_none() {
+                    self.scene_cache
+                        .reconcile_translation(&self.editor_state, &mut self.layout_scene)
+                } else {
+                    None
+                };
+            if let Some(root) = reconciled {
+                self.canvas_drop_index = None;
+                self.finish_drag_layer(root);
+            } else if self.preview.is_none()
+                && self
+                    .scene_cache
+                    .reconcile_model_pose(&self.editor_state, &mut self.layout_scene)
+            {
+                self.drop_pan_cache();
+            } else if let Some(scene) = self.scene_cache.maybe_rebuild(&self.editor_state) {
+                self.canvas_drop_index = None;
                 self.layout_scene = scene;
                 if let Some(preview) = self.preview.as_mut() {
                     preview.sync_image_assets(
@@ -373,6 +390,8 @@ impl WidgetHostNative {
         // replaced; drop it before the shell UI is cloned so the retained
         // `editor_ui` carries no preview-mode state into the import.
         self.drop_preview_runtime();
+        // A replacement document can reuse both the old id and revision.
+        self.editor_state.editor_ui.model_orbit = None;
         let mut preserved = self.editor_state.editor_ui.clone();
         preserved.figma_import_in_progress = false;
         preserved.file_name_display = state.editor_ui.file_name_display.take();
