@@ -82,6 +82,17 @@ pub(super) fn subtree_intersects_cull(
         Ok(cull) => cull,
         Err(()) => return true,
     };
+    if !node.children.is_empty()
+        && !node.hidden
+        && hidden_id != Some(node.id.as_str())
+        && node.rotation == 0.0
+        && node.bounds.size.x > 0.0
+        && node.bounds.size.y > 0.0
+        && doc_to_world_rect(node.bounds, viewport_origin, zoom)
+            .is_ok_and(|bounds| intersect_rects(bounds, local_cull).is_some())
+    {
+        return true;
+    }
     let doc_bounds = match subtree_visual_bounds(node, true, hidden_id) {
         Ok(Some(bounds)) => bounds,
         Ok(None) => return false,
@@ -110,8 +121,14 @@ fn subtree_visual_bounds(
         .map(|bounds| stroke_visual_bounds(node, bounds))
         .transpose()?;
 
-    for child in &node.children {
-        visual = union_results(Ok(visual), subtree_visual_bounds(child, true, hidden_id))?;
+    let clips_children = node.clip_content
+        && matches!(node.kind, NodeKind::Frame)
+        && node.bounds.size.x > 0.0
+        && node.bounds.size.y > 0.0;
+    if !clips_children {
+        for child in &node.children {
+            visual = union_results(Ok(visual), subtree_visual_bounds(child, true, hidden_id))?;
+        }
     }
 
     // The painter currently casts outer shadows only for shapes whose
@@ -474,6 +491,28 @@ mod tests {
         node.bounds = bounds;
         node.fill = Some(Color::RED);
         node
+    }
+
+    #[test]
+    fn clipped_offscreen_frame_does_not_paint_overflowing_children() {
+        let mut root = rect("root", Rect::xywh(900.0, 800.0, 120.0, 120.0));
+        root.kind = NodeKind::Frame;
+        root.children = vec![rect("child", Rect::xywh(20.0, 20.0, 50.0, 40.0))];
+        let visible = |node: &SceneNode| {
+            subtree_intersects_cull(
+                node,
+                Point2D::ZERO,
+                1.0,
+                Rect::xywh(0.0, 0.0, 100.0, 100.0),
+                None,
+                &[],
+            )
+        };
+        assert!(visible(&root));
+        root.clip_content = true;
+        assert!(!visible(&root));
+        root.bounds.size.x = 0.0;
+        assert!(visible(&root));
     }
 
     #[test]

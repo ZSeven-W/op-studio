@@ -4,7 +4,7 @@ use op_editor_core::PenNodeExt;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
-fn owned(nodes: &[PenNode]) -> bool {
+pub(crate) fn owned(nodes: &[PenNode]) -> bool {
     nodes.iter().any(|node| {
         node.base()
             .explain

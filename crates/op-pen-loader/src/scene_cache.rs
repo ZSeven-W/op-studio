@@ -22,6 +22,8 @@ use op_editor_core::scene_vars::VariableTable;
 #[derive(Default)]
 pub struct SceneBuildCache {
     last: Option<BuiltInputs>,
+    roots: crate::editor_scene::RootCache,
+    dirty: bool,
 }
 
 /// Every value `editor_state_to_active_page_layout_scene` reads off the
@@ -48,7 +50,7 @@ struct BuiltInputs {
 
 impl SceneBuildCache {
     pub fn new() -> Self {
-        Self { last: None }
+        Self::default()
     }
 
     /// Build a fresh [`LayoutScene`] only if the scene-relevant inputs (doc,
@@ -70,20 +72,29 @@ impl SceneBuildCache {
         // per refresh purely for the comparison.
         let var_table = crate::editor_state_var_table(state);
         let font_generation = crate::current_font_generation();
-        if let Some(last) = &self.last {
-            if last.document_generation == document_generation
-                && last.document_revision == document_revision
+        let compatible = self.last.as_ref().filter(|last| {
+            last.document_generation == document_generation
                 && last.active_page_index == active_page_index
                 && last.preserve_authored_geometry == preserve_authored_geometry
                 && last.normal_table_view == normal_table_view
                 && last.normal_presentation == normal_presentation
                 && last.font_generation == font_generation
                 && last.var_table == var_table
-            {
+        });
+        if let Some(last) = compatible {
+            if !self.dirty && last.document_revision == document_revision {
                 return None;
             }
+        } else {
+            self.roots.clear();
         }
-        let scene = crate::editor_state_to_active_page_layout_scene(state);
+        let scene = crate::editor_scene::cached_scene(
+            state,
+            normal_table_view,
+            normal_presentation,
+            Some(&mut self.roots),
+        );
+        self.dirty = false;
         self.last = Some(BuiltInputs {
             document_generation,
             document_revision,
@@ -103,7 +114,7 @@ impl SceneBuildCache {
     /// a fresh state may restart at the same generation/revision pair as the
     /// document it replaced even though its contents differ.
     pub fn invalidate(&mut self) {
-        self.last = None;
+        self.dirty = true;
     }
 }
 
@@ -212,5 +223,80 @@ mod tests {
             cache.maybe_rebuild(&state).is_some(),
             "invalidate must force the next rebuild"
         );
+    }
+
+    #[test]
+    fn shared_component_edits_and_missing_targets_refresh_cached_boards() {
+        use op_editor_core::PenNodeExt;
+        let mut boards: Vec<_> = (0..9)
+            .map(|index| {
+                serde_json::json!({
+                    "type":"frame", "id":format!("board{index}"), "width":200, "height":100,
+                    "children":[{"type":"ref","id":format!("instance{index}"),"ref":"shared"}]
+                })
+            })
+            .collect();
+        boards.push(serde_json::json!({"type":"rectangle","width":20,"height":30,"id":"shared"}));
+        let doc =
+            serde_json::from_value(serde_json::json!({"version":"1.1","children":boards})).unwrap();
+        let mut state = EditorState::from_document(doc);
+        let mut cache = SceneBuildCache::new();
+        for name in ["shared", "removed", "shared"] {
+            state.active_children_mut()[9].base_mut().id = name.into();
+            state.mark_document_changed();
+            let scene = cache.maybe_rebuild(&state).unwrap();
+            assert_eq!(
+                scene,
+                crate::editor_state_to_active_page_layout_scene(&state)
+            );
+            assert_eq!(
+                scene.pages[0].children[1].children.is_empty(),
+                name == "removed"
+            );
+            assert_eq!(cache.roots.len(), 10);
+        }
+    }
+
+    #[test]
+    fn cached_boards_match_full_build_on_edit_reorder_and_theme_change() {
+        use op_editor_core::PenNodeExt;
+        let boards: Vec<_> = (0..12).map(|index| serde_json::json!({
+            "type":"frame", "id":format!("b{index}"), "width":200, "height":100, "x":index*250,
+            "children":[{"type":"rectangle","id":format!("item{index}"),"width":40,"height":20}]
+        })).collect();
+        let doc =
+            serde_json::from_value(serde_json::json!({"version":"1.1","children":boards})).unwrap();
+        let mut state = EditorState::from_document(doc);
+        let mut cache = SceneBuildCache::new();
+        for step in 0..5 {
+            match step {
+                1 => {
+                    state.active_children_mut()[2].children_mut().unwrap()[0]
+                        .base_mut()
+                        .x = Some(15.)
+                }
+                2 => state.active_children_mut().swap(0, 8),
+                3 => {
+                    state
+                        .ui
+                        .variables
+                        .active_theme
+                        .insert("mode".into(), "dark".into());
+                }
+                4 => {
+                    state.active_children_mut().remove(3);
+                    cache.invalidate();
+                }
+                _ => {}
+            }
+            state.mark_document_changed();
+            let mut result = cache.maybe_rebuild(&state).unwrap();
+            assert_eq!(
+                result,
+                crate::editor_state_to_active_page_layout_scene(&state)
+            );
+            assert_eq!(cache.roots.len(), state.active_children().len());
+            result.pages[0].children[0].id.clear();
+        }
     }
 }

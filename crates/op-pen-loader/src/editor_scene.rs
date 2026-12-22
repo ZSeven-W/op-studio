@@ -150,6 +150,18 @@ fn active_scene(
     paged: bool,
     full_content: bool,
 ) -> LayoutScene {
+    cached_scene(state, paged, full_content, None)
+}
+
+mod root_cache;
+pub(crate) use root_cache::RootCache;
+
+pub(crate) fn cached_scene(
+    state: &op_editor_core::EditorState,
+    paged: bool,
+    full_content: bool,
+    cache: Option<&mut RootCache>,
+) -> LayoutScene {
     let (mut pages, active_page_index, roots): (
         Vec<ScenePage>,
         usize,
@@ -195,6 +207,18 @@ fn active_scene(
         )
     };
 
+    if let Some(cache) = cache {
+        if !paged && !full_content && roots.len() >= 8 {
+            if let Some(children) = cache.rebuild(state, roots, &pages[active_page_index]) {
+                pages[active_page_index].children = children;
+                return LayoutScene {
+                    pages,
+                    active_page_index,
+                };
+            }
+        }
+        cache.clear();
+    }
     let mut prepared = std::borrow::Cow::Borrowed(roots);
     if op_editor_core::ref_resolve::roots_have_refs(prepared.as_ref()) {
         prepared = std::borrow::Cow::Owned(if state.document_revision() == 0 {
