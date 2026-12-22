@@ -302,6 +302,8 @@ pub fn paint(
         Some((theme.primary, 1.)),
     );
     let input = &f.input;
+    backend.save();
+    backend.clip_rect(super::text_input::single_line_content_clip(field, PAD));
     paint_text_input_view(
         &mut PaintCx { backend },
         theme,
@@ -324,6 +326,7 @@ pub fn paint(
             backend.fill_rect(caret, theme.foreground);
         }
     }
+    backend.restore();
     if f.hits.is_empty() && !f.input.text().trim().is_empty() {
         text(
             backend,
@@ -390,6 +393,27 @@ pub fn paint(
 mod tests {
     use super::*;
     use crate::widgets::test_capture_backend::CaptureBackend;
+    use crate::widgets::test_family_gap_backend::FamilyGapBackend;
+
+    #[test]
+    fn document_find_keeps_scrolled_text_inside_the_border_and_caret_visible() {
+        let mut state = EditorState::new();
+        state.open_document_find();
+        let query = "订单详情".repeat(20);
+        state.find.as_mut().unwrap().insert(&query);
+        let mut backend = FamilyGapBackend::default();
+        let geometry = paint(&state, &Theme::dark(), &mut backend, 400., 300., 0).unwrap();
+        let run = backend.runs.iter().find(|run| run.text == query).unwrap();
+        let clip = run.clip.unwrap();
+        let field = geometry.rect();
+        let caret = geometry
+            .caret_rect(&state.find.as_ref().unwrap().input)
+            .unwrap();
+        assert!(run.origin.x < field.origin.x);
+        assert!(clip.origin.x > field.origin.x);
+        assert!(clip.origin.x + clip.size.x < field.origin.x + field.size.x);
+        assert!(caret.origin.x + caret.size.x <= clip.origin.x + clip.size.x);
+    }
 
     #[test]
     fn document_find_paints_a_blinking_caret_and_partial_selection_in_both_themes() {

@@ -220,12 +220,21 @@ fn edit_label(
 ) {
     // Keep the white capsule centred on the route. The input scrolls the full
     // draft at the width limit instead of truncating the editable text.
+    const PAD: f32 = 10.;
     let width = cx
         .backend
         .measure_text_family(input.text(), 13., "Inter")
         .min(172.);
-    let rect = Rect::xywh(point.x - width * 0.5 - 10., point.y - 12., width + 20., 24.);
+    let rect = Rect::xywh(
+        point.x - width * 0.5 - PAD,
+        point.y - 12.,
+        width + 2. * PAD,
+        24.,
+    );
     cx.backend.fill_round_rect(rect, 12., Color::WHITE);
+    cx.backend.save();
+    cx.backend
+        .clip_rect(super::text_input::single_line_content_clip(rect, PAD));
     super::property_panel_text_input::paint_text_input_view_value(
         cx,
         &Theme {
@@ -235,10 +244,11 @@ fn edit_label(
         input,
         rect,
         13.,
-        10.,
+        PAD,
         point.y + 4.5,
         now_ms,
     );
+    cx.backend.restore();
 }
 
 fn enabled(state: &EditorState) -> bool {
