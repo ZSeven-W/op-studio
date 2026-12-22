@@ -107,6 +107,28 @@ impl SharedDoc {
         doc
     }
 
+    /// Shared top-level nodes [`crate::EditorState::active_children`] would
+    /// have read when this was captured with `active_page_index`.
+    pub fn active_children(&self, active_page_index: usize) -> &[Arc<PenNode>] {
+        match self.page_children.len() {
+            0 => &self.root_children,
+            pages => &self.page_children[active_page_index.min(pages - 1)],
+        }
+    }
+
+    /// Id of the page [`Self::active_children`] resolves `active_page_index`
+    /// to, when the document has pages.
+    pub fn page_id(&self, active_page_index: usize) -> Option<&str> {
+        let pages = self.skeleton.pages.as_ref()?;
+        let last = pages.len().checked_sub(1)?;
+        Some(&pages[active_page_index.min(last)].id)
+    }
+
+    /// The document's theme axes, as carried by the skeleton.
+    pub fn themes(&self) -> Option<&BTreeMap<String, Vec<String>>> {
+        self.skeleton.themes.as_ref()
+    }
+
     /// The document's variable table, as carried by the skeleton.
     pub fn variables(&self) -> Option<&BTreeMap<String, VariableDefinition>> {
         self.skeleton.variables.as_ref()
@@ -184,27 +206,49 @@ impl jian_ops_schema::image_table::SaveImageOrder for SharedDoc {
 /// behind `Arc` instead of materializing a second owned document first.
 impl Serialize for SharedDoc {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let doc = &self.skeleton;
+        // Listed in full so a field added to the schema cannot be left out of
+        // saved files unnoticed.
+        let PenDocument {
+            version,
+            name,
+            themes,
+            variables,
+            pages,
+            children: _,
+            format_version,
+            responsive,
+            id,
+            app,
+            routes,
+            state,
+            lifecycle,
+            logic_modules,
+            design_md,
+            conversion,
+            motion,
+            comments,
+        } = &self.skeleton;
         let mut map = serializer.serialize_map(None)?;
-        map.serialize_entry("version", &doc.version)?;
-        serialize_option(&mut map, "name", &doc.name)?;
-        serialize_option(&mut map, "themes", &doc.themes)?;
-        serialize_option(&mut map, "variables", &doc.variables)?;
-        if doc.pages.is_some() {
+        map.serialize_entry("version", version)?;
+        serialize_option(&mut map, "name", name)?;
+        serialize_option(&mut map, "themes", themes)?;
+        serialize_option(&mut map, "variables", variables)?;
+        if pages.is_some() {
             map.serialize_entry("pages", &SharedPages(self))?;
         }
         map.serialize_entry("children", &SharedNodes(&self.root_children))?;
-        serialize_option(&mut map, "formatVersion", &doc.format_version)?;
-        serialize_option(&mut map, "responsive", &doc.responsive)?;
-        serialize_option(&mut map, "id", &doc.id)?;
-        serialize_option(&mut map, "app", &doc.app)?;
-        serialize_option(&mut map, "routes", &doc.routes)?;
-        serialize_option(&mut map, "state", &doc.state)?;
-        serialize_option(&mut map, "lifecycle", &doc.lifecycle)?;
-        serialize_option(&mut map, "logicModules", &doc.logic_modules)?;
-        serialize_option(&mut map, "designMd", &doc.design_md)?;
-        serialize_option(&mut map, "conversion", &doc.conversion)?;
-        serialize_option(&mut map, "comments", &doc.comments)?;
+        serialize_option(&mut map, "formatVersion", format_version)?;
+        serialize_option(&mut map, "responsive", responsive)?;
+        serialize_option(&mut map, "id", id)?;
+        serialize_option(&mut map, "app", app)?;
+        serialize_option(&mut map, "routes", routes)?;
+        serialize_option(&mut map, "state", state)?;
+        serialize_option(&mut map, "lifecycle", lifecycle)?;
+        serialize_option(&mut map, "logicModules", logic_modules)?;
+        serialize_option(&mut map, "designMd", design_md)?;
+        serialize_option(&mut map, "conversion", conversion)?;
+        serialize_option(&mut map, "motion", motion)?;
+        serialize_option(&mut map, "comments", comments)?;
         map.end()
     }
 }
@@ -357,26 +401,12 @@ fn share_children(current: &[PenNode], prev: Option<&[Arc<PenNode>]>) -> Vec<Arc
     let Some(prev) = prev else {
         return current.iter().map(|n| Arc::new(n.clone())).collect();
     };
-    let mut id_map: Option<HashMap<&str, &Arc<PenNode>>> = None;
     current
         .iter()
-        .enumerate()
-        .map(|(i, node)| {
-            // Index fast path: same slot, same id, deep-equal.
-            if let Some(prev_arc) = prev.get(i) {
-                if prev_arc.id_str() == node.id_str() && prev_arc.as_ref() == node {
-                    return Arc::clone(prev_arc);
-                }
-            }
-            // Id-keyed fallback (allocates a small map — the
-            // allocation-free claim applies to the index walk only).
-            let map = id_map.get_or_insert_with(|| prev.iter().map(|a| (a.id_str(), a)).collect());
-            if let Some(&prev_arc) = map.get(node.id_str()) {
-                if prev_arc.as_ref() == node {
-                    return Arc::clone(prev_arc);
-                }
-            }
-            Arc::new(node.clone())
+        .zip(crate::root_diff::unchanged_roots(current, prev))
+        .map(|(node, same)| match same {
+            Some(index) => Arc::clone(&prev[index]),
+            None => Arc::new(node.clone()),
         })
         .collect()
 }

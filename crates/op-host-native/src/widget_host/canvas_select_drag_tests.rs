@@ -16,10 +16,8 @@ const VIEWPORT_W: f32 = 1440.0;
 const VIEWPORT_H: f32 = 900.0;
 
 fn seed(host: &mut WidgetHostNative, json: &str) {
-    let doc = jian_ops_schema::load_str(json)
-        .expect("fixture JSON parses")
-        .value;
-    *host.editor_state_mut() = op_editor_core::EditorState::from_document(doc);
+    let doc = jian_ops_schema::load_str(json).expect("fixture JSON parses");
+    *host.editor_state_mut() = op_editor_core::EditorState::from_document(doc.value);
     host.mark_paint_dirty_for_test();
 }
 
