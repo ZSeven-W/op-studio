@@ -18,14 +18,16 @@
 //! - Image fill modes `contain` / `cover` / `fill` → `fit` / `fill` /
 //!   `stretch`, and a linear gradient's `rotation` → `.op` angle
 //!   `(360 - rotation) % 360`.
-//! - Node kinds only pen.dev has are handled in [`super::pen_dev_nodes`]
-//!   (issue #362).
+//! - Node kinds only pen.dev has are handled in [`super::pen_dev_nodes`], and
+//!   variables in fields `.op` stores as literals in
+//!   [`super::pen_dev_literals`] (issue #362).
 //!
 //! Everything else pen.dev and `.op` share (icon nodes, string fills,
 //! `type: "gradient"`, `$ref` radii) is handled by the general legacy pass
 //! that runs right after this one. The mapping follows the converter the
 //! issue reporter verified against pen.dev's own PNG exports.
 
+use super::pen_dev_literals::Variables;
 use super::pen_dev_nodes;
 use serde_json::{json, Map, Value};
 
@@ -49,6 +51,7 @@ pub(super) fn is_pen_dev_document(root: &Value) -> bool {
 /// whether anything changed.
 pub(super) fn convert_pen_dev_document(root: &mut Value) -> bool {
     let mut changed = pen_dev_nodes::resolve_variant_refs(root);
+    let variables = Variables::collect(root);
     let Value::Object(root) = root else {
         return changed;
     };
@@ -81,6 +84,7 @@ pub(super) fn convert_pen_dev_document(root: &mut Value) -> bool {
             continue;
         };
         changed |= pen_dev_nodes::convert_kind(map);
+        changed |= variables.inline_node(map);
         changed |= convert_node(map);
         if let Some(children) = map.get_mut("children").and_then(Value::as_array_mut) {
             stack.extend(children.iter_mut());
