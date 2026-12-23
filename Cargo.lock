@@ -5111,6 +5111,7 @@ dependencies = [
  "op-orchestrator",
  "op-pen-loader",
  "op-process-io",
+ "op-video",
  "reqwest 0.12.28",
  "rfd",
  "serde",
