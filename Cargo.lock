@@ -5246,6 +5246,7 @@ dependencies = [
  "op-pen-loader",
  "op-preview-core",
  "op-util",
+ "op-video",
  "serde",
  "serde_json",
  "thiserror 1.0.69",
