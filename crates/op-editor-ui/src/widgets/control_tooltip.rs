@@ -243,6 +243,9 @@ fn target(
             return Some(hint(HintGroup::Status, anchor, key, shortcut));
         }
     }
+    if let Some((key, rect)) = super::motion_timeline_flow::video_tool_at(state, point, viewport) {
+        return Some(hint(HintGroup::Status, rect, key, None));
+    }
     let rail = geometry::layer_panel_rect(state, viewport.y);
     if ui.sidebar_open
         && rail.contains(point)
