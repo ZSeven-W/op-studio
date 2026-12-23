@@ -39,7 +39,7 @@ pub(super) fn video_summary_of(node: &PenNode) -> Option<VideoSummary> {
     };
     let video = image.video.as_ref()?;
     Some(VideoSummary {
-        src: video.src.clone(),
+        src: video.src.to_string(),
         poster_src: image.src.to_string(),
         autoplay: video.autoplay,
         loop_video: video.r#loop,
