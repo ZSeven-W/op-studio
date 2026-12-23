@@ -198,6 +198,9 @@ impl EditorState {
 
     /// Materialize and restore all undoable editor state from a snapshot.
     pub(crate) fn restore(&mut self, snapshot: EditorSnapshot) {
+        if let Some(cad) = &mut self.cad {
+            cad.cancel();
+        }
         let epoch = snapshot.doc.epoch();
         self.doc.restore(snapshot.doc.materialize(), epoch);
         self.page_groups = snapshot.page_groups;
@@ -206,6 +209,10 @@ impl EditorState {
         self.page_nav.drag = None;
         self.selection = snapshot.selection;
         self.ui.active_page_index = snapshot.active_page_index;
+        if let Some(mut cad) = self.cad.take() {
+            cad.restore_layer(self);
+            self.cad = Some(cad);
+        }
         self.components = snapshot.components.materialize();
         self.app_state_owner = snapshot.app_state_owner;
         self.ui.variables.fill_refs = snapshot.fill_refs;

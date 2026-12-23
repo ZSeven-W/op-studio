@@ -322,7 +322,7 @@ impl CanvasViewport<'_> {
         roots: &[SceneNode],
         hidden: Option<&str>,
     ) {
-        let _ = paint_scene_nodes_with_options_hiding(
+        let _ = super::canvas_viewport_paint::paint_scene_nodes_with_options_hiding_mode(
             cx,
             roots,
             self.viewport_origin(rect),
@@ -339,6 +339,8 @@ impl CanvasViewport<'_> {
             None,
             None,
             self.fast_interaction,
+            true,
+            Some(&self.dash_patterns),
         );
     }
 

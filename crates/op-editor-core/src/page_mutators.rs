@@ -94,6 +94,7 @@ impl EditorState {
             return true;
         }
         self.ui.active_page_index = idx;
+        self.cad = None;
         self.clear_selection();
         true
     }

@@ -4907,14 +4907,17 @@ dependencies = [
  "jian-core",
  "jian-ops-schema",
  "jian-widgets",
+ "lyon_tessellation",
  "miniz_oxide",
  "op-ai",
  "op-i18n",
  "op-orchestrator",
  "op-util",
+ "pdf-writer",
  "serde",
  "serde_json",
  "tracing",
+ "ttf-parser",
 ]
 
 [[package]]

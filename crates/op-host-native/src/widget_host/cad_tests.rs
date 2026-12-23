@@ -1,0 +1,413 @@
+//! End-to-end drawing through native host events. No direct geometry writes.
+use super::WidgetHostNative as Host;
+use op_editor_core::{
+    cad_2d::{CadTool, DraftError, Entity, Point},
+    Tool,
+};
+use op_editor_ui::{
+    widgets::{
+        host_canvas_geometry::{canvas_region, toolbar_rect_for},
+        Toolbar, ToolbarAction, ToolbarHit,
+    },
+    Point2D as P,
+};
+
+const W: f32 = 1440.;
+const H: f32 = 900.;
+
+fn click(host: &mut Host, at: P) {
+    host.apply_cursor_move(at.x, at.y);
+    host.apply_press(at.x, at.y, W, H);
+    host.apply_release_with_viewport(W, H);
+}
+
+fn enter_mode(host: &mut Host) {
+    let state = host.editor_state();
+    let toolbar = Toolbar::for_editor(state);
+    let rect = toolbar_rect_for(state);
+    let at = (0..rect.size.y as i32)
+        .map(|dy| rect.origin + P::new(rect.size.x * 0.5, dy as f32))
+        .find(|p| toolbar.hit_test(rect, *p) == Some(ToolbarHit::Action(ToolbarAction::ToggleCad)))
+        .unwrap();
+    click(host, at + P::Y * 12.);
+    assert_eq!(
+        host.editor_state().cad.as_ref().unwrap().tool,
+        CadTool::Line
+    );
+}
+
+fn screen(host: &Host, p: Point) -> P {
+    let state = host.editor_state();
+    let board = state.cad.as_ref().unwrap().board(state).unwrap();
+    let (x, y, _, _) = canvas_region(state, W, H);
+    board.to_document(p).as_vec2() * state.viewport.zoom
+        + P::new(x + state.viewport.pan_x, y + state.viewport.pan_y)
+}
+
+fn input(host: &mut Host, s: &str) {
+    for c in s.chars() {
+        assert!(host.apply_cad_key(&c.to_string()));
+    }
+    assert!(host.apply_cad_key("Enter"));
+}
+
+fn geometry(host: &Host) -> Vec<Entity> {
+    let s = host.editor_state();
+    s.cad
+        .as_ref()
+        .unwrap()
+        .board(s)
+        .unwrap()
+        .features(s)
+        .into_iter()
+        .map(|f| f.geometry)
+        .collect()
+}
+
+fn close(a: Point, b: Point) {
+    assert!(a.distance(b) < 0.001, "{a} differs from {b}");
+}
+
+#[test]
+fn cad_draw_snap_pan_save_reopen_and_continue() {
+    for (start, dir, len, radius) in [
+        (Point::ZERO, Point::X, 100., 10.),
+        (Point::new(13., -6.), Point::Y, 80., 7.5),
+    ] {
+        let mut host = Host::new();
+        let baseline = host.editor_state().document_revision();
+        enter_mode(&mut host);
+        let origin = screen(&host, start);
+        click(&mut host, origin);
+        let to = screen(&host, start + dir * 32.);
+        host.apply_cursor_move(to.x, to.y);
+        assert_eq!(host.editor_state().document_revision(), baseline);
+        input(&mut host, &len.to_string());
+        let [Entity::Line { start: a, end: b }] = geometry(&host)[..] else {
+            panic!("missing line")
+        };
+        close(a, start);
+        close(b, start + dir * len);
+        host.apply_cad_key("c");
+        let center = start + dir * len * 0.5;
+        let mid = screen(&host, center) + P::new(3., -2.);
+        click(&mut host, mid);
+        input(&mut host, &radius.to_string());
+        let Entity::Circle {
+            center: actual,
+            radius: r,
+        } = geometry(&host)[1]
+        else {
+            panic!("missing circle")
+        };
+        close(actual, center);
+        assert!((r - radius).abs() < 0.001);
+        let text = serde_json::to_string(&*host.editor_state().doc).unwrap();
+        assert!(host.apply_undo());
+        assert_eq!(geometry(&host).len(), 1);
+        assert!(host.apply_redo());
+        assert_eq!(geometry(&host).len(), 2);
+        assert!(host.apply_cad_key("l"));
+        for sign in [-1., 1.] {
+            if sign > 0. {
+                host = Host::new();
+                let doc = jian_ops_schema::load_str(&text).unwrap().value;
+                host.install_open_document(doc, None, Some("cad.op".into()))
+                    .unwrap();
+                enter_mode(&mut host);
+            }
+            let expected = center + dir * sign * radius;
+            let p = screen(&host, expected);
+            let zoom = host.editor_state().viewport.zoom;
+            host.apply_wheel(p.x, p.y, 285., W, H);
+            assert_ne!(host.editor_state().viewport.zoom, zoom);
+            let x = host.editor_state().viewport.pan_x;
+            host.apply_pan_gesture(p.x, p.y, 22., -16., W, H);
+            assert_ne!(host.editor_state().viewport.pan_x, x);
+            let at = screen(&host, expected) + P::new(1., -3.);
+            host.apply_cursor_move(at.x, at.y);
+            assert!(host.editor_state().cad.as_ref().unwrap().pointer.is_some());
+            click(&mut host, at);
+            close(
+                host.editor_state().cad.as_ref().unwrap().anchor.unwrap(),
+                expected,
+            );
+            input(&mut host, "@5,20");
+            let Entity::Line { start: a, end: b } = geometry(&host)[2] else {
+                panic!("missing new line")
+            };
+            close(a, expected);
+            close(b, expected + Point::new(5., 20.));
+        }
+    }
+}
+
+#[test]
+fn cad_invalid_cancel_delete_and_normal_tools() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    let before = host.editor_state().document_revision();
+    input(&mut host, "0,0");
+    input(&mut host, "0");
+    assert_eq!(
+        host.editor_state().cad.as_ref().unwrap().error,
+        Some(DraftError::Invalid)
+    );
+    assert!(host.apply_cad_key("Backspace"));
+    assert!(host.apply_cad_key("Escape"));
+    assert_eq!(host.editor_state().document_revision(), before);
+    assert!(host.editor_state().cad.as_ref().unwrap().anchor.is_none());
+    assert!(host.apply_cad_key("r"));
+    input(&mut host, "-10,-5");
+    input(&mut host, "@80,50");
+    assert_eq!(geometry(&host).len(), 4);
+    host.apply_cad_key("v");
+    let side = screen(&host, Point::new(10., 45.));
+    click(&mut host, side);
+    assert_eq!(host.editor_state().selection_count(), 1);
+    assert!(host.apply_delete());
+    assert!(geometry(&host).is_empty());
+    assert!(host.apply_undo());
+    assert_eq!(geometry(&host).len(), 4);
+    host.apply_cad_key("Escape");
+    assert!(host.editor_state().cad.is_none());
+    assert!(!host.apply_cad_key("1"));
+    host.apply_set_tool(Tool::Rect);
+    assert_eq!(host.editor_state().tool, Tool::Rect);
+}
+
+#[test]
+fn cad_text_focus_and_regular_shortcuts_take_precedence() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    host.editor_state_mut().chat.focused = true;
+    assert!(!host.apply_cad_key("c"));
+    assert!(!host.apply_cad_key("9"));
+    host.editor_state_mut().chat.focused = false;
+    host.apply_set_tool(Tool::Text);
+    assert!(host.editor_state().cad.is_none());
+}
+
+#[test]
+fn cad_polyline_and_arc_keep_one_undo_step_after_reload() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    assert!(host.apply_cad_key("p"));
+    let rev = host.editor_state().document_revision();
+    for s in ["-20,0", "0,35", "30,15"] {
+        input(&mut host, s);
+    }
+    assert_eq!(host.editor_state().document_revision(), rev);
+    let start = screen(&host, Point::new(-20., 0.));
+    click(&mut host, start + P::splat(1.));
+    assert_eq!(geometry(&host).len(), 3);
+    assert!(host.apply_cad_key("a"));
+    for s in ["50,0", "60,10", "70,0"] {
+        input(&mut host, s);
+    }
+    let doc = serde_json::to_string(&*host.editor_state().doc).unwrap();
+    assert!(host.apply_undo());
+    assert_eq!(geometry(&host).len(), 3);
+    assert!(host.apply_undo());
+    assert!(geometry(&host).is_empty());
+    let mut fresh = Host::new();
+    fresh
+        .install_open_document(
+            jian_ops_schema::load_str(&doc).unwrap().value,
+            None,
+            Some("arc.op".into()),
+        )
+        .unwrap();
+    enter_mode(&mut fresh);
+    let Entity::Arc(arc) = geometry(&fresh)[3] else {
+        panic!()
+    };
+    close(arc.center, Point::new(60., 0.));
+    close(arc.at(0.5), Point::new(60., 10.));
+    let p = screen(&fresh, Point::new(60., 10.));
+    click(&mut fresh, p + P::new(2., -1.));
+    close(
+        fresh.editor_state().cad.as_ref().unwrap().anchor.unwrap(),
+        Point::new(60., 10.),
+    );
+}
+#[test]
+fn cad_offset_trim_extend_and_cancel_with_pointer_and_keyboard() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    let pick = |host: &mut Host, x, y| {
+        let p = screen(host, Point::new(x, y));
+        click(host, p);
+        assert_eq!(host.editor_state().cad.as_ref().unwrap().error, None);
+    };
+    for s in ["0,0", "100,0"] {
+        input(&mut host, s)
+    }
+    host.apply_cad_key("o");
+    pick(&mut host, 15., 0.);
+    host.apply_cad_key("9");
+    pick(&mut host, 10., 20.);
+    let Entity::Line { start, .. } = geometry(&host)[1] else {
+        panic!()
+    };
+    close(start, Point::new(0., 9.));
+    host.apply_cad_key("l");
+    for s in ["40,-10", "40,30"] {
+        input(&mut host, s)
+    }
+    host.apply_cad_key("t");
+    pick(&mut host, 40., 20.);
+    host.apply_cad_key("Escape");
+    assert_eq!(host.editor_state().cad.as_ref().unwrap().edit_count(), 0);
+    pick(&mut host, 40., 20.);
+    pick(&mut host, 10., 0.);
+    let Entity::Line { start, .. } = geometry(&host)[0] else {
+        panic!()
+    };
+    close(start, Point::new(40., 0.));
+    assert!(host.apply_undo());
+    let Entity::Line { start, .. } = geometry(&host)[0] else {
+        panic!()
+    };
+    close(start, Point::ZERO);
+}
+
+#[test]
+fn cad_layer_ui_and_ime_keep_native_text_and_dashes() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    let (x, y, w, _) = canvas_region(host.editor_state(), W, H);
+    let left = x + w * 0.5 + 24. - 244.;
+    assert!(host.apply_cad_key("y"));
+    click(&mut host, P::new(left + 60., y + 114.));
+    assert!(host.editor_state().cad.as_ref().unwrap().layer.is_real());
+    click(&mut host, P::new(left + 332., y + 186.));
+    assert!(host.apply_cad_key("Escape"));
+    input(&mut host, "0,0");
+    input(&mut host, "45,0");
+    assert_eq!(
+        op_editor_core::cad_2d::dash_patterns(host.editor_state()).len(),
+        1
+    );
+    assert!(host.apply_cad_key("n"));
+    input(&mut host, "5,20");
+    input(&mut host, "4.5");
+    assert!(!host.apply_cad_key("m"));
+    assert!(host.apply_ime_commit("图纸 A1"));
+    assert_eq!(host.editor_state().text_edit_content(), Some("图纸 A1"));
+    assert!(host.apply_escape());
+    assert!(host.apply_cad_key("v"));
+}
+
+#[test]
+fn cad_dimension_snaps_survive_reopen_and_source_deletion_is_visible() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    host.apply_cad_key("c");
+    for s in ["6,6", "1.6", "74,6", "1.6"] {
+        input(&mut host, s)
+    }
+    host.apply_cad_key("s");
+    for x in [6., 74.] {
+        let p = screen(&host, Point::new(x, 6.));
+        click(&mut host, p + P::splat(0.8));
+    }
+    input(&mut host, "40,-10");
+    let annotations = |h: &Host| {
+        let s = h.editor_state();
+        s.cad.as_ref().unwrap().board(s).unwrap().annotations(s)
+    };
+    assert_eq!(annotations(&host)[0].text, "68");
+    let doc = serde_json::to_string(&*host.editor_state().doc).unwrap();
+    let mut h = Host::new();
+    h.install_open_document(
+        jian_ops_schema::load_str(&doc).unwrap().value,
+        None,
+        Some("dimensions.op".into()),
+    )
+    .unwrap();
+    enter_mode(&mut h);
+    h.apply_cad_key("m");
+    for p in ["75.6,6", "0,0", "@20,0"] {
+        input(&mut h, p)
+    }
+    assert_eq!(annotations(&h)[0].text, "88");
+    h.apply_cad_key("v");
+    let p = screen(&h, Point::new(95.6, 6.));
+    click(&mut h, p);
+    assert!(h.apply_delete());
+    assert!(annotations(&h)[0].failed);
+    assert!(h.apply_undo());
+    assert_eq!(annotations(&h)[0].text, "88");
+}
+
+#[test]
+fn cad_part_selection_grid_invalid_resize_and_hole_deletion() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    host.apply_cad_key("r");
+    input(&mut host, "0,0");
+    input(&mut host, "80,50");
+    assert!(host.apply_cad_key("F4"));
+    let edge = screen(&host, Point::new(40., 50.));
+    click(&mut host, edge);
+    input(&mut host, "3");
+    assert!(host.apply_cad_key("g"));
+    input(&mut host, "2,2,6,6,3.2");
+    let board = op_editor_core::cad_2d::Board::initial(host.editor_state());
+    let read = |h: &Host| board.plate(h.editor_state()).unwrap().unwrap();
+    let panel = read(&host);
+    assert_eq!(panel.cuts.len(), 4);
+    input(&mut host, "100,50,3");
+    assert_eq!(read(&host).size().x, 100.);
+    let before = host.editor_state().revision;
+    input(&mut host, "10,50,3");
+    assert_eq!(host.editor_state().revision, before);
+    assert!(host.apply_undo());
+    assert_eq!(read(&host).size().x, 80.);
+    let hole = screen(&host, Point::new(7.6, 6.));
+    click(&mut host, hole);
+    assert!(host.apply_cad_key("Delete"));
+    assert_eq!(read(&host).cuts.len(), 3);
+    assert!(host.apply_undo());
+    assert_eq!(read(&host).cuts[0].id, panel.cuts[0].id);
+}
+
+#[test]
+fn cad_preview_uses_stable_picks_for_measurement_and_two_way_selection() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    h.apply_cad_key("r");
+    input(&mut h, "0,0");
+    input(&mut h, "80,50");
+    h.apply_cad_key("F4");
+    let edge = screen(&h, Point::new(40., 50.));
+    click(&mut h, edge);
+    input(&mut h, "3");
+    h.apply_cad_key("g");
+    input(&mut h, "2,2,6,6,3.2");
+    let board = op_editor_core::cad_2d::Board::initial(h.editor_state());
+    let p = board.plate(h.editor_state()).unwrap().unwrap();
+    let before = h.editor_state().revision;
+    let rect = canvas_region(h.editor_state(), W, H);
+    // Top view, then the ruler. The right rail must stay put after a pick.
+    for pos in [[1345., 162.], [1375., 162.], [1112., 377.], [1374., 377.]] {
+        click(&mut h, P::from_array(pos));
+        assert_eq!(canvas_region(h.editor_state(), W, H), rect);
+    }
+    assert_eq!(
+        h.editor_state().cad.as_ref().unwrap().view.anchor,
+        p.cuts[0].id
+    );
+    assert_eq!(h.editor_state().selection.anchor, p.cuts[1].id);
+    assert_eq!(h.editor_state().revision, before);
+    h.apply_cad_key("Delete");
+    assert_eq!(
+        board.plate(h.editor_state()).unwrap().unwrap().cuts.len(),
+        3
+    );
+    assert!(h.apply_undo());
+    let edge = screen(&h, Point::new(7.6, 44.));
+    click(&mut h, edge);
+    assert_eq!(h.editor_state().selection.anchor, p.cuts[2].id);
+}

@@ -1,0 +1,237 @@
+//! Shared keyboard and pointer state. Coordinates and all dimensions are mm.
+use super::*;
+use crate::{
+    cad_2d::{modify::Pick, CadSession, CadTool},
+    DocumentIdAllocator,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PartMode {
+    #[default]
+    Define,
+    Size,
+    Hole,
+    Window,
+    Grid,
+    Pattern,
+    Unlink,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct PartPanel {
+    pub open: bool,
+    pub mode: PartMode,
+    pub picks: Vec<NodeId>,
+    pub input: String,
+    pub selected: NodeId,
+}
+
+#[derive(Debug, Clone)]
+pub enum PartInput {
+    Open,
+    Mode(PartMode),
+    Pick(Point),
+    All,
+    Remove,
+    Apply,
+    Clear,
+}
+
+impl PartPanel {
+    fn edit(&self) -> Result<PlateEdit> {
+        let v: Vec<f64> = self
+            .input
+            .split(',')
+            .map(|s| {
+                s.trim()
+                    .parse()
+                    .ok()
+                    .filter(|n: &f64| n.is_finite())
+                    .ok_or(DraftError::Invalid)
+            })
+            .collect::<Result<_>>()
+            .unwrap_or_default();
+        if self.mode == PartMode::Unlink && self.input.is_empty() {
+            return Ok(PlateEdit::Unlink);
+        }
+        match (self.mode, v.as_slice()) {
+            (PartMode::Define, &[thickness]) => Ok(PlateEdit::Define {
+                outer: self.picks.first().ok_or(Issue::Open)?.clone(),
+                cuts: self.picks[1..].to_vec(),
+                thickness,
+            }),
+            (PartMode::Size, &[w, h, thickness]) => Ok(PlateEdit::Resize {
+                size: Point::new(w, h),
+                thickness,
+            }),
+            (PartMode::Hole, &[x, y, diameter]) => Ok(PlateEdit::Hole {
+                center: Point::new(x, y),
+                diameter,
+            }),
+            (PartMode::Window, &[x, y, w, h]) => Ok(PlateEdit::Window {
+                center: Point::new(x, y),
+                size: Point::new(w, h),
+            }),
+            (PartMode::Grid, &[cols, rows, x, y, diameter])
+                if cols.fract() == 0. && rows.fract() == 0. =>
+            {
+                Ok(PlateEdit::Grid {
+                    columns: cols as usize,
+                    rows: rows as usize,
+                    inset: Point::new(x, y),
+                    diameter,
+                })
+            }
+            (PartMode::Pattern, &[x, y, diameter]) => Ok(PlateEdit::ChangeGrid {
+                inset: Point::new(x, y),
+                diameter,
+            }),
+            _ => Err(DraftError::Invalid),
+        }
+    }
+    pub fn fields(&self) -> &'static str {
+        match self.mode {
+            PartMode::Define => "T",
+            PartMode::Size => "W,H,T",
+            PartMode::Hole => "Cx,Cy,Ø",
+            PartMode::Window => "Cx,Cy,W,H",
+            PartMode::Grid => "Nx,Ny,ΔX,ΔY,Ø",
+            PartMode::Pattern => "ΔX,ΔY,Ø",
+            PartMode::Unlink => "",
+        }
+    }
+    pub fn enter_char(&mut self, c: char) -> bool {
+        if self.input.len() >= 100 || !matches!(c, '0'..='9' | '-' | '.' | ',' | '+') {
+            return false;
+        }
+        self.input.push(c);
+        true
+    }
+}
+
+impl CadSession {
+    fn part_input(
+        &mut self,
+        state: &mut EditorState,
+        ids: Option<&mut dyn IdAllocator>,
+        event: PartInput,
+        now: u64,
+    ) -> Result<()> {
+        let b = self.board(state).ok_or(DraftError::BoardUnavailable)?;
+        if matches!(event, PartInput::Open) {
+            let was = self.part.open;
+            self.set_tool(CadTool::Select);
+            if !was {
+                self.part.open = true;
+                self.part.mode = match b.plate(state) {
+                    Ok(None) => PartMode::Define,
+                    Ok(Some(_)) => {
+                        self.view.open = true;
+                        PartMode::Size
+                    }
+                    Err(_) => PartMode::Unlink,
+                };
+            }
+            return Ok(());
+        }
+        let panel = &mut self.part;
+        let edit = match event {
+            PartInput::Mode(mode) => {
+                panel.input.clear();
+                panel.mode = mode;
+                return Ok(());
+            }
+            PartInput::Clear => {
+                panel.picks.clear();
+                panel.selected = NodeId::NONE;
+                panel.input.clear();
+                state.clear_selection();
+                return Ok(());
+            }
+            PartInput::Pick(p) => {
+                let tolerance = 8. / (b.units_per_mm() * state.viewport.zoom as f64);
+                let id = Pick::nearest(b.objects(state), p, tolerance)
+                    .ok_or(DraftError::Invalid)?
+                    .object
+                    .id;
+                if panel.mode == PartMode::Define {
+                    if let Some(i) = panel.picks.iter().position(|v| v == &id) {
+                        if i == 0 {
+                            panel.picks.clear()
+                        } else {
+                            panel.picks.remove(i);
+                        }
+                    } else {
+                        panel.picks.push(id.clone());
+                    }
+                } else if !b.plate(state)?.is_some_and(|v| v.contains(&id)) {
+                    return Err(Issue::Missing.into());
+                }
+                panel.selected = id.clone();
+                state.set_single_selection(id);
+                return Ok(());
+            }
+            PartInput::All if panel.mode == PartMode::Define => {
+                let first = panel.picks.first().ok_or(Issue::Open)?.clone();
+                panel.picks.truncate(1);
+                for obj in b.objects(state) {
+                    if obj.id != first
+                        && !obj.locked
+                        && matches!(
+                            obj.shape,
+                            Shape::Curve(Entity::Rectangle { .. } | Entity::Circle { .. })
+                                | Shape::Polyline { closed: true, .. }
+                        )
+                    {
+                        panel.picks.push(obj.id)
+                    }
+                }
+                return Ok(());
+            }
+            PartInput::Remove => PlateEdit::Remove(panel.selected.clone()),
+            PartInput::Apply => panel.edit()?,
+            _ => return Err(DraftError::Invalid),
+        };
+        b.edit_plate(state, ids, edit, now)?;
+        if panel.mode == PartMode::Define || panel.mode == PartMode::Unlink {
+            self.view.open = panel.mode == PartMode::Define;
+        }
+        panel.selected = NodeId::NONE;
+        panel.input.clear();
+        panel.picks.clear();
+        if matches!(
+            panel.mode,
+            PartMode::Define | PartMode::Unlink | PartMode::Grid | PartMode::Pattern
+        ) {
+            panel.mode = if b.plate(state)?.is_some() {
+                PartMode::Size
+            } else {
+                PartMode::Define
+            }
+        }
+        Ok(())
+    }
+}
+
+impl EditorState {
+    pub fn cad_inspecting_part(&self) -> bool {
+        self.cad
+            .as_ref()
+            .is_some_and(|c| c.part.open || c.view.open)
+    }
+
+    pub fn cad_part_input(
+        &mut self,
+        ids: Option<&mut DocumentIdAllocator>,
+        event: PartInput,
+        now: u64,
+    ) -> bool {
+        let Some(mut cad) = self.cad.take() else {
+            return false;
+        };
+        let result = cad.part_input(self, ids.map(|a| a as &mut dyn IdAllocator), event, now);
+        cad.error = result.err();
+        self.cad = Some(cad);
+        result.is_ok()
+    }
+}
