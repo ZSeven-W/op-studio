@@ -513,6 +513,7 @@ pub mod variables_panel_flow;
 pub mod variables_panel_geometry_flow;
 pub mod variables_preset_flow;
 mod variables_preset_menu;
+pub mod video_frames;
 
 // Test-support: shared RenderBackend stubs (never ships in non-test builds).
 #[cfg(test)]
