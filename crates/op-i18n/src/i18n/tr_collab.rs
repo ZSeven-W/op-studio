@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "Çin",
         "collab.region.global" => "Küresel",
         "collab.error.inviteUnavailable" => "Bu davet kullanılamıyor veya süresi dolmuş.",
+        "collab.error.authenticationUnavailable" => "İş birliği için kimlik doğrulama kullanılamıyor. Daha sonra tekrar deneyin.",
         "collab.error.relayUnavailable" => "Genel aktarıcı geçici olarak kullanılamıyor.",
         "collab.error.inviteInvalid" => "Bu davet kodu geçersiz. Kontrol edip yeniden deneyin.",
         "collab.error.inviteExpired" => "Bu davet kodunun süresi doldu. Sahibinden yeni bir kod isteyin.",

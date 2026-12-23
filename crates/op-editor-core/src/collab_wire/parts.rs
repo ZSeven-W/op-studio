@@ -205,6 +205,9 @@ impl From<CollabNoticeKind> for CollabNoticeKindWire {
                 error: error.into(),
             },
             CollabNoticeKind::DisconnectedReadOnly => Self::DisconnectedReadOnly,
+            CollabNoticeKind::AuthenticationUnavailable => Self::Reject {
+                code: CollabRejectCodeWire::Authentication,
+            },
             CollabNoticeKind::TicketExpired => Self::TicketExpired,
             CollabNoticeKind::OwnerLeft => Self::OwnerLeft,
             CollabNoticeKind::EpochChanged => Self::EpochChanged,

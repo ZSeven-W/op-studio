@@ -192,6 +192,15 @@ fn notices_project_their_payload_and_timestamp() {
 }
 
 #[test]
+fn unavailable_authentication_keeps_the_v1_notice_shape() {
+    let notice = CollabNoticeKindWire::from(CollabNoticeKind::AuthenticationUnavailable);
+    assert_eq!(
+        serde_json::to_value(notice).unwrap(),
+        serde_json::json!({ "kind": "reject", "code": "authentication" })
+    );
+}
+
+#[test]
 fn the_panel_projection_omits_local_only_ui() {
     let wire = CollabStateWire::from_ui(&owner_session_state(), 1, 1);
     let json = serde_json::to_value(&wire.panel).expect("encodes");

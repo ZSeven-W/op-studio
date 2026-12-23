@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "Trung Quốc",
         "collab.region.global" => "Toàn cầu",
         "collab.error.inviteUnavailable" => "Lời mời này không khả dụng hoặc đã hết hạn.",
+        "collab.error.authenticationUnavailable" => "Không thể xác thực cộng tác. Vui lòng thử lại sau.",
         "collab.error.relayUnavailable" => "Relay công khai tạm thời không khả dụng.",
         "collab.error.inviteInvalid" => "Mã mời không hợp lệ. Hãy kiểm tra và thử lại.",
         "collab.error.inviteExpired" => "Mã mời đã hết hạn. Hãy xin chủ phiên một mã mới.",

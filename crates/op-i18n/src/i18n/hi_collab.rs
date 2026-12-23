@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "चीन",
         "collab.region.global" => "वैश्विक",
         "collab.error.inviteUnavailable" => "यह आमंत्रण उपलब्ध नहीं है या समाप्त हो गया है।",
+        "collab.error.authenticationUnavailable" => "सहयोग के लिए प्रमाणीकरण उपलब्ध नहीं है। बाद में फिर कोशिश करें।",
         "collab.error.relayUnavailable" => "सार्वजनिक रिले अस्थायी रूप से उपलब्ध नहीं है।",
         "collab.error.inviteInvalid" => "यह आमंत्रण कोड अमान्य है। जाँच कर फिर से प्रयास करें।",
         "collab.error.inviteExpired" => "यह आमंत्रण कोड समाप्त हो गया है। स्वामी से नया कोड माँगें।",

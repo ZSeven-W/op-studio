@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "China",
         "collab.region.global" => "Global",
         "collab.error.inviteUnavailable" => "Este convite está indisponível ou expirou.",
+        "collab.error.authenticationUnavailable" => "A autenticação para colaboração está indisponível. Tente mais tarde.",
         "collab.error.relayUnavailable" => "O relay público está temporariamente indisponível.",
         "collab.error.inviteInvalid" => "Este código de convite é inválido. Verifique e tente novamente.",
         "collab.error.inviteExpired" => "Este código de convite expirou. Peça um novo ao proprietário.",

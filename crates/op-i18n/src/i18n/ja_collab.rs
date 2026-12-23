@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "中国",
         "collab.region.global" => "グローバル",
         "collab.error.inviteUnavailable" => "この招待は利用できないか、有効期限が切れています。",
+        "collab.error.authenticationUnavailable" => "共同編集の認証を利用できません。後でもう一度お試しください。",
         "collab.error.relayUnavailable" => "公開リレーは一時的に利用できません。",
         "collab.error.inviteInvalid" => "招待コードが無効です。確認してもう一度お試しください。",
         "collab.error.inviteExpired" => {

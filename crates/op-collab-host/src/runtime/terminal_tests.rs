@@ -7,10 +7,34 @@ use op_editor_core::{CollabConnectionPhase, CollabNoticeKind, PenDocument, PenNo
 
 use super::actor::{set_guest_ui, EditorActor, GuestActor, OwnerActor};
 use super::network::guest_command_channel_with_capacity_for_test;
-use super::types::{NetworkEvent, RemoteBye};
+use super::types::{CollabRuntimeFailure, NetworkEvent, RemoteBye};
 use super::CollabRuntime;
 
 const SESSION: &str = "desktop-terminal-reconcile";
+
+#[test]
+fn unavailable_authentication_is_not_an_expired_ticket() {
+    let mut host = HeadlessCollabHost::new();
+    let mut runtime = CollabRuntime::new();
+    let failure = CollabRuntimeFailure::AuthenticationUnavailable;
+    runtime.handle_event(NetworkEvent::Failed(failure), &mut host);
+    runtime.handle_event(NetworkEvent::Stopped, &mut host);
+    let collab = &host.editor_state().editor_ui.collab;
+    assert_eq!(collab.phase, CollabConnectionPhase::Idle);
+    let notice = collab.notice.unwrap().kind;
+    assert_eq!(notice.i18n_key(), "collab.error.authenticationUnavailable");
+
+    let mut host = HeadlessCollabHost::new();
+    runtime.fail(&mut host, failure);
+    assert_eq!(
+        host.editor_state().editor_ui.collab.notice.unwrap().kind,
+        notice
+    );
+
+    runtime.fail(&mut host, CollabRuntimeFailure::TicketRejected);
+    let rejected = host.editor_state().editor_ui.collab.notice.unwrap().kind;
+    assert_eq!(rejected.i18n_key(), "collab.reject.authentication");
+}
 
 fn connection(raw: u64) -> ConnectionKey {
     ConnectionKey::new(raw).expect("non-zero connection")
