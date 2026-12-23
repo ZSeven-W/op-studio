@@ -674,6 +674,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Ubah panah menjadi titik",
         "flow.arrow" => "Ubah titik menjadi panah",
         "flow.deleteNote" => "Hapus anotasi",
+        "flow.goSource" => "Ke sumber",
+        "flow.goTarget" => "Ke tujuan",
         "flow.deleteJump" => "Hapus tautan navigasi",
         "flow.addWaypoint" => "Seret untuk menambahkan titik kontrol",
         "flow.moveWaypoint" => "Seret untuk memindahkan. Klik dua kali atau tekan Delete untuk menghapus.",

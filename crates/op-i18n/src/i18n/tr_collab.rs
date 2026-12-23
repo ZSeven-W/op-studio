@@ -674,6 +674,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Oku noktaya dönüştür",
         "flow.arrow" => "Noktayı oka dönüştür",
         "flow.deleteNote" => "Açıklamayı sil",
+        "flow.goSource" => "Kaynağa git",
+        "flow.goTarget" => "Hedefe git",
         "flow.deleteJump" => "Gezinme bağlantısını sil",
         "flow.addWaypoint" => "Kontrol noktası eklemek için sürükleyin",
         "flow.moveWaypoint" => "Taşımak için sürükleyin. Silmek için çift tıklayın veya Delete tuşuna basın.",

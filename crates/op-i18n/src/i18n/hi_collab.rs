@@ -678,6 +678,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "तीर को बिंदु में बदलें",
         "flow.arrow" => "बिंदु को तीर में बदलें",
         "flow.deleteNote" => "टिप्पणी हटाएँ",
+        "flow.goSource" => "स्रोत पर जाएँ",
+        "flow.goTarget" => "लक्ष्य पर जाएँ",
         "flow.deleteJump" => "नेविगेशन लिंक हटाएँ",
         "flow.addWaypoint" => "नियंत्रण बिंदु जोड़ने के लिए खींचें",
         "flow.moveWaypoint" => "खिसकाने के लिए खींचें। हटाने के लिए डबल-क्लिक करें या Delete दबाएँ।",

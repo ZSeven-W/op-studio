@@ -10,6 +10,7 @@ use op_editor_core::{EditorState, LayerContextTarget, NodeId, Tool};
 use std::collections::HashMap;
 mod curve;
 mod labels;
+mod navigation;
 mod note_editor;
 pub use labels::wheel;
 pub use note_editor::{note_ime_anchor, press_editor};
@@ -18,6 +19,8 @@ mod retained;
 pub use layout::Overlay;
 pub mod tooltip;
 use curve::{center, Curve};
+use navigation::tools;
+use op_editor_core::prototype::Endpoint;
 
 pub(super) const NOTE: Color = Color {
     r: 0.98,
@@ -160,8 +163,6 @@ fn label_scale(state: &EditorState, zoom: f32) -> f32 {
     }
 }
 
-use labels::tools;
-
 const LABEL_INK: Color = Color {
     r: 0.16,
     g: 0.10,
@@ -300,6 +301,15 @@ pub(super) fn paint(
             path.paint(cx, color, style, selected && focused.is_none());
         }
         if selected && link.editable() {
+            navigation::highlight(
+                cx,
+                state,
+                link,
+                &geometry,
+                canvas,
+                view.now_ms,
+                theme.primary,
+            );
             for (index, handle) in layout::handles(link, &path).into_iter().enumerate() {
                 let active = ui.hover.filter(|hit| hit.center == (handle.x, handle.y));
                 hovered = hovered.or(active);
@@ -315,7 +325,7 @@ pub(super) fn paint(
                     cx.backend.fill_oval(square(handle, radius - 2.), color);
                 }
             }
-            controls = tools(link, &path, canvas, scale, labels::expanded(state, link));
+            controls = tools(state, link, &path, canvas, scale);
         }
     }
     for (point, link, draft, selected) in labels {
@@ -417,66 +427,6 @@ fn rename(state: &mut EditorState, id: NodeId) {
     state.begin_note_edit(id);
 }
 
-fn action(state: &mut EditorState, link: &Link, icon: Icon) {
-    if icon == Icon::Trash {
-        state.delete_prototype_selection();
-        return;
-    }
-    state.editor_ui.prototype.selected_waypoint = None;
-    if icon == Icon::RotateCw {
-        let routing = op_editor_core::prototype::Routing {
-            label_offset: link.routing.label_offset,
-            label_position: link.routing.label_position,
-            ..Default::default()
-        };
-        if state.adjust_connection(link, routing.clone()) {
-            state.editor_ui.prototype.selected = Some(Link {
-                routing,
-                ..link.clone()
-            });
-        }
-        return;
-    }
-    if let LinkKind::Annotation {
-        id,
-        style,
-        label,
-        details,
-    } = &link.kind
-    {
-        if matches!(icon, Icon::Maximize | Icon::Minimize) {
-            let ui = &mut state.editor_ui.prototype;
-            ui.expanded_note = (icon == Icon::Maximize).then(|| id.clone());
-            ui.note_scroll = 0;
-            return;
-        }
-        if icon == Icon::Copy {
-            state.chat.queue_copy_text(
-                format!("{label}\n{}", details.description)
-                    .trim_end()
-                    .to_owned(),
-            );
-            return;
-        }
-        if icon == Icon::Pencil {
-            rename(state, id.clone());
-            return;
-        }
-        let next = FlowStyle {
-            dashed: style.dashed ^ (icon == Icon::Minus),
-            arrow: style.arrow ^ (icon == Icon::ArrowRight),
-        };
-        if state
-            .edit_annotation(&link.source, &link.target, Some(link), next)
-            .is_some()
-        {
-            state.editor_ui.prototype.selected = connections(state.active_children())
-                .into_iter()
-                .find(|item| matches!(&item.kind,LinkKind::Annotation{id:key,..} if id==key));
-        }
-    }
-}
-
 #[cfg(test)]
 pub(crate) fn press(
     state: &mut EditorState,
@@ -494,6 +444,7 @@ pub fn press_at(
     point: Point2D,
     now_ms: u64,
 ) -> bool {
+    state.editor_ui.prototype.navigation = None;
     let previous = state.editor_ui.prototype.last_click.take();
     if !enabled(state) {
         return false;
@@ -542,20 +493,35 @@ pub fn press_at(
         .filter(|link| state.selection.is_empty() && link.editable() && links.contains(link));
     if let Some(selected) = selected.as_ref() {
         if let Some((_, path)) = paths.iter().find(|(link, _)| *link == selected) {
-            for (pos, icon) in tools(
-                selected,
-                path,
-                canvas,
-                scale,
-                labels::expanded(state, selected),
-            ) {
+            for (pos, icon) in tools(state, selected, path, canvas, scale) {
                 if square(pos, 13.).contains(point) {
-                    action(state, selected, icon);
+                    match icon {
+                        Icon::ArrowLeft => navigation::go(
+                            state,
+                            scene,
+                            canvas,
+                            selected,
+                            path,
+                            Endpoint::Source,
+                            now_ms,
+                        ),
+                        Icon::ArrowRight => navigation::go(
+                            state,
+                            scene,
+                            canvas,
+                            selected,
+                            path,
+                            Endpoint::Target,
+                            now_ms,
+                        ),
+                        _ => navigation::action(state, selected, icon),
+                    }
                     return true;
                 }
             }
         }
     }
+    navigation::anchor_at(state, canvas, point);
     for (link, path) in paths.iter().rev() {
         if link.annotation()
             && labels::card_visible(state, link, path.middle, now_ms)

@@ -690,6 +690,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "矢印を丸に変更",
         "flow.arrow" => "丸を矢印に変更",
         "flow.deleteNote" => "注釈を削除",
+        "flow.goSource" => "移動元を表示",
+        "flow.goTarget" => "移動先を表示",
         "flow.deleteJump" => "画面遷移を削除",
         "flow.addWaypoint" => "ドラッグして制御点を追加",
         "flow.moveWaypoint" => "ドラッグで移動、ダブルクリックまたは Delete キーで削除",

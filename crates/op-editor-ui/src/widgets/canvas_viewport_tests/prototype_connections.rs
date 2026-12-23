@@ -99,6 +99,8 @@ fn prototype_tooltip_handles_and_annotation_controls_follow_the_current_style() 
     assert_eq!(
         names,
         [
+            "flow.goSource",
+            "flow.goTarget",
             "flow.edit",
             "flow.solid",
             "flow.dot",
@@ -122,12 +124,12 @@ fn prototype_tooltip_handles_and_annotation_controls_follow_the_current_style() 
                 && pair[0].1.a == 1.
                 && pair[1].1.a < 1.));
     }
-    assert!(wire::press(&mut state, &scene, canvas, buttons[1].0));
-    assert_eq!(label(&state, buttons[1].0), Some("flow.dashed"));
-    assert!(wire::press(&mut state, &scene, canvas, buttons[2].0));
-    assert_eq!(label(&state, buttons[2].0), Some("flow.arrow"));
+    assert!(wire::press(&mut state, &scene, canvas, buttons[3].0));
+    assert_eq!(label(&state, buttons[3].0), Some("flow.dashed"));
+    assert!(wire::press(&mut state, &scene, canvas, buttons[4].0));
+    assert_eq!(label(&state, buttons[4].0), Some("flow.arrow"));
     state.editor_ui.touch = true;
-    assert_eq!(label(&state, buttons[2].0), None);
+    assert_eq!(label(&state, buttons[4].0), None);
 }
 
 #[test]
@@ -331,8 +333,8 @@ fn toolbar_reset_preserves_jump_and_trash_follows_waypoint_selection() {
     let hint = |state: &EditorState, point| {
         wire::tooltip::hit(state, &scene, canvas, point).map(|(_, key)| key)
     };
-    let trash = Point2D::new(334., 88.);
-    let reset = Point2D::new(306., 88.);
+    let trash = Point2D::new(366., 88.);
+    let reset = Point2D::new(338., 88.);
     assert_eq!(hint(&state, trash), Some("flow.deleteJump"));
     assert!(wire::press_at(
         &mut state,
@@ -347,7 +349,7 @@ fn toolbar_reset_preserves_jump_and_trash_follows_waypoint_selection() {
     assert!(wire::press(&mut state, &scene, canvas, reset));
     assert_eq!(connections(state.active_children()), [original]);
     assert_eq!(
-        hint(&state, Point2D::new(320., 88.)),
+        hint(&state, Point2D::new(352., 88.)),
         Some("flow.deleteJump")
     );
     assert!(state.undo());

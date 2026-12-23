@@ -704,6 +704,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Заменить стрелку точкой",
         "flow.arrow" => "Заменить точку стрелкой",
         "flow.deleteNote" => "Удалить аннотацию",
+        "flow.goSource" => "К источнику",
+        "flow.goTarget" => "К цели",
         "flow.deleteJump" => "Удалить переход",
         "flow.addWaypoint" => "Перетащите, чтобы добавить точку",
         "flow.moveWaypoint" => "Перетащите точку. Двойной щелчок или Delete удалит её.",

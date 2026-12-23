@@ -674,6 +674,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Pfeil durch Punkt ersetzen",
         "flow.arrow" => "Punkt durch Pfeil ersetzen",
         "flow.deleteNote" => "Anmerkung löschen",
+        "flow.goSource" => "Zur Quelle",
+        "flow.goTarget" => "Zum Ziel",
         "flow.deleteJump" => "Navigationslink löschen",
         "flow.addWaypoint" => "Ziehen, um einen Kontrollpunkt hinzuzufügen",
         "flow.moveWaypoint" => "Ziehen zum Verschieben. Doppelklick oder Entf zum Entfernen.",

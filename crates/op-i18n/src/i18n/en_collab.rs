@@ -714,6 +714,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Change arrow to dot",
         "flow.arrow" => "Change dot to arrow",
         "flow.deleteNote" => "Delete annotation",
+        "flow.goSource" => "Go to source",
+        "flow.goTarget" => "Go to target",
         "flow.deleteJump" => "Delete navigation link",
         "flow.addWaypoint" => "Drag to add a control point",
         "flow.moveWaypoint" => "Drag to move. Double-click or select and press Delete to remove.",

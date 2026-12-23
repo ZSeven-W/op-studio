@@ -690,6 +690,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "화살표를 점으로 변경",
         "flow.arrow" => "점을 화살표로 변경",
         "flow.deleteNote" => "주석 삭제",
+        "flow.goSource" => "출발점으로 이동",
+        "flow.goTarget" => "도착점으로 이동",
         "flow.deleteJump" => "화면 전환 링크 삭제",
         "flow.addWaypoint" => "드래그하여 제어점 추가",
         "flow.moveWaypoint" => "드래그하여 이동하고 더블 클릭 또는 Delete 키로 삭제",

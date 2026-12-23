@@ -674,6 +674,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "將箭頭改為圓點",
         "flow.arrow" => "將圓點改為箭頭",
         "flow.deleteNote" => "刪除標註",
+        "flow.goSource" => "定位至來源",
+        "flow.goTarget" => "定位至目標",
         "flow.deleteJump" => "刪除頁面跳轉",
         "flow.addWaypoint" => "拖曳以新增控制點",
         "flow.moveWaypoint" => "拖曳調整位置，按兩下或選取後按 Delete 移除",

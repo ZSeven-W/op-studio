@@ -686,6 +686,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Đổi mũi tên thành dấu chấm",
         "flow.arrow" => "Đổi dấu chấm thành mũi tên",
         "flow.deleteNote" => "Xóa chú thích",
+        "flow.goSource" => "Đến nguồn",
+        "flow.goTarget" => "Đến đích",
         "flow.deleteJump" => "Xóa liên kết điều hướng",
         "flow.addWaypoint" => "Kéo để thêm điểm điều khiển",
         "flow.moveWaypoint" => "Kéo để di chuyển. Nhấp đúp hoặc nhấn Delete để xóa.",

@@ -676,6 +676,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "เปลี่ยนลูกศรเป็นจุด",
         "flow.arrow" => "เปลี่ยนจุดเป็นลูกศร",
         "flow.deleteNote" => "ลบคำอธิบายประกอบ",
+        "flow.goSource" => "ไปยังต้นทาง",
+        "flow.goTarget" => "ไปยังปลายทาง",
         "flow.deleteJump" => "ลบลิงก์นำทาง",
         "flow.addWaypoint" => "ลากเพื่อเพิ่มจุดควบคุม",
         "flow.moveWaypoint" => "ลากเพื่อย้าย ดับเบิลคลิกหรือกด Delete เพื่อลบ",

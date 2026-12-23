@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex};
 
 pub const FLOW_ROLE: &str = "openpencil.flow.v1";
 mod annotation;
+mod navigation;
+pub use navigation::{Endpoint, LinkNavigation};
 mod routing;
 pub use annotation::{AnnotationDetails, AnnotationEdit};
 use routing::ROUTING;
@@ -72,6 +74,8 @@ impl ConnectionVisibility {
 
 #[derive(Clone, Debug, Default)]
 pub struct PrototypeUi {
+    pub navigation: Option<LinkNavigation>,
+    pub toolbar_anchor: Option<[f32; 2]>,
     pub menu_open: bool,
     pub expanded_note: Option<NodeId>,
     pub note_scroll: usize,

@@ -674,6 +674,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "flow.dot" => "Remplacer la flèche par un point",
         "flow.arrow" => "Remplacer le point par une flèche",
         "flow.deleteNote" => "Supprimer l’annotation",
+        "flow.goSource" => "Aller à la source",
+        "flow.goTarget" => "Aller à la cible",
         "flow.deleteJump" => "Supprimer le lien de navigation",
         "flow.addWaypoint" => "Faire glisser pour ajouter un point de contrôle",
         "flow.moveWaypoint" => "Glisser pour déplacer. Double-clic ou Suppr pour retirer.",

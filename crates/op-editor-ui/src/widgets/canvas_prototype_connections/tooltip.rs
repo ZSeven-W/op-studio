@@ -82,13 +82,7 @@ pub(crate) fn hit(
     }
     let path = &geometry.route(link)?;
     let scale = super::label_scale(state, geometry.zoom);
-    for (center, icon) in tools(
-        link,
-        path,
-        canvas,
-        scale,
-        super::labels::expanded(state, link),
-    ) {
+    for (center, icon) in tools(state, link, path, canvas, scale) {
         if !square(center, 13.).contains(point) {
             continue;
         }
@@ -100,7 +94,9 @@ pub(crate) fn hit(
                     "flow.dashed"
                 }
             }
-            (LinkKind::Annotation { style, .. }, Icon::ArrowRight) => {
+            (_, Icon::ArrowLeft) => "flow.goSource",
+            (_, Icon::ArrowRight) => "flow.goTarget",
+            (LinkKind::Annotation { style, .. }, Icon::ArrowUpRight) => {
                 if style.arrow {
                     "flow.dot"
                 } else {
@@ -189,18 +185,32 @@ pub(crate) fn paint(
         return;
     };
     let anchor = square(Point2D::new(hover.center.0, hover.center.1), 13.);
-    let side = if anchor.origin.y - TOOLTIP_HEIGHT - TOOLTIP_ANCHOR_GAP >= canvas.origin.y {
+    let placement = if anchor.origin.y - TOOLTIP_HEIGHT - TOOLTIP_ANCHOR_GAP >= canvas.origin.y {
         TooltipPlacement::Above
     } else {
         TooltipPlacement::Below
     };
+    let title = translate(ui, hover.label);
+    let side = match hover.label {
+        "flow.goSource" => Some(super::Endpoint::Source),
+        "flow.goTarget" => Some(super::Endpoint::Target),
+        _ => None,
+    };
+    let hint = side
+        .and_then(|endpoint| super::navigation::destination_name(state, endpoint))
+        .map(|name| {
+            let text = format!("{title} · {name}");
+            crate::util::ellipsize_to_width(&text, (canvas.size.x - 40.).clamp(60., 380.), |part| {
+                super::text_metrics::measure_chrome(cx.backend, part, 13.)
+            })
+        });
     paint_tooltip(
         cx,
         &theme_for(ui),
         anchor,
-        translate(ui, hover.label),
+        hint.as_deref().unwrap_or(title),
         None,
-        side,
+        placement,
         Some((canvas.origin.x + 4., canvas.origin.x + canvas.size.x - 4.)),
     );
 }
