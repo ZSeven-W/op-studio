@@ -14,7 +14,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 pub const FLOW_ROLE: &str = "openpencil.flow.v1";
+mod annotation;
 mod routing;
+pub use annotation::{AnnotationDetails, AnnotationEdit};
 use routing::ROUTING;
 pub use routing::{Anchor, Routing};
 
@@ -46,6 +48,8 @@ impl ConnectionVisibility {
 #[derive(Clone, Debug, Default)]
 pub struct PrototypeUi {
     pub menu_open: bool,
+    pub expanded_note: Option<NodeId>,
+    pub note_scroll: usize,
     pub selected: Option<Link>,
     pub selected_waypoint: Option<usize>,
     pub drag: Option<LinkDrag>,
@@ -71,6 +75,7 @@ pub struct PrototypeHover {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Adjustment {
     Label,
+    Resize,
     MoveWaypoint(usize),
     InsertWaypoint(usize),
     Source,
@@ -106,6 +111,7 @@ pub enum LinkKind {
     Annotation {
         id: NodeId,
         label: String,
+        details: AnnotationDetails,
         style: FlowStyle,
     },
 }
@@ -121,7 +127,10 @@ struct Binding {
     #[serde(default, skip_serializing_if = "Routing::automatic")]
     routing: Routing,
     from: String,
-    to: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    to: Option<String>,
+    #[serde(flatten)]
+    details: AnnotationDetails,
     style: FlowStyle,
 }
 
@@ -134,6 +143,10 @@ impl Link {
                 ..
             }
         )
+    }
+
+    pub fn element_note(&self) -> bool {
+        matches!(&self.kind, LinkKind::Annotation {details,..} if details.element)
     }
 
     pub fn annotation(&self) -> bool {
@@ -149,7 +162,11 @@ fn binding(node: &PenNode) -> Option<Binding> {
     {
         return None;
     }
-    serde_json::from_str(base.explain.as_deref()?).ok()
+    let note: Binding = serde_json::from_str(base.explain.as_deref()?).ok()?;
+    if note.details.element == note.to.is_some() {
+        return None;
+    }
+    Some(note)
 }
 
 pub fn is_flow_annotation(node: &PenNode) -> bool {
@@ -174,8 +191,9 @@ pub fn connections(roots: &[PenNode]) -> Vec<Link> {
     let mut links = Vec::new();
     for root in roots {
         if let Some(note) = binding(root) {
+            let target = note.to.unwrap_or_else(|| note.from.clone());
             if let (Some(source), Some(target)) =
-                (NodeId::new_opt(note.from), NodeId::new_opt(note.to))
+                (NodeId::new_opt(note.from), NodeId::new_opt(target))
             {
                 links.push(Link {
                     routing: if note.routing.valid() {
@@ -189,6 +207,7 @@ pub fn connections(roots: &[PenNode]) -> Vec<Link> {
                         id: NodeId::new(root.id_str()),
                         label: root.base().name.clone().unwrap_or_default(),
                         style: note.style,
+                        details: note.details,
                     },
                 });
             }
@@ -574,9 +593,40 @@ impl EditorState {
         label: Option<&str>,
         routing: Option<Routing>,
     ) -> Option<(NodeId, EditorCommand)> {
+        let details = match original.map(|link| &link.kind) {
+            Some(LinkKind::Annotation { details, .. }) => details.clone(),
+            _ => AnnotationDetails::default(),
+        };
+        self.annotation_edit_command(
+            source,
+            target,
+            original,
+            AnnotationEdit {
+                style,
+                label,
+                routing,
+                details,
+            },
+        )
+    }
+
+    pub fn annotation_edit_command(
+        &self,
+        source: &NodeId,
+        target: &NodeId,
+        original: Option<&Link>,
+        edit: AnnotationEdit<'_>,
+    ) -> Option<(NodeId, EditorCommand)> {
+        let AnnotationEdit {
+            style,
+            label,
+            routing,
+            details,
+        } = edit;
         let roots = self.prototype_roots();
         if !self.editor_ui.can_edit_prototype_connections()
-            || source == target
+            || (source == target) != details.element
+            || !details.valid()
             || !self.is_editable(&self.prototype_owner(source)?.0)
             || walkers::find_node(&roots, source).is_none()
             || walkers::find_node(&roots, target).is_none()
@@ -589,7 +639,8 @@ impl EditorState {
         let data = serde_json::to_string(&Binding {
             routing: routing.clone(),
             from: source.as_str().into(),
-            to: target.as_str().into(),
+            to: (!details.element).then(|| target.as_str().to_owned()),
+            details: details.clone(),
             style,
         })
         .ok()?;
@@ -598,6 +649,7 @@ impl EditorState {
                 id,
                 style: prior,
                 label: prior_label,
+                details: prior_details,
             } = &link.kind
             else {
                 return None;
@@ -609,6 +661,7 @@ impl EditorState {
                     && &link.target == target
                     && *prior == style
                     && prior_label == name
+                    && *prior_details == details
                     && routing == link.routing)
                 || !connections(self.active_children()).contains(link)
             {
@@ -680,8 +733,9 @@ impl EditorState {
         walkers::collect_ids(&self.prototype_roots(), &mut ids);
         self.active_children_mut().retain(|node| {
             binding(node).is_none_or(|link| {
-                [link.from, link.to]
+                [Some(link.from), link.to]
                     .into_iter()
+                    .flatten()
                     .all(|key| NodeId::new_opt(key).is_some_and(|id| ids.contains(&id)))
             })
         });

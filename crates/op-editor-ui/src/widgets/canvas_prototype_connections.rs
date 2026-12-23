@@ -9,6 +9,10 @@ use op_editor_core::prototype::{
 use op_editor_core::{EditorState, LayerContextTarget, NodeId, Tool};
 use std::collections::HashMap;
 mod curve;
+mod labels;
+mod note_editor;
+pub use labels::wheel;
+pub use note_editor::{note_ime_anchor, press_editor};
 mod layout;
 mod retained;
 pub use layout::Overlay;
@@ -150,42 +154,7 @@ fn label_scale(state: &EditorState, zoom: f32) -> f32 {
     }
 }
 
-fn tools(link: &Link, path: &Curve, canvas: Rect, scale: f32) -> Vec<(Point2D, Icon)> {
-    let mut icons = if link.annotation() {
-        vec![Icon::Pencil, Icon::Minus, Icon::ArrowRight, Icon::Trash]
-    } else {
-        vec![Icon::Trash]
-    };
-    if link.routing.custom_curve() {
-        icons.insert(icons.len() - 1, Icon::RotateCw);
-    }
-    let half = 14. * (icons.len() - 1) as f32;
-    let left = canvas.origin.x + half + 14.;
-    let right = (canvas.origin.x + canvas.size.x - half - 14.).max(left);
-    let start = path.middle.x.clamp(left, right) - half;
-    let top = canvas.origin.y + 14.;
-    let bottom = (canvas.origin.y + canvas.size.y - 14.).max(top);
-    let gap = if link.annotation() {
-        20. + 12. * scale
-    } else {
-        32.
-    };
-    let row = if path.middle.y - gap < top {
-        path.middle.y + gap
-    } else {
-        path.middle.y - gap
-    };
-    icons
-        .into_iter()
-        .enumerate()
-        .map(|(index, icon)| {
-            (
-                Point2D::new(start + index as f32 * 28., row.clamp(top, bottom)),
-                icon,
-            )
-        })
-        .collect()
-}
+use labels::tools;
 
 const LABEL_INK: Color = Color {
     r: 0.16,
@@ -193,24 +162,6 @@ const LABEL_INK: Color = Color {
     b: 0.04,
     a: 1.,
 };
-
-fn show_label(cx: &mut PaintCx<'_>, point: Point2D, text: &str) {
-    let value = crate::util::ellipsize_to_width(text, 172., |part| {
-        text_metrics::measure_chrome(cx.backend, part, 13.)
-    });
-    let width = text_metrics::measure_chrome(cx.backend, &value, 13.);
-    let rect = Rect::xywh(point.x - width * 0.5 - 10., point.y - 12., width + 20., 24.);
-    cx.backend.fill_round_rect(rect, 12., NOTE);
-    let run = TextLayout::single_run(
-        &value,
-        "system-ui",
-        13.,
-        LABEL_INK.to_jian(),
-        Point2D::new(0., 0.),
-    );
-    cx.backend
-        .draw_text(&run, Point2D::new(rect.origin.x + 10., point.y + 4.5));
-}
 
 fn edit_label(
     cx: &mut PaintCx<'_>,
@@ -283,7 +234,11 @@ pub(super) fn paint(
             .iter_mut()
             .find(|link| Some(&**link) == drag.original.as_ref())
         {
-            if let Some(routing) = geometry.adjust(drag, link) {
+            if let (Some(width), LinkKind::Annotation { details, .. }) =
+                (labels::resize(drag), &mut link.kind)
+            {
+                details.max_width = Some(width);
+            } else if let Some(routing) = geometry.adjust(drag, link) {
                 link.routing = routing;
             }
         }
@@ -293,7 +248,9 @@ pub(super) fn paint(
     cx.backend.clip_rect(canvas);
     let mut labels = Vec::new();
     let mut controls = Vec::new();
-    let mut hovered = None;
+    let mut popup = None;
+    let mut editor = None;
+    let mut hovered = ui.hover.filter(|hover| hover.label == "flow.resizeNote");
     for (link, path) in paths {
         if !state
             .editor_ui
@@ -321,18 +278,25 @@ pub(super) fn paint(
                     arrow: true,
                 },
             ),
-            LinkKind::Annotation { id, label, style } => {
+            LinkKind::Annotation { id, style, .. } => {
                 let draft = state.ui.layer_rename.as_ref().filter(|draft| {
                     editable && draft.target == LayerContextTarget::Layer(id.clone())
                 });
-                labels.push((path.middle, label, draft));
+                labels.push((path.middle, link, draft, selected));
+                if let Some(rename) = draft.filter(|rename| rename.note.is_some()) {
+                    editor = Some((path.middle, rename));
+                } else if labels::card_visible(state, link, path.middle, view.now_ms) {
+                    popup = Some(labels::Card::new(link, path.middle, scale, Some(canvas)));
+                }
                 (NOTE, *style)
             }
         };
         let focused = ui
             .selected_waypoint
             .filter(|index| selected && *index < link.routing.via.len());
-        path.paint(cx, color, style, selected && focused.is_none());
+        if !link.element_note() {
+            path.paint(cx, color, style, selected && focused.is_none());
+        }
         if selected && link.editable() {
             for (index, handle) in layout::handles(link, &path).into_iter().enumerate() {
                 let active = ui.hover.filter(|hit| hit.center == (handle.x, handle.y));
@@ -349,22 +313,25 @@ pub(super) fn paint(
                     cx.backend.fill_oval(square(handle, radius - 2.), color);
                 }
             }
-            controls = tools(link, &path, canvas, scale);
+            controls = tools(link, &path, canvas, scale, labels::expanded(state, link));
         }
     }
-    for (point, text, draft) in labels {
+    for (point, link, draft, selected) in labels {
         if scale != 1. {
             cx.backend.save();
             cx.backend.scale(Point2D::new(scale, scale), point);
         }
-        if let Some(draft) = draft {
+        if let Some(draft) = draft.filter(|draft| draft.note.is_none()) {
             edit_label(cx, point, &draft.input, theme, view.now_ms);
         } else {
-            show_label(cx, point, text);
+            labels::paint(cx, point, link, selected);
         }
         if scale != 1. {
             cx.backend.restore();
         }
+    }
+    if let Some(card) = popup {
+        card.paint(cx, ui.note_scroll);
     }
     for (point, icon) in controls {
         let active = ui.hover.filter(|hit| hit.center == (point.x, point.y));
@@ -435,15 +402,14 @@ pub(super) fn paint(
         }
     }
     tooltip::paint(cx, state, canvas, hovered, view.now_ms);
+    if let Some((point, draft)) = editor {
+        note_editor::paint(cx, state, canvas, point, draft, view.now_ms);
+    }
     cx.backend.restore();
 }
 
 fn rename(state: &mut EditorState, id: NodeId) {
-    if state.start_rename_layer(id) {
-        if let Some(rename) = &mut state.ui.layer_rename {
-            rename.input.select_all();
-        }
-    }
+    state.begin_note_edit(id);
 }
 
 fn action(state: &mut EditorState, link: &Link, icon: Icon) {
@@ -466,7 +432,27 @@ fn action(state: &mut EditorState, link: &Link, icon: Icon) {
         }
         return;
     }
-    if let LinkKind::Annotation { id, style, .. } = &link.kind {
+    if let LinkKind::Annotation {
+        id,
+        style,
+        label,
+        details,
+    } = &link.kind
+    {
+        if matches!(icon, Icon::Maximize | Icon::Minimize) {
+            let ui = &mut state.editor_ui.prototype;
+            ui.expanded_note = (icon == Icon::Maximize).then(|| id.clone());
+            ui.note_scroll = 0;
+            return;
+        }
+        if icon == Icon::Copy {
+            state.chat.queue_copy_text(
+                format!("{label}\n{}", details.description)
+                    .trim_end()
+                    .to_owned(),
+            );
+            return;
+        }
         if icon == Icon::Pencil {
             rename(state, id.clone());
             return;
@@ -503,7 +489,6 @@ pub fn press_at(
     point: Point2D,
     now_ms: u64,
 ) -> bool {
-    state.editor_ui.prototype.hover = None;
     let previous = state.editor_ui.prototype.last_click.take();
     if !enabled(state) {
         return false;
@@ -515,6 +500,8 @@ pub fn press_at(
         canvas,
         &links,
     );
+    let scale = label_scale(state, geometry.zoom);
+    let paths = retained::paths(&geometry, &links, state, canvas);
     let revision = state.document_revision();
     let drag = |source: NodeId, annotation: bool, original: Option<Link>| LinkDrag {
         pressed_at: (point.x, point.y),
@@ -542,8 +529,6 @@ pub fn press_at(
             }
         }
     }
-    let paths = retained::paths(&geometry, &links, state, canvas);
-    let scale = label_scale(state, geometry.zoom);
     let selected = state
         .editor_ui
         .prototype
@@ -552,7 +537,13 @@ pub fn press_at(
         .filter(|link| state.selection.is_empty() && link.editable() && links.contains(link));
     if let Some(selected) = selected.as_ref() {
         if let Some((_, path)) = paths.iter().find(|(link, _)| *link == selected) {
-            for (pos, icon) in tools(selected, path, canvas, scale) {
+            for (pos, icon) in tools(
+                selected,
+                path,
+                canvas,
+                scale,
+                labels::expanded(state, selected),
+            ) {
                 if square(pos, 13.).contains(point) {
                     action(state, selected, icon);
                     return true;
@@ -560,6 +551,23 @@ pub fn press_at(
             }
         }
     }
+    for (link, path) in paths.iter().rev() {
+        if link.annotation()
+            && labels::card_visible(state, link, path.middle, now_ms)
+            && labels::Card::new(link, path.middle, scale, Some(canvas))
+                .rect
+                .contains(point)
+        {
+            state.clear_selection();
+            state.editor_ui.prototype.selected = Some((*link).clone());
+            if let LinkKind::Annotation { id, .. } = &link.kind {
+                state.editor_ui.prototype.expanded_note = Some(id.clone());
+            }
+            return true;
+        }
+    }
+    state.editor_ui.prototype.hover = None;
+    state.editor_ui.prototype.expanded_note = None;
     state.editor_ui.prototype.selected_waypoint = None;
     let double = |mode: Adjustment| {
         previous.is_some_and(|(last, time, (left, top))| {
@@ -573,7 +581,14 @@ pub fn press_at(
         let LinkKind::Annotation { id, .. } = &link.kind else {
             continue;
         };
-        if !layout::label_rect(link, path.middle, scale).contains(point) {
+        let rect = layout::label_rect(link, path.middle, scale);
+        if selected.as_ref() == Some(*link) && !link.element_note() && labels::edge(rect, point) {
+            let mut resize = drag(link.source.clone(), true, Some((*link).clone()));
+            resize.adjustment = Some((Adjustment::Resize, rect.size.x / scale, scale));
+            state.editor_ui.prototype.drag = Some(resize);
+            return true;
+        }
+        if !rect.contains(point) {
             continue;
         }
         if selected.as_ref() == Some(*link) && double(Adjustment::Label) {
@@ -594,7 +609,7 @@ pub fn press_at(
         ui.drag = Some(adjustment);
         return true;
     }
-    if let Some(selected) = selected {
+    if let Some(selected) = selected.filter(|link| !link.element_note()) {
         if let Some((_, path)) = paths.iter().find(|(link, _)| **link == selected) {
             let mode = if square(path.points[0], 8.).contains(point) {
                 Some(Adjustment::Source)
@@ -633,7 +648,7 @@ pub fn press_at(
         }
     }
     for (link, path) in paths.into_iter().rev() {
-        if !link.editable() {
+        if !link.editable() || link.element_note() {
             continue;
         }
         if square(path.end, 10.).contains(point) {
@@ -682,13 +697,38 @@ pub fn release(state: &mut EditorState, scene: &LayoutScene) -> bool {
         &CanvasViewport::from_editor(state, scene),
         Rect::xywh(left, top, width, height),
     );
-    if drag.original.is_some()
-        && (drag.cursor.0 - drag.pressed_at.0).hypot(drag.cursor.1 - drag.pressed_at.1) < 3.
-    {
+    if (drag.cursor.0 - drag.pressed_at.0).hypot(drag.cursor.1 - drag.pressed_at.1) < 3. {
+        if drag.original.is_none() && drag.annotation {
+            let title =
+                crate::widgets::editor_state_ext::translate(&state.editor_ui, "flow.element");
+            let existing = state
+                .prototype_links()
+                .iter()
+                .find_map(|link| match &link.kind {
+                    LinkKind::Annotation { id, details, .. }
+                        if details.element && link.source == drag.source =>
+                    {
+                        Some(id.clone())
+                    }
+                    _ => None,
+                });
+            if let Some(id) = existing.or_else(|| state.add_element_note(&drag.source, title)) {
+                state.clear_selection();
+                rename(state, id);
+            }
+        }
         return true;
     }
     if drag.adjustment.is_some() {
         if let Some(link) = drag.original.as_ref() {
+            if let (Some(width), LinkKind::Annotation { details, .. }) =
+                (labels::resize(&drag), &link.kind)
+            {
+                let mut updated = details.clone();
+                updated.max_width = Some(width);
+                state.update_note_details(link, updated);
+                return true;
+            }
             let Some(routing) = geometry.adjust(&drag, link) else {
                 return true;
             };

@@ -10,7 +10,7 @@ use crate::widgets::top_bar_tooltip::TOOLTIP_DWELL_MS;
 use op_editor_core::editor_ui_state::EditorUiState;
 use op_editor_core::prototype::PrototypeHover;
 
-fn eligible(ui: &EditorUiState) -> bool {
+pub(super) fn eligible(ui: &EditorUiState) -> bool {
     !ui.touch_chrome()
         && !ui.hint_pointer_down
         && !ui.prototype.menu_open
@@ -82,7 +82,13 @@ pub(crate) fn hit(
     }
     let path = &geometry.route(link)?;
     let scale = super::label_scale(state, geometry.zoom);
-    for (center, icon) in tools(link, path, canvas, scale) {
+    for (center, icon) in tools(
+        link,
+        path,
+        canvas,
+        scale,
+        super::labels::expanded(state, link),
+    ) {
         if !square(center, 13.).contains(point) {
             continue;
         }
@@ -101,6 +107,9 @@ pub(crate) fn hit(
                     "flow.arrow"
                 }
             }
+            (_, Icon::Maximize) => "flow.expandNote",
+            (_, Icon::Minimize) => "flow.collapseNote",
+            (_, Icon::Copy) => "flow.copyNote",
             (_, Icon::Pencil) => "flow.edit",
             (_, Icon::RotateCw) => "flow.resetCurve",
             (_, Icon::Trash) if ui.prototype.selected_waypoint.is_some() => "flow.deleteWaypoint",
@@ -109,6 +118,12 @@ pub(crate) fn hit(
             _ => return None,
         };
         return Some((center, label));
+    }
+    if link.annotation()
+        && !link.element_note()
+        && super::labels::edge(super::layout::label_rect(link, path.middle, scale), point)
+    {
+        return Some((point, "flow.resizeNote"));
     }
     if link.annotation() && super::layout::label_rect(link, path.middle, scale).contains(point) {
         return None;
@@ -141,6 +156,7 @@ pub fn update(
         crate::widgets::StatusBar::for_editor(state).connection_hint(rect, point)
     } else {
         hit(state, scene, canvas, point)
+            .or_else(|| super::labels::peek(state, scene, canvas, point, now_ms))
     }
     .map(|(center, label)| PrototypeHover {
         center: (center.x, center.y),
@@ -149,6 +165,9 @@ pub fn update(
             .filter(|hover| hover.label == label && hover.center == (center.x, center.y))
             .map_or(now_ms, |hover| hover.since_ms),
     });
+    if next != previous && next.is_some_and(|hit| hit.label == "flow.peek") {
+        state.editor_ui.prototype.note_scroll = 0;
+    }
     state.editor_ui.prototype.hover = next;
     previous != next
 }

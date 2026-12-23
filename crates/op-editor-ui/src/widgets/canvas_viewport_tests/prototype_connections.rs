@@ -88,10 +88,24 @@ fn prototype_tooltip_handles_and_annotation_controls_follow_the_current_style() 
             }
         }
     }
+    let resize = buttons
+        .iter()
+        .find(|(_, key)| *key == "flow.resizeNote")
+        .unwrap()
+        .0;
+    buttons.retain(|(_, key)| *key != "flow.resizeNote");
+    assert_eq!(label(&state, resize), Some("flow.resizeNote"));
     let names: Vec<_> = buttons.iter().map(|button| button.1).collect();
     assert_eq!(
         names,
-        ["flow.edit", "flow.solid", "flow.dot", "flow.deleteNote"]
+        [
+            "flow.edit",
+            "flow.solid",
+            "flow.dot",
+            "flow.expandNote",
+            "flow.copyNote",
+            "flow.deleteNote"
+        ]
     );
     for (point, key) in &buttons {
         state.editor_ui.prototype.hover = Some(op_editor_core::prototype::PrototypeHover {
@@ -681,4 +695,43 @@ fn replace_tracks_vertical_layout_and_dynamic_actions_do_not_guess_targets() {
     }))
     .unwrap();
     assert!(!has_link(&state));
+}
+
+#[test]
+fn click_annotation_handle_binds_a_note_to_only_the_selected_layer() {
+    let (mut state, scene, canvas) = editable();
+    assert!(wire::press(
+        &mut state,
+        &scene,
+        canvas,
+        Point2D::new(210., 133.)
+    ));
+    assert!(wire::release(&mut state, &scene));
+    assert!(state.rename_append("必填"));
+    let draft = state
+        .ui
+        .layer_rename
+        .as_mut()
+        .unwrap()
+        .note
+        .as_mut()
+        .unwrap();
+    draft.other.set_text("离开时校验\n允许撤销");
+    assert!(state.rename_commit());
+    let saved = serde_json::to_string(&state.doc).unwrap();
+    let mut reopened = EditorState::from_document(jian_ops_schema::load_str(&saved).unwrap().value);
+    let links = connections(reopened.active_children());
+    assert_eq!(links.len(), 1);
+    assert!(links[0].element_note());
+    assert_eq!(links[0].source, NodeId::new("n2"));
+    assert!(
+        matches!(&links[0].kind,LinkKind::Annotation{details,label,..} if details.description=="离开时校验\n允许撤销" && label=="必填")
+    );
+    reopened.set_single_selection(NodeId::new("n2"));
+    assert!(
+        op_editor_core::host_keyboard_transitions::delete_selection_with_history(&mut reopened)
+    );
+    assert!(connections(reopened.active_children()).is_empty());
+    assert!(reopened.undo());
+    assert_eq!(connections(reopened.active_children()), links);
 }

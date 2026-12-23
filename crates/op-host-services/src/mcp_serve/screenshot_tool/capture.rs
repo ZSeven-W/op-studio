@@ -48,7 +48,7 @@ impl GetScreenshot {
         }
         let visibility = ConnectionVisibility {
             jumps: flag(args, "includePrototypeConnections")?,
-            notes: flag(args, "includeFlowAnnotations")?,
+            notes: flag(args, "includeFlowAnnotations")? || flag(args, "expandFlowAnnotations")?,
         };
         let mut state = self.state.clone();
         let other_scene;
@@ -128,6 +128,7 @@ impl GetScreenshot {
         }
         let zero = Point2D::new(0., 0.);
         let mut overlay = Overlay::new(nodes, &links, visibility, zero, 1.);
+        overlay.expand_notes(flag(args, "expandFlowAnnotations")?);
         let crop = overlay
             .bounds()
             .map_or(bounds, |extra| merge(bounds, extra));
