@@ -207,7 +207,7 @@ impl Geometry<'_> {
     ) -> Vec<(&'link Link, Curve)> {
         links
             .iter()
-            .filter(|link| visible.shows(link.annotation()))
+            .filter(|link| visible.shows(link))
             .filter_map(|link| self.route(link).map(|curve| (link, curve)))
             .collect()
     }

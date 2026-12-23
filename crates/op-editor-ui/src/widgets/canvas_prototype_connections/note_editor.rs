@@ -145,12 +145,15 @@ pub fn press_editor(
 fn form_for_draft(state: &EditorState, scene: &LayoutScene, viewport: Point2D) -> Option<Form> {
     let draft = state.ui.layer_rename.as_ref()?;
     draft.note.as_ref()?;
-    if !enabled(state) || !state.editor_ui.connection_visibility().notes {
+    if !enabled(state) {
         return None;
     }
     let canvas = canvas_rect(state, viewport.x, viewport.y);
     let links = state.prototype_links();
     let link=links.iter().find(|link|matches!(&link.kind,LinkKind::Annotation{id,..} if draft.target==LayerContextTarget::Layer(id.clone())))?;
+    if !state.editor_ui.connection_visibility().shows(link) {
+        return None;
+    }
     let geometry = retained::geometry(
         state,
         &CanvasViewport::from_editor(state, scene),

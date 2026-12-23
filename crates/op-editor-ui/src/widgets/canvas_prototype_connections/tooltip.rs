@@ -62,22 +62,22 @@ pub(crate) fn hit(
             if square(center, 12.).contains(point) {
                 return Some((
                     center,
-                    if note {
-                        "flow.dragNote"
-                    } else {
+                    if !note {
                         "flow.dragJump"
+                    } else {
+                        let visible = ui.connection_visibility();
+                        match (visible.relationships, visible.elements) {
+                            (true, true) => "flow.dragNote",
+                            (true, false) => "flow.dragRelationship",
+                            _ => "flow.clickElement",
+                        }
                     },
                 ));
             }
         }
     }
     let link = selected?;
-    if !state
-        .editor_ui
-        .connection_visibility()
-        .shows(link.annotation())
-        || !links.contains(link)
-    {
+    if !state.editor_ui.connection_visibility().shows(link) || !links.contains(link) {
         return None;
     }
     let path = &geometry.route(link)?;

@@ -300,7 +300,7 @@ pub(super) fn peek(
 ) -> Option<(Point2D, &'static str)> {
     let ui = &state.editor_ui;
     if !tooltip::eligible(ui)
-        || !ui.connection_visibility().notes
+        || !ui.connection_visibility().annotations()
         || !ui.prototype_connections_visible()
         || !canvas.contains(point)
         || state.ui.layer_rename.is_some()
@@ -362,7 +362,7 @@ pub fn wheel(
     let ui = &state.editor_ui;
     if !tooltip::eligible(ui)
         || !ui.prototype_connections_visible()
-        || !ui.connection_visibility().notes
+        || !ui.connection_visibility().annotations()
         || (ui.prototype.expanded_note.is_none()
             && ui
                 .prototype

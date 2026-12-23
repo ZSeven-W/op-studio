@@ -218,7 +218,7 @@ pub(super) fn paths<'link>(
             .iter()
             .zip(&mut retained.routes)
             .filter_map(|(link, slot)| {
-                if !visible.shows(link.annotation()) {
+                if !visible.shows(link) {
                     return None;
                 }
                 let source = *geometry.rects.get(link.source.as_str())?;

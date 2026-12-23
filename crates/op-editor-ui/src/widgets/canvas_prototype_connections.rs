@@ -107,7 +107,13 @@ impl<'a> Geometry<'a> {
                 (Point2D::new(left, middle + 13.), true),
             ]
             .into_iter()
-            .filter(move |(_, note)| visibility.shows(*note)),
+            .filter(move |(_, note)| {
+                if *note {
+                    visibility.annotations()
+                } else {
+                    visibility.jumps
+                }
+            }),
         )
     }
 
@@ -252,11 +258,7 @@ pub(super) fn paint(
     let mut editor = None;
     let mut hovered = ui.hover.filter(|hover| hover.label == "flow.resizeNote");
     for (link, path) in paths {
-        if !state
-            .editor_ui
-            .connection_visibility()
-            .shows(link.annotation())
-        {
+        if !state.editor_ui.connection_visibility().shows(link) {
             continue;
         }
         if editable
@@ -356,7 +358,10 @@ pub(super) fn paint(
         draw_icon(cx.backend, icon, square(point, 7.).origin, 14., ink, 1.6);
     }
     if editable {
-        if let Some(drag) = ui.drag.as_ref().filter(|drag| drag.adjustment.is_none()) {
+        if let Some(drag) = ui.drag.as_ref().filter(|drag| {
+            drag.adjustment.is_none()
+                && (!drag.annotation || state.editor_ui.connection_visibility().relationships)
+        }) {
             let color = if drag.annotation { NOTE } else { theme.primary };
             let target = geometry
                 .destination(state, drag)
@@ -684,10 +689,7 @@ pub fn release(state: &mut EditorState, scene: &LayoutScene) -> bool {
         return false;
     };
     if !enabled(state)
-        || !state
-            .editor_ui
-            .connection_visibility()
-            .shows(drag.annotation)
+        || !drag.visible_in(state.editor_ui.connection_visibility())
         || drag.revision != state.document_revision()
     {
         return true;
@@ -697,7 +699,7 @@ pub fn release(state: &mut EditorState, scene: &LayoutScene) -> bool {
         &CanvasViewport::from_editor(state, scene),
         Rect::xywh(left, top, width, height),
     );
-    if (drag.cursor.0 - drag.pressed_at.0).hypot(drag.cursor.1 - drag.pressed_at.1) < 3. {
+    if drag.is_click() {
         if drag.original.is_none() && drag.annotation {
             let title =
                 crate::widgets::editor_state_ext::translate(&state.editor_ui, "flow.element");

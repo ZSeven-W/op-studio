@@ -46,9 +46,12 @@ impl GetScreenshot {
         {
             return Err("Choose exactly one of nodeId, nodeIds or pageId".into());
         }
+        let annotations =
+            flag(args, "includeFlowAnnotations")? || flag(args, "expandFlowAnnotations")?;
         let visibility = ConnectionVisibility {
             jumps: flag(args, "includePrototypeConnections")?,
-            notes: flag(args, "includeFlowAnnotations")? || flag(args, "expandFlowAnnotations")?,
+            relationships: annotations,
+            elements: annotations,
         };
         let mut state = self.state.clone();
         let other_scene;
@@ -110,7 +113,7 @@ impl GetScreenshot {
             .filter_map(node_bounds)
             .reduce(merge)
             .ok_or("Empty capture")?;
-        let links = if visibility.jumps || visibility.notes {
+        let links = if visibility != ConnectionVisibility::NONE {
             connections(
                 &state
                     .as_ref()

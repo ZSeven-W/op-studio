@@ -23,24 +23,49 @@ pub use routing::{Anchor, Routing};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConnectionVisibility {
     pub jumps: bool,
-    pub notes: bool,
+    pub relationships: bool,
+    pub elements: bool,
+}
+
+impl LinkDrag {
+    pub fn is_click(&self) -> bool {
+        (self.cursor.0 - self.pressed_at.0).hypot(self.cursor.1 - self.pressed_at.1) < 3.
+    }
+
+    pub fn visible_in(&self, visible: ConnectionVisibility) -> bool {
+        if let Some(link) = &self.original {
+            visible.shows(link)
+        } else if !self.annotation {
+            visible.jumps
+        } else if self.is_click() {
+            visible.elements
+        } else {
+            visible.relationships
+        }
+    }
 }
 
 impl ConnectionVisibility {
     pub const ALL: Self = Self {
         jumps: true,
-        notes: true,
+        relationships: true,
+        elements: true,
     };
     pub const NONE: Self = Self {
         jumps: false,
-        notes: false,
+        relationships: false,
+        elements: false,
     };
 
-    pub fn shows(self, annotation: bool) -> bool {
-        if annotation {
-            self.notes
-        } else {
-            self.jumps
+    pub fn annotations(self) -> bool {
+        self.relationships || self.elements
+    }
+
+    pub fn shows(self, link: &Link) -> bool {
+        match &link.kind {
+            LinkKind::Jump { .. } => self.jumps,
+            LinkKind::Annotation { details, .. } if details.element => self.elements,
+            LinkKind::Annotation { .. } => self.relationships,
         }
     }
 }
@@ -698,10 +723,7 @@ impl EditorState {
             return false;
         };
         if !self.editor_ui.can_edit_prototype_connections()
-            || !self
-                .editor_ui
-                .connection_visibility()
-                .shows(link.annotation())
+            || !self.editor_ui.connection_visibility().shows(&link)
             || !self.selection.is_empty()
             || self.editor_ui.preview.mode
         {
