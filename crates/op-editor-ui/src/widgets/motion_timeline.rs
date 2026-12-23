@@ -294,8 +294,10 @@ fn preview_drag(strips: &mut [TimelineStrip], drag: &MotionTimelineDrag) {
                 }
             }
         }
-        // A recording's draft is applied to its own row.
+        // Drafts of recordings and videos are applied to their own rows.
         MotionTimelineDrag::Audio { .. }
+        | MotionTimelineDrag::Video { .. }
+        | MotionTimelineDrag::VideoRange { .. }
         | MotionTimelineDrag::Playhead
         | MotionTimelineDrag::Height { .. } => {}
     }
