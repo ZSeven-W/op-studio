@@ -5535,6 +5535,21 @@ name = "op-util"
 version = "0.10.1"
 
 [[package]]
+name = "op-video"
+version = "0.10.1"
+dependencies = [
+ "base64 0.22.1",
+ "jian-ops-schema",
+ "jian-widgets",
+ "op-audio",
+ "op-editor-core",
+ "png 0.18.1",
+ "rusty_h264-common",
+ "rusty_h264-decoder",
+ "tempfile",
+]
+
+[[package]]
 name = "opaque-debug"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
