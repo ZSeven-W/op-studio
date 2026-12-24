@@ -22,6 +22,13 @@ hole spacing changes from 68 to 69 mm. Use Undo to go back.
 | [Instrument panel](examples/cad-console.op) | Select the display cutout in 3D and find the corresponding outline. |
 | [Combination wrench](examples/cad-wrench.op) | Inspect the 12-point socket and export the inner and outer profiles. |
 
+<details>
+<summary>View the 24-tooth spur gear in the editor</summary>
+
+![Dimensioned spur gear with a 6 mm keyway and its linked 3D preview](../screenshot/cad-gear.png)
+
+</details>
+
 These examples demonstrate geometry and file exchange. The tooth profiles
 and radii use straight segments. Verify tolerances, material and loads
 separately before considering manufacture. For 2D drawings, try the
