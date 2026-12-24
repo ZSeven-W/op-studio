@@ -22,6 +22,7 @@ use wasm_bindgen::JsValue;
 
 use op_editor_core::chat::{ChatAttachment, MAX_ATTACHMENT_BYTES};
 use op_editor_core::figma_import_state::ImportSource;
+use op_editor_core::video_import::VideoPlace;
 use op_editor_core::KitIoRequest;
 
 use crate::file_actions::{self, DropBatchPlan, DropKind};
@@ -627,7 +628,7 @@ fn handle_paste_event<C: RepaintContext + 'static>(
             evt.prevent_default();
             for i in 0..files.length() {
                 if let Some(file) = files.get(i) {
-                    route_dropped_file(inner, file);
+                    route_dropped_file(inner, file, &VideoPlace::View);
                 }
             }
             return;
@@ -705,8 +706,9 @@ fn handle_drop_event<C: RepaintContext + 'static>(inner: &InnerRc<C>, evt: &web_
         .collect();
     match file_actions::drop_batch_plan(&kinds) {
         DropBatchPlan::Individual => {
+            let place = drop_place(inner, evt);
             for file in dropped {
-                route_dropped_file(inner, file);
+                route_dropped_file(inner, file, &place);
             }
         }
         DropBatchPlan::HtmlProject
@@ -716,7 +718,21 @@ fn handle_drop_event<C: RepaintContext + 'static>(inner: &InnerRc<C>, evt: &web_
     }
 }
 
-fn route_dropped_file<C: RepaintContext + 'static>(inner: &InnerRc<C>, file: web_sys::File) {
+/// Where on the canvas a drop landed; its view when it missed the canvas.
+fn drop_place<C: RepaintContext + 'static>(
+    inner: &InnerRc<C>,
+    evt: &web_sys::DragEvent,
+) -> VideoPlace {
+    let shell = inner.borrow();
+    let (x, y) = (evt.offset_x() as f32, evt.offset_y() as f32);
+    (shell.host()).video_drop_place(x, y, shell.viewport_size())
+}
+
+fn route_dropped_file<C: RepaintContext + 'static>(
+    inner: &InnerRc<C>,
+    file: web_sys::File,
+    place: &VideoPlace,
+) {
     let name = file.name();
     match file_actions::drop_kind(&name) {
         DropKind::Document => {
@@ -750,6 +766,14 @@ fn route_dropped_file<C: RepaintContext + 'static>(inner: &InnerRc<C>, file: web
                     None => console_error("[import-image] dropped file read produced no data URL"),
                 }),
             );
+        }
+        DropKind::Video => {
+            let request = inner
+                .borrow()
+                .host()
+                .editor_state()
+                .video_request(place.clone());
+            crate::web_video::import_video(inner, file, request);
         }
         DropKind::Unsupported => {
             console_warn(&format!("[drop] unsupported file type: {name}"));

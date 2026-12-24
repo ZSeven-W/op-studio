@@ -62,6 +62,7 @@ fn tool_hint(button: ToolbarHover, rect: Rect, comments_hidden: bool) -> Option<
             ("comments.show", Some("⇧C"))
         }
         ToolbarHover::Action(ToggleCommentsHidden) => ("comments.hide", Some("⇧C")),
+        ToolbarHover::Action(ToggleMotionTimeline) => ("motion.timeline.toggle", Some("M")),
     };
     Some(hint(HintGroup::Tools, rect, key, shortcut))
 }
@@ -231,7 +232,6 @@ fn target(
                 StatusBarButton::Search => ("statusbar.focusContent", None),
                 StatusBarButton::ZoomIn => ("statusbar.zoomIn", None),
                 StatusBarButton::ZoomOut => ("statusbar.zoomOut", None),
-                StatusBarButton::Timeline => ("motion.timeline.toggle", desktop("M", "M")),
                 StatusBarButton::Connections
                 | StatusBarButton::ConnectionMenu
                 | StatusBarButton::ShowJumps
@@ -243,6 +243,9 @@ fn target(
             };
             return Some(hint(HintGroup::Status, anchor, key, shortcut));
         }
+    }
+    if let Some((key, rect)) = super::motion_timeline_flow::video_tool_at(state, point, viewport) {
+        return Some(hint(HintGroup::Status, rect, key, None));
     }
     let rail = geometry::layer_panel_rect(state, viewport.y);
     if ui.sidebar_open
@@ -546,7 +549,8 @@ mod tests {
         }
         assert!(keys.contains(&"toolbar.create3d"));
         assert!(keys.contains(&"cad.mode"));
-        assert_eq!(keys.len(), 12);
+        assert!(keys.contains(&"motion.timeline.toggle"));
+        assert_eq!(keys.len(), 13);
         state.editor_ui.touch = true;
         assert!(!visible(&state.editor_ui, 2000));
         state.editor_ui.touch = false;

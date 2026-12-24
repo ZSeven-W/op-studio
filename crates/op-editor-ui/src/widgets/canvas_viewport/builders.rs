@@ -168,6 +168,7 @@ impl<'a> CanvasViewport<'a> {
             fast_interaction: false,
             cull_override: None,
             pan_layer: None,
+            pictures_key: 0,
         }
     }
 
@@ -227,6 +228,7 @@ impl<'a> CanvasViewport<'a> {
             fast_interaction: false,
             cull_override: None,
             pan_layer: None,
+            pictures_key: 0,
         }
     }
 
