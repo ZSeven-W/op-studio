@@ -2,7 +2,7 @@
 //! HTML, Vue and Svelte targets.
 
 use super::{node_children, node_hidden, root_nodes};
-use crate::{fmt_num, html_escape};
+use crate::{fmt_num, html_escape, sanitize_css_value};
 use jian_core::action::services::Easing as RuntimeEasing;
 use jian_core::motion::{as_cubic, compile, CubicPiece};
 use jian_ops_schema::motion::{
@@ -212,16 +212,34 @@ pub(super) fn inline_style(node: &PenNode) -> String {
     let (transition, animations) = node.motion_declarations();
     let mut style = String::new();
     if let Some(transition) = transition {
-        let properties = transition
-            .properties
-            .as_ref()
-            .map(|properties| properties.join(" "))
-            .unwrap_or_else(|| "all".to_string());
-        style.push_str(&format!(
-            ";transition:{properties} {}ms {}",
-            transition.duration_ms,
-            transition_timing(&transition.easing)
-        ));
+        let timing = transition_timing(&transition.easing);
+        let duration = transition.duration_ms;
+        let declaration = match transition.properties.as_deref() {
+            None | Some([]) => Some(format!("all {duration}ms {timing}")),
+            Some(properties) => {
+                let valid: Vec<&str> = properties
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|property| is_valid_css_property(property))
+                    .collect();
+                if valid.is_empty() {
+                    // Explicitly authored properties all rejected: omit the
+                    // declaration rather than broadening to `all`.
+                    None
+                } else {
+                    Some(
+                        valid
+                            .iter()
+                            .map(|property| format!("{property} {duration}ms {timing}"))
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    )
+                }
+            }
+        };
+        if let Some(declaration) = declaration {
+            style.push_str(&format!(";transition:{declaration}"));
+        }
     }
     if let Some(animations) = animations.filter(|items| !items.is_empty()) {
         let declarations = animations
@@ -408,9 +426,18 @@ impl TransformParts {
     }
 }
 
+/// Only CSS custom-ident characters are allowed in transition property names,
+/// so an authored string cannot smuggle quotes or declarations into `style="..."`.
+fn is_valid_css_property(property: &str) -> bool {
+    !property.is_empty()
+        && property
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
+}
+
 fn css_value(value: &Value) -> String {
     match value {
-        Value::String(value) => value.clone(),
+        Value::String(value) => sanitize_css_value(value),
         Value::Number(value) => value.to_string(),
         Value::Bool(value) => value.to_string(),
         _ => String::new(),

@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::io::{Cursor, Read, Seek, SeekFrom};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use zip::{CompressionMethod, ZipArchive};
 
@@ -14,6 +15,10 @@ use crate::resources::ImageTransform;
 use crate::{wrap_imported_document, HtmlDocumentResult, HtmlImportOptions, HtmlImportResult};
 
 pub const MAX_ZIP_ENTRIES: usize = 32_768;
+/// Per-entry decompressed ceiling — zip-bomb defence (64 MiB).
+pub const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
+/// Aggregate decompressed ceiling across extracted project files (512 MiB).
+pub const MAX_ZIP_TOTAL_BYTES: usize = 512 * 1024 * 1024;
 pub(crate) const EOCD_MIN_BYTES: usize = 22;
 const MAX_ZIP_COMMENT_BYTES: usize = u16::MAX as usize;
 
@@ -69,10 +74,25 @@ pub fn extract_html_zip_reader<R: Read + Seek>(
 ) -> Result<Vec<HtmlProjectFile>, HtmlProjectError> {
     let mut archive = open_archive(reader)?;
     let manifest = inspect_archive(&mut archive)?;
-    let mut files = Vec::with_capacity(manifest.entries.len());
-    for entry in manifest.entries {
-        let bytes = read_entry(&mut archive, entry.archive_index)?;
-        files.push(HtmlProjectFile::new(entry.relative_path, bytes));
+    read_project_entries(&mut archive, &manifest.entries, MAX_ZIP_TOTAL_BYTES)
+}
+
+fn read_project_entries<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    entries: &[ZipManifestEntry],
+    max_total_bytes: usize,
+) -> Result<Vec<HtmlProjectFile>, HtmlProjectError> {
+    let mut files = Vec::with_capacity(entries.len());
+    let mut total_bytes: usize = 0;
+    for entry in entries {
+        let bytes = read_entry(archive, entry.archive_index)?;
+        total_bytes = total_bytes.saturating_add(bytes.len());
+        if total_bytes > max_total_bytes {
+            return Err(HtmlProjectError::InvalidZip(format!(
+                "aggregate uncompressed size exceeds limit {max_total_bytes}"
+            )));
+        }
+        files.push(HtmlProjectFile::new(entry.relative_path.clone(), bytes));
     }
     Ok(files)
 }
@@ -132,10 +152,19 @@ pub fn import_html_zip_reader_with_transform<R: Read + Seek>(
         .map(|entry| (virtual_url(&entry.relative_path), entry.archive_index))
         .collect();
     let archive = RefCell::new(archive);
+    // Cumulative budget shared across lazy resource reads, seeded with the
+    // eagerly-read HTML entry so lazy fetches cannot inflate unboundedly.
+    let lazy_used = AtomicUsize::new(html_bytes.len());
     let fetcher = |requested: &str| {
         let key = virtual_resource_key(requested)?;
         let index = *resources.get(&key)?;
-        read_entry(&mut archive.borrow_mut(), index).ok()
+        read_entry_within_budget(
+            &mut archive.borrow_mut(),
+            index,
+            &lazy_used,
+            MAX_ZIP_TOTAL_BYTES,
+        )
+        .ok()
     };
     Ok(import_html_entry_with_fetcher(
         &html,
@@ -290,14 +319,84 @@ fn read_entry<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     index: usize,
 ) -> Result<Vec<u8>, HtmlProjectError> {
+    read_entry_with_limit(archive, index, MAX_ZIP_ENTRY_BYTES)
+}
+
+/// Reads one entry capped by both the per-entry ceiling and the remaining
+/// cumulative budget. Decompressed bytes read are charged against the budget
+/// even when decoding fails partway through (for example on a CRC mismatch at
+/// EOF), so repeated corrupt-entry reads cannot bypass `max_total_bytes`.
+fn read_entry_within_budget<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+    total_used: &AtomicUsize,
+    max_total_bytes: usize,
+) -> Result<Vec<u8>, HtmlProjectError> {
+    let used = total_used.load(Ordering::Relaxed);
+    let remaining = max_total_bytes.saturating_sub(used);
+    let limit = MAX_ZIP_ENTRY_BYTES.min(remaining);
+    let mut bytes = Vec::new();
+    let result = read_entry_into(archive, index, limit, &mut bytes);
+    if let Err(error) = result {
+        if !bytes.is_empty() {
+            total_used
+                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                    Some(current.saturating_add(bytes.len()))
+                })
+                .ok();
+        }
+        return Err(error);
+    }
+    total_used
+        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+            current
+                .checked_add(bytes.len())
+                .filter(|next| *next <= max_total_bytes)
+        })
+        .map_err(|_| {
+            HtmlProjectError::InvalidZip(format!(
+                "aggregate uncompressed size exceeds limit {max_total_bytes}"
+            ))
+        })?;
+    Ok(bytes)
+}
+
+fn read_entry_with_limit<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+    max_bytes: usize,
+) -> Result<Vec<u8>, HtmlProjectError> {
+    let mut bytes = Vec::new();
+    read_entry_into(archive, index, max_bytes, &mut bytes)?;
+    Ok(bytes)
+}
+
+fn read_entry_into<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    index: usize,
+    max_bytes: usize,
+    bytes: &mut Vec<u8>,
+) -> Result<(), HtmlProjectError> {
     let mut entry = archive
         .by_index(index)
         .map_err(|error| HtmlProjectError::InvalidZip(error.to_string()))?;
-    let mut bytes = Vec::new();
+    if entry.size() > max_bytes as u64 {
+        return Err(HtmlProjectError::InvalidZip(format!(
+            "entry uncompressed size {} exceeds limit {max_bytes}",
+            entry.size()
+        )));
+    }
     entry
-        .read_to_end(&mut bytes)
+        .by_ref()
+        .take(max_bytes as u64 + 1)
+        .read_to_end(bytes)
         .map_err(|error| HtmlProjectError::InvalidZip(error.to_string()))?;
-    Ok(bytes)
+    if bytes.len() > max_bytes {
+        return Err(HtmlProjectError::InvalidZip(format!(
+            "entry uncompressed size exceeds limit {max_bytes}"
+        )));
+    }
+    Ok(())
 }
 
 fn preflight_zip_directory<R: Read + Seek>(reader: &mut R) -> Result<(), HtmlProjectError> {
@@ -506,6 +605,93 @@ mod tests {
             Err(HtmlProjectError::UnsupportedZipEntry { reason, .. })
                 if reason.contains("regular")
         ));
+    }
+
+    #[test]
+    fn rejects_entries_over_the_uncompressed_byte_limit_even_with_forged_header_sizes() {
+        let payload = vec![b'a'; 4096];
+        let bytes = archive(&[
+            ("index.html", b"<p>ok</p>", CompressionMethod::Stored),
+            ("big.txt", &payload, CompressionMethod::Deflated),
+        ]);
+
+        // Honest declared size above the limit is refused before inflating.
+        let mut archive = open_archive(Cursor::new(bytes.clone())).unwrap();
+        assert!(matches!(
+            read_entry_with_limit(&mut archive, 1, 1024),
+            Err(HtmlProjectError::InvalidZip(_))
+        ));
+
+        // Forge BOTH local and central uncompressed sizes down to 16 bytes:
+        // the actual streaming read must still stop at limit + 1 and fail.
+        let mut forged = bytes.clone();
+        let central = central_offsets(&forged)[1];
+        forged[central + 24..central + 28].copy_from_slice(&16u32.to_le_bytes());
+        let local = read_u32(&forged, central + 42).unwrap() as usize;
+        forged[local + 22..local + 26].copy_from_slice(&16u32.to_le_bytes());
+        let mut archive = open_archive(Cursor::new(forged)).unwrap();
+        assert!(matches!(
+            read_entry_with_limit(&mut archive, 1, 1024),
+            Err(HtmlProjectError::InvalidZip(_))
+        ));
+
+        // A normal entry within the limit still succeeds.
+        assert!(read_entry_with_limit(&mut archive, 0, 1024).is_ok());
+    }
+
+    #[test]
+    fn rejects_aggregate_uncompressed_bytes_over_the_project_limit() {
+        let bytes = archive(&[
+            ("index.html", &[b'x'; 64], CompressionMethod::Stored),
+            ("other.html", &[b'y'; 64], CompressionMethod::Stored),
+        ]);
+        let mut archive = open_archive(Cursor::new(bytes)).unwrap();
+        let manifest = inspect_archive(&mut archive).unwrap();
+        assert!(matches!(
+            read_project_entries(&mut archive, &manifest.entries, 100),
+            Err(HtmlProjectError::InvalidZip(_))
+        ));
+        assert!(read_project_entries(&mut archive, &manifest.entries, 128).is_ok());
+    }
+
+    #[test]
+    fn lazy_reads_enforce_a_cumulative_byte_budget() {
+        let payload = vec![b'x'; 64];
+        let bytes = archive(&[
+            ("index.html", &[b'h'; 40], CompressionMethod::Stored),
+            ("a.css", &payload, CompressionMethod::Deflated),
+            ("b.css", &payload, CompressionMethod::Deflated),
+        ]);
+        let mut archive = open_archive(Cursor::new(bytes)).unwrap();
+        let used = AtomicUsize::new(40); // html entry already loaded
+        assert!(read_entry_within_budget(&mut archive, 1, &used, 160).is_ok());
+        assert_eq!(used.load(Ordering::Relaxed), 104);
+        // Entry 2 would bring cumulative bytes to 168 > 160 — refused.
+        assert!(read_entry_within_budget(&mut archive, 2, &used, 160).is_err());
+        assert_eq!(used.load(Ordering::Relaxed), 104);
+        // With headroom for both, the second entry loads normally.
+        assert!(read_entry_within_budget(&mut archive, 2, &used, 168).is_ok());
+        assert_eq!(used.load(Ordering::Relaxed), 168);
+    }
+
+    #[test]
+    fn lazy_crc_failures_still_charge_the_cumulative_budget() {
+        let payload = vec![b'x'; 40];
+        let mut bytes = archive(&[
+            ("index.html", b"<p>ok</p>", CompressionMethod::Stored),
+            ("bad.bin", &payload, CompressionMethod::Deflated),
+        ]);
+        // Corrupt only the central-directory CRC so all 40 bytes inflate and
+        // `read_to_end` then fails with a checksum error at EOF.
+        let central = central_offsets(&bytes)[1];
+        bytes[central + 16] ^= 0xff;
+
+        let mut archive = open_archive(Cursor::new(bytes)).unwrap();
+        let used = AtomicUsize::new(0);
+        for expected in [40, 80, 80] {
+            assert!(read_entry_within_budget(&mut archive, 1, &used, 100).is_err());
+            assert_eq!(used.load(Ordering::Relaxed), expected);
+        }
     }
 
     #[test]

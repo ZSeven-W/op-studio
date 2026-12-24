@@ -576,3 +576,34 @@ fn parse_orchestrator_response_fenced_alias_repaired() {
     );
     assert_eq!(plan.subtasks.len(), 1);
 }
+
+#[test]
+fn allocate_section_heights_terminates_when_total_below_minimums() {
+    let heights = allocate_section_heights(360, 10);
+    assert_eq!(heights, vec![80; 10]);
+
+    let negative = allocate_section_heights(-500, 4);
+    assert_eq!(negative, vec![80; 4]);
+}
+
+#[test]
+fn allocate_section_heights_still_sums_to_total_when_achievable() {
+    let heights = allocate_section_heights(1000, 5);
+    assert_eq!(heights.iter().sum::<i64>(), 1000);
+    assert!(heights.iter().all(|&h| h >= 80));
+}
+
+#[test]
+fn allocate_section_heights_handles_extreme_i64_totals_without_overflow_or_hang() {
+    for count in [2usize, 3, 7, 64] {
+        for total in [i64::MAX, i64::MAX - 1, i64::MAX / 2, 1_000_000_000_000_000] {
+            let heights = allocate_section_heights(total, count);
+            assert_eq!(heights.len(), count);
+            assert!(heights.iter().all(|&h| h >= 80), "min height respected");
+            let sum = heights.iter().sum::<i64>();
+            if count as i64 * 80 <= total {
+                assert_eq!(sum, total, "count={count} total={total} sum={sum}");
+            }
+        }
+    }
+}

@@ -24,6 +24,8 @@ mod codegen_motion_css_parity_tests;
 mod codegen_motion_css_tests;
 #[cfg(test)]
 mod codegen_motion_sfc_tests;
+#[cfg(test)]
+mod codegen_style_escape_tests;
 mod codegen_tailwind;
 mod codegen_targets;
 mod codegen_variable_refs;
@@ -141,7 +143,13 @@ fn render_css_variables(doc: &PenDocument, global: impl Fn(&str) -> String) -> S
         } else {
             let sel = axes
                 .iter()
-                .map(|(k, v)| format!("[data-{}=\"{}\"]", k, v))
+                .map(|(k, v)| {
+                    format!(
+                        "[data-{}=\"{}\"]",
+                        theme_axis_ident(k),
+                        css_selector_string(v)
+                    )
+                })
                 .collect::<Vec<_>>()
                 .join("");
             let root = global(&format!(":root{sel}"));
@@ -409,8 +417,113 @@ fn scalar_to_css(s: &VariableScalar) -> String {
     match s {
         VariableScalar::Bool(b) => b.to_string(),
         VariableScalar::Num(n) => fmt_num(*n),
-        VariableScalar::Str(s) => s.clone(),
+        VariableScalar::Str(s) => sanitize_css_value(s),
     }
+}
+
+/// Sanitize an untrusted CSS value (variable string, keyframe fill, etc.)
+/// against declaration and `<style>` breakout. Preserves valid Unicode (such
+/// as CJK font names like `思源黑体`) and CSS math operators (`*`, `+`, `/` in
+/// `calc(...)`); normalizes CSS whitespace (`\t`, `\r`, `\n`, `\x0C`) to ASCII
+/// space so multiline `calc()` operators stay separated, and blocks other
+/// control chars, markup/declaration breakout characters (`<`, `>`, `;`,
+/// `{`, `}`, quotes, backtick, backslash), comment delimiters (`/*`, `*/`),
+/// and `url(` / `javascript:` / `</style` injection vectors.
+pub(crate) fn sanitize_css_value(value: &str) -> String {
+    let mut filtered: String = value
+        .chars()
+        .filter_map(|ch| match ch {
+            '\t' | '\r' | '\n' | '\x0C' => Some(' '),
+            ch if ch.is_control() => None,
+            '<' | '>' | ';' | '{' | '}' | '"' | '\'' | '`' | '\\' => None,
+            ch => Some(ch),
+        })
+        .collect();
+    // Strip in a fixed-point loop so removing one token cannot splice
+    // surrounding fragments into a fresh forbidden token (e.g. `ur/*x*/l(`).
+    loop {
+        let next =
+            remove_ascii_case_insensitive(&filtered.replace("/*", "").replace("*/", ""), "url(");
+        let next = remove_ascii_case_insensitive(&next, "javascript:");
+        let next = remove_ascii_case_insensitive(&next, "</style");
+        if next == filtered {
+            break;
+        }
+        filtered = next;
+    }
+    // Final defence-in-depth gate: never emit a value that still carries any
+    // breakout or injection marker, even if a future edit skips a rule above.
+    let lower = filtered.to_ascii_lowercase();
+    let unsafe_residue = filtered
+        .chars()
+        .any(|ch| matches!(ch, '<' | '>' | ';' | '{' | '}' | '"' | '\'' | '\\'))
+        || filtered.contains("/*")
+        || filtered.contains("*/")
+        || lower.contains("url(")
+        || lower.contains("javascript:")
+        || lower.contains("</style");
+    if unsafe_residue {
+        return String::new();
+    }
+    filtered
+}
+
+/// Remove every case-insensitive occurrence of an ASCII `pattern`. ASCII
+/// bytes never appear inside multi-byte UTF-8 sequences, so byte-level
+/// removal at whole-pattern boundaries keeps the result valid UTF-8.
+fn remove_ascii_case_insensitive(input: &str, pattern: &str) -> String {
+    let bytes = input.as_bytes();
+    let pat = pattern.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes.len() - i >= pat.len() && bytes[i..i + pat.len()].eq_ignore_ascii_case(pat) {
+            i += pat.len();
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).unwrap_or_default()
+}
+
+/// Restrict a theme axis key in `data-<axis>` to CSS ident characters while
+/// preserving valid Unicode axis names (e.g. CJK) and dropping every selector
+/// or `<style>` breakout character (all ASCII structural punctuation and
+/// quotes/backslashes are excluded from the ASCII branch).
+fn theme_axis_ident(axis: &str) -> String {
+    let ident: String = axis
+        .chars()
+        .filter(|c| {
+            c.is_alphanumeric()
+                || matches!(c, '-' | '_')
+                || (!c.is_ascii() && !c.is_control() && !c.is_whitespace())
+        })
+        .collect();
+    if ident.is_empty() {
+        "axis".to_string()
+    } else {
+        ident
+    }
+}
+
+/// Escape a value inside a double-quoted CSS selector string so quotes,
+/// backslashes, and `<` (hence `</style>`) cannot break out into markup.
+fn css_selector_string(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '<' => out.push_str("\\3c "),
+            '>' => out.push_str("\\3e "),
+            ch if ch.is_control() => {
+                out.push_str(&format!("\\{:x} ", ch as u32));
+            }
+            ch => out.push(ch),
+        }
+    }
+    out
 }
 
 /// Format an `f64` the way the TS generators print numbers — drop a

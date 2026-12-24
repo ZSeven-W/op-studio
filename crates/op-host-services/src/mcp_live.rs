@@ -7,6 +7,7 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::net::TcpListener;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -76,6 +77,19 @@ pub struct McpLiveServer {
     /// neutral colour, not the in-app persona pool — an external MCP
     /// client is not one of the app's own named agents.
     client_identity: Arc<Mutex<Option<(String, String)>>>,
+    /// Current on-disk path of the live UI document (if any). Shared with
+    /// connection threads so a `filePath` matching this path edits the live
+    /// state instead of retargeting to a detached disk copy.
+    current_path: Arc<Mutex<Option<PathBuf>>>,
+    /// Monotonic live-document epoch shared with connection threads. Bumped
+    /// whenever the active document changes (path switch, New / Open /
+    /// import on desktop, or whole-document MCP replacement), so an apply
+    /// routed against an earlier document is rejected on the UI thread
+    /// instead of mutating the newly active document.
+    document_epoch: Arc<AtomicU64>,
+    /// Last `WidgetHostNative::document_epoch()` synced by the desktop host;
+    /// UI-thread-only (used by `sync_host_document_epoch`).
+    last_host_document_epoch: u64,
     /// The last epoch this server minted for a `batch_design` write, or
     /// `0` before the first one. `pump`'s indicator hook reuses it
     /// (rather than starting a fresh epoch) while its reveal queue is
@@ -128,6 +142,11 @@ enum UiRequest {
         /// (`design_agent_tools.rs::should_register_batch_reveals`).
         tool_name: String,
         cmd: EditorCommand,
+        /// Live-document epoch captured when the connection thread routed
+        /// this call. `None` opts out (tests / internal callers); `Some`
+        /// rejects the apply without touching state if the live document
+        /// was replaced or switched after routing.
+        expected_epoch: Option<u64>,
         ack: SyncSender<ApplyAck>,
     },
     /// Whole-document sync (TS REST `/api/mcp/document` parity). The document
@@ -197,6 +216,10 @@ impl McpLiveServer {
         let wake_ui: UiWake = Arc::new(wake_ui);
         let client_identity = Arc::new(Mutex::new(None));
         let server_identity = Arc::clone(&client_identity);
+        let current_path = Arc::new(Mutex::new(None));
+        let server_current_path = Arc::clone(&current_path);
+        let document_epoch = Arc::new(AtomicU64::new(0));
+        let server_document_epoch = Arc::clone(&document_epoch);
         thread::Builder::new()
             .name("op-mcp-live-http".into())
             .spawn(move || {
@@ -208,6 +231,8 @@ impl McpLiveServer {
                     server_quit,
                     wake_ui,
                     server_identity,
+                    server_current_path,
+                    server_document_epoch,
                 )
             })
             .map_err(|e| McpLiveError::Startup(format!("spawn MCP live server: {e}")))?;
@@ -219,6 +244,9 @@ impl McpLiveServer {
             req_rx,
             stop_tx,
             client_identity,
+            current_path,
+            document_epoch,
+            last_host_document_epoch: 0,
             last_mcp_epoch: 0,
             pending_design_md: VecDeque::new(),
             waiting: Vec::new(),
@@ -227,6 +255,41 @@ impl McpLiveServer {
 
     pub fn port(&self) -> u16 {
         self.port
+    }
+
+    /// Publish the live document's current file path (called by the UI
+    /// thread whenever it pumps the server, so Open / Save As / New stay
+    /// reflected without blocking connection threads on UI round-trips).
+    pub fn set_current_path(&self, path: Option<PathBuf>) {
+        let mut guard = self
+            .current_path
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if *guard != path {
+            *guard = path;
+            self.document_epoch.fetch_add(1, Ordering::AcqRel);
+        }
+    }
+
+    /// Current monotonic live-document epoch.
+    pub fn current_document_epoch(&self) -> u64 {
+        self.document_epoch.load(Ordering::Acquire)
+    }
+
+    /// Sync with the host's document-lifetime epoch so desktop whole-document
+    /// replacements that leave `current_path` unchanged (e.g. untitled -> new
+    /// untitled, or re-opening another unsaved document) still invalidate
+    /// in-flight MCP requests routed against the previous document.
+    pub fn sync_host_document_epoch(&mut self, host_epoch: u64) {
+        if self.last_host_document_epoch == host_epoch {
+            return;
+        }
+        self.last_host_document_epoch = host_epoch;
+        let _guard = self
+            .current_path
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        self.document_epoch.fetch_add(1, Ordering::AcqRel);
     }
 
     /// Identity token to publish in the discovery file.
@@ -268,11 +331,13 @@ impl McpLiveServer {
                 Ok(UiRequest::Apply {
                     tool_name,
                     cmd,
+                    expected_epoch,
                     ack,
                 }) => {
                     let write = PendingWrite {
                         tool_name,
                         cmd,
+                        expected_epoch,
                         ack,
                         since: Instant::now(),
                     };
@@ -305,6 +370,13 @@ impl McpLiveServer {
                     // repaints the new document with no extra layout pass here.
                     state.replace_document(*doc);
                     op_pen_loader::apply_editor_meta(state, editor_meta);
+                    {
+                        let _guard = self
+                            .current_path
+                            .lock()
+                            .unwrap_or_else(|poison| poison.into_inner());
+                        self.document_epoch.fetch_add(1, Ordering::AcqRel);
+                    }
                     let _ = ack.send(true);
                     outcome.repaint = true;
                     outcome.layout_dirty = true;
@@ -492,6 +564,8 @@ use doc_sync::*;
 use ui_requests::*;
 use write::PendingWrite;
 
+#[cfg(test)]
+mod epoch_tests;
 #[cfg(test)]
 #[path = "mcp_live_tests.rs"]
 mod tests;

@@ -498,7 +498,7 @@ impl EditorCommand {
             | C::SetNodeFontWeight { .. }
             | C::ReplaceFontFamily { .. } => A::Document(D::NodePropertyBatch),
 
-            C::Undo => A::GlobalUndo,
+            C::Undo | C::UndoDiscardingRedo { .. } => A::GlobalUndo,
             C::Redo => A::GlobalRedo,
             C::NudgeSelected { .. } | C::AlignSelected { .. } => A::Document(D::NodePropertyBatch),
             C::GroupSelected => A::Document(D::Group),
@@ -553,6 +553,7 @@ impl EditorState {
         policy: CollabGatePolicy,
         source: CollabEditSource,
     ) -> Result<bool, CollabGateReason> {
+        self.last_apply_pushed_history = false;
         policy.check_command(&command, source)?;
         Ok(self.apply(command))
     }
@@ -567,6 +568,7 @@ impl EditorState {
         source: CollabEditSource,
         allocator: &mut dyn IdAllocator,
     ) -> Result<bool, CollabApplyError> {
+        self.last_apply_pushed_history = false;
         policy
             .check_command(&command, source)
             .map_err(CollabApplyError::Gate)?;

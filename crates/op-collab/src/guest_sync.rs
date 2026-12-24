@@ -58,10 +58,7 @@ impl GuestSessionCore {
             CollabMessage::Snapshot(snapshot) => self.handle_snapshot(*snapshot),
             CollabMessage::Commit(commit) => self.handle_commit(commit, encoded_size),
             CollabMessage::Reject(reject) => self.handle_reject(reject),
-            CollabMessage::SubmitAccepted(accepted) => {
-                self.handle_submit_accepted(accepted);
-                Ok(Vec::new())
-            }
+            CollabMessage::SubmitAccepted(accepted) => self.handle_submit_accepted(accepted),
             CollabMessage::ParticipantJoined(participant) => {
                 self.handle_participant_joined(participant)
             }
@@ -143,11 +140,34 @@ impl GuestSessionCore {
             GuestInstallReason::Snapshot
         };
         let unresolved = self.pending.as_ref().filter(|_| accepted.is_none());
-        let (displayed, pending, pending_cancel) = if let Some(pending) = unresolved {
-            carry_pending_over_confirmed(pending, &confirmed, &self.rebase_policy())?
+        let (displayed, pending, pending_cancel, already_satisfied) = if let Some(pending) =
+            unresolved
+        {
+            let carried = carry_pending_over_confirmed(pending, &confirmed, &self.rebase_policy())?;
+            (
+                carried.displayed,
+                carried.pending,
+                carried.cancel,
+                carried.already_satisfied,
+            )
         } else {
-            (confirmed.clone(), None, None)
+            (confirmed.clone(), None, None, false)
         };
+        if let Some(pending) = &pending {
+            // A snapshot that jumped over our own Commit (for example from a
+            // gap catch-up) may make the edit AlreadySatisfied without a Commit
+            // frame ever arriving for it. Only then replay the exact wire Submit
+            // once so the owner returns its cached verdict for that id; a plain
+            // rebased carry must instead wait for `StaleBase` or its verdict so
+            // no premature stale-base Submit races ahead of the host's resend.
+            if already_satisfied
+                && pending.status == PendingEditStatus::Submitted
+                && !self.replay_pending_after_resume
+            {
+                self.replay_pending_after_resume = true;
+                self.pending_replay_sent = false;
+            }
+        }
         let candidate = displayed.as_ref().clone();
         let post = GuestPostInstall {
             confirmed_document: confirmed,
@@ -184,7 +204,7 @@ impl GuestSessionCore {
                     .as_ref()
                     .is_some_and(|pending| pending.client_op_id == commit.client_op_id)
             {
-                self.resolve_covered_pending_commit(&commit)?;
+                return Ok(vec![self.resolve_covered_pending_commit(&commit)?]);
             }
             return Ok(vec![GuestEffect::Send(CollabMessage::Applied(
                 crate::Applied {
@@ -267,12 +287,12 @@ impl GuestSessionCore {
                 )
             }
         } else if let Some(pending) = &self.pending {
-            let (displayed, pending, cancel) =
+            let carried =
                 carry_pending_over_confirmed(pending, &candidate_confirmed, &self.rebase_policy())?;
             (
-                displayed,
-                pending,
-                cancel,
+                carried.displayed,
+                carried.pending,
+                carried.cancel,
                 GuestInstallReason::RemoteCommit,
                 None,
             )
@@ -479,19 +499,27 @@ impl GuestSessionCore {
 
     /// The owner committed a large edit. Its result arrives as a snapshot, or
     /// already has when this answers a Submit repeated after a reconnect.
-    fn handle_submit_accepted(&mut self, accepted: crate::SubmitAccepted) {
+    fn handle_submit_accepted(
+        &mut self,
+        accepted: crate::SubmitAccepted,
+    ) -> Result<Vec<GuestEffect>, GuestError> {
         let Some(pending) =
             (self.pending.as_mut()).filter(|pending| pending.client_op_id == accepted.client_op_id)
         else {
-            return;
+            return Ok(Vec::new());
         };
         pending.accepted_seq = Some(accepted.seq);
         if self.confirmed_seq.is_some_and(|seq| seq >= accepted.seq) {
-            self.resolve_pending();
+            Ok(vec![self.resolve_pending()?])
+        } else {
+            Ok(Vec::new())
         }
     }
 
-    fn resolve_covered_pending_commit(&mut self, commit: &Commit) -> Result<(), GuestError> {
+    fn resolve_covered_pending_commit(
+        &mut self,
+        commit: &Commit,
+    ) -> Result<GuestEffect, GuestError> {
         let pending = self
             .pending
             .as_mut()
@@ -500,25 +528,45 @@ impl GuestSessionCore {
             return Err(GuestError::PendingCommitMismatch);
         }
         pending.accepted_seq = Some(commit.seq);
-        self.resolve_pending();
-        Ok(())
+        self.resolve_pending()
     }
 
     /// Drop a pending edit that the confirmed document already contains.
-    fn resolve_pending(&mut self) {
-        let undo = self.pending.as_ref().and_then(PendingEdit::undo_entry);
-        self.pending = None;
-        self.displayed_document = self.confirmed_document.clone();
-        self.replay_pending_after_resume = false;
-        self.pending_replay_sent = false;
-        if let Some(undo) = undo.filter(|undo| {
-            !(self.undo_index.iter()).any(|entry| entry.client_op_id == undo.client_op_id)
-        }) {
-            self.undo_index.push_back(undo);
-            while self.undo_index.len() > self.config.undo_index_entries {
-                self.undo_index.pop_front();
-            }
-        }
+    /// Confirmed state may have moved past the candidate the host last
+    /// installed, so stage an install of the confirmed document instead of
+    /// silently rewriting `displayed_document` without an install effect.
+    /// `finalize_install` commits `pending = None`, records the undo entry
+    /// and emits `Applied` after the install lands.
+    fn resolve_pending(&mut self) -> Result<GuestEffect, GuestError> {
+        let confirmed = self
+            .confirmed_document
+            .as_ref()
+            .ok_or(GuestError::NoConfirmedDocument)?;
+        let confirmed_seq = self.confirmed_seq.ok_or(GuestError::NoConfirmedDocument)?;
+        let confirmed_hash = self.confirmed_hash.ok_or(GuestError::NoConfirmedDocument)?;
+        let undo_index_add = self
+            .pending
+            .as_ref()
+            .and_then(PendingEdit::undo_entry)
+            .filter(|undo| {
+                !(self.undo_index.iter()).any(|entry| entry.client_op_id == undo.client_op_id)
+            });
+        let candidate = confirmed.as_ref().clone();
+        self.stage_install(
+            GuestInstallReason::OwnCommit,
+            candidate,
+            GuestPostInstall {
+                confirmed_document: confirmed.clone(),
+                confirmed_seq,
+                confirmed_hash,
+                displayed_document: confirmed.clone(),
+                pending: None,
+                state: self.state,
+                discard_buffer_through: None,
+                pending_cancel: None,
+                undo_index_add,
+            },
+        )
     }
 
     fn buffer_commit(&mut self, commit: Commit, encoded_size: usize) -> Result<(), GuestError> {

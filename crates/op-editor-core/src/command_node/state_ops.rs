@@ -149,11 +149,20 @@ impl EditorState {
         if !node_id.is_real() {
             return false;
         }
-        let Ok(serde_json::Value::Object(patch)) =
+        let Ok(serde_json::Value::Object(mut patch)) =
             serde_json::from_str::<serde_json::Value>(patch_json)
         else {
             return false;
         };
+        if let Some(patched_id) = patch.get("id") {
+            // Node ids are immutable through PatchNodeData: a mismatched id
+            // would either collide with another node or leave slot and id
+            // out of sync.
+            if patched_id.as_str() != Some(node_id.as_str()) {
+                return false;
+            }
+            patch.remove("id");
+        }
         let Some(current) = walkers::find_node(self.active_children(), node_id) else {
             return false;
         };
@@ -163,17 +172,73 @@ impl EditorState {
         let Some(obj) = value.as_object_mut() else {
             return false;
         };
+        let children_patch = patch.get("children").cloned();
         for (key, value) in patch {
             obj.insert(key, value);
         }
         let Ok(replacement) = serde_json::from_value::<PenNode>(value) else {
             return false;
         };
-        if replacement.id_str().is_empty() {
+        if replacement.id_str() != node_id.as_str()
+            || !self.patch_node_data_subtree_is_valid(
+                current,
+                &replacement,
+                children_patch.as_ref(),
+            )
+        {
             return false;
         }
         let mut slot = Some(replacement);
         replace_node_in_children(self.active_children_mut(), node_id, &mut slot)
+    }
+
+    /// Validate a `PatchNodeData` replacement subtree before it replaces
+    /// `current`: every node id (root + all descendants) must be non-empty
+    /// and unique inside the replacement, must not collide with any id
+    /// outside `current`'s existing subtree, and an existing non-empty
+    /// subtree must not be discarded implicitly (e.g. via a bare `type`
+    /// change to a leaf without an explicit `children` patch — mirroring
+    /// `drop_children` safety on `ReplaceNode`). An explicit `"children": null`
+    /// or `[]` remains allowed: finalize replay emits `children: null` when
+    /// promoting a frame into a leaf widget.
+    fn patch_node_data_subtree_is_valid(
+        &self,
+        current: &PenNode,
+        replacement: &PenNode,
+        children_patch: Option<&serde_json::Value>,
+    ) -> bool {
+        match children_patch {
+            Some(serde_json::Value::Null) => {}
+            Some(serde_json::Value::Array(items)) => {
+                let decoded = replacement.children().map(Vec::as_slice).unwrap_or(&[]);
+                if !children_arrays_preserved(items, decoded) {
+                    return false;
+                }
+            }
+            Some(_) => return false,
+            None => {
+                let had_children = current.children().is_some_and(|c| !c.is_empty());
+                let has_children = replacement.children().is_some_and(|c| !c.is_empty());
+                if had_children && !has_children {
+                    return false;
+                }
+            }
+        }
+
+        let mut seen: HashSet<&str> = HashSet::new();
+        if !collect_unique_non_empty_ids(replacement, &mut seen) {
+            return false;
+        }
+
+        let all_ids = self.collect_node_ids();
+        let mut own_ids: HashSet<&str> = HashSet::new();
+        collect_subtree_ids(current, &mut own_ids);
+        let outside: HashSet<&str> = all_ids
+            .iter()
+            .map(|id| id.as_str())
+            .filter(|id| !own_ids.contains(id))
+            .collect();
+        !seen.iter().any(|id| outside.contains(*id))
     }
 
     /// `DeleteNode` — remove a node + descendants from the active page.
@@ -573,5 +638,51 @@ impl EditorState {
             roots.extend(nodes);
         }
         Ok(Some(root_ids))
+    }
+}
+
+/// Recursively insert `node.id_str()` and all descendant ids into `seen`,
+/// returning `false` on an empty id or any duplicate within the subtree.
+fn collect_unique_non_empty_ids<'a>(node: &'a PenNode, seen: &mut HashSet<&'a str>) -> bool {
+    let id = node.id_str();
+    if id.is_empty() || !seen.insert(id) {
+        return false;
+    }
+    if let Some(children) = node.children() {
+        for child in children {
+            if !collect_unique_non_empty_ids(child, seen) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Every `"children"` array supplied in `items` must survive decoding with
+/// the exact same length at every depth, checked pairwise with the decoded
+/// children. Leaf variants such as `icon_font` silently drop a `children`
+/// field during deserialization, so a root-only length check would let a
+/// nested leaf discard its supplied descendants.
+fn children_arrays_preserved(items: &[serde_json::Value], decoded: &[PenNode]) -> bool {
+    items.len() == decoded.len()
+        && items
+            .iter()
+            .zip(decoded)
+            .all(|(item, child)| match item.get("children") {
+                Some(serde_json::Value::Array(sub_items)) => {
+                    let sub_decoded = child.children().map(Vec::as_slice).unwrap_or(&[]);
+                    children_arrays_preserved(sub_items, sub_decoded)
+                }
+                _ => true,
+            })
+}
+
+/// Collect `node` and all descendant ids into `out` (no duplicate check).
+fn collect_subtree_ids<'a>(node: &'a PenNode, out: &mut HashSet<&'a str>) {
+    out.insert(node.id_str());
+    if let Some(children) = node.children() {
+        for child in children {
+            collect_subtree_ids(child, out);
+        }
     }
 }
