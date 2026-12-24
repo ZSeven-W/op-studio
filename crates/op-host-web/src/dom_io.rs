@@ -24,7 +24,6 @@ use op_editor_core::chat::{ChatAttachment, MAX_ATTACHMENT_BYTES};
 use op_editor_core::figma_import_state::ImportSource;
 use op_editor_core::video_import::VideoPlace;
 use op_editor_core::KitIoRequest;
-use op_editor_ui::widgets::host_canvas_geometry::canvas_doc_point;
 
 use crate::file_actions::{self, DropBatchPlan, DropKind};
 use crate::listener::{add_listener, Listener};
@@ -727,7 +726,9 @@ fn drop_place<C: RepaintContext + 'static>(
     let shell = inner.borrow();
     let (width, height) = shell.viewport_size();
     let (x, y) = (evt.offset_x() as f32, evt.offset_y() as f32);
-    canvas_doc_point(shell.host().editor_state(), x, y, width, height)
+    shell
+        .host()
+        .canvas_doc_point(x, y, width, height)
         .map_or(VideoPlace::View, |point| {
             VideoPlace::Point(point.x.into(), point.y.into())
         })

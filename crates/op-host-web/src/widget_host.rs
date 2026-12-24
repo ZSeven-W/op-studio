@@ -245,6 +245,7 @@ mod variables_panel_rows;
 #[cfg(test)]
 mod variables_panel_tests;
 mod variables_preset_press;
+pub(crate) mod video_frames;
 mod viewport_fit;
 mod web_fonts;
 mod wheel_pan;

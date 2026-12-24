@@ -3,13 +3,12 @@
 use super::film::Films;
 use super::{new_element, ObjectUrl, Sketch};
 use crate::listener::{add_listener, Listener};
+use crate::widget_host::video_frames::{motion_timeline_shown, place_of, set_canvas_pictures};
 use jian_widgets::VideoFrame;
 use op_editor_core::video_tracks::{
     audible_segments, collect_videos, picture_position_ms, VideoMeta, VideoSegment,
 };
 use op_editor_core::EditorState;
-use op_editor_ui::widgets::host_canvas_geometry::motion_timeline_shown;
-use op_editor_ui::widgets::video_frames::{place_of, set_canvas_pictures};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;

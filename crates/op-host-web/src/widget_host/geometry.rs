@@ -37,6 +37,17 @@ impl WidgetHost {
         canvas_geometry::over_canvas(&self.editor_state, x, y, viewport_w, viewport_h)
     }
 
+    /// Document point under a window point, or `None` off the canvas.
+    pub(crate) fn canvas_doc_point(
+        &self,
+        x: f32,
+        y: f32,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> Option<Point2D> {
+        canvas_geometry::canvas_doc_point(&self.editor_state, x, y, viewport_w, viewport_h)
+    }
+
     pub(in crate::widget_host) fn locale_picker_rect(&self, viewport_w: f32) -> Rect {
         use op_editor_ui::widgets::host_residual_bridge::HostResidualExt;
         self.locale_picker_rect_shared(viewport_w)

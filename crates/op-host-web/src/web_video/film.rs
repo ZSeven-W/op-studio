@@ -3,9 +3,9 @@
 
 use super::{new_element, ObjectUrl, Sketch};
 use crate::listener::{add_listener, Listener};
+use crate::widget_host::video_frames::{set_film_strips, FilmStrip};
 use jian_widgets::VideoFrame;
 use op_editor_core::video_tracks::VideoMeta;
-use op_editor_ui::widgets::video_frames::{set_film_strips, FilmStrip};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
