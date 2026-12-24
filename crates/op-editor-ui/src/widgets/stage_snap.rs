@@ -1,5 +1,6 @@
 //! Stage ruler snapping. Screen-space attraction never changes the world point.
 //! Hover and click resolve independently against the same displayed pose.
+use super::super::cad_chrome as chrome;
 use super::{
     centered, dot, fitted_text, text_metrics, translate, PaintCx, Rect, Stage, Theme, Vec3, P,
 };
@@ -27,14 +28,38 @@ const ICONS: [&str; 4] = [
     "M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M8 9h8v6H8z",
 ];
 
+pub(super) fn panel_width(full: Rect) -> f32 {
+    if full.size.x >= 900. {
+        350.
+    } else {
+        134.
+    }
+}
+
 fn panel(full: Rect) -> Option<Rect> {
     let y = if full.size.x < 256. { 151. } else { 63. };
-    (full.size.x >= 150. && full.size.y >= y + 34.)
-        .then(|| Rect::xywh(full.origin.x + 10., full.origin.y + y, 134., 34.))
+    (full.size.x >= 150. && full.size.y >= y + 34.).then(|| {
+        Rect::xywh(
+            full.origin.x + 10.,
+            full.origin.y + y,
+            panel_width(full),
+            34.,
+        )
+    })
 }
 
 fn button(r: Rect, i: usize) -> Rect {
-    centered(r.origin + P::new(19. + 32. * i as f32, 17.), 28., 28.)
+    if r.size.x > 134. {
+        let x = [4., 84., 200., 316., 348.];
+        Rect::xywh(
+            r.origin.x + x[i],
+            r.origin.y + 3.,
+            x[i + 1] - x[i] - 4.,
+            28.,
+        )
+    } else {
+        centered(r.origin + P::new(19. + 32. * i as f32, 17.), 28., 28.)
+    }
 }
 
 pub(super) fn in_panel(full: Rect, p: P) -> bool {
@@ -50,22 +75,41 @@ pub(super) fn button_at(full: Rect, p: P) -> Option<(usize, Rect)> {
 
 pub(super) fn paint_panel(stage: &Stage, cx: &mut PaintCx<'_>, full: Rect, t: &Theme) {
     let Some(r) = panel(full) else { return };
-    cx.backend.fill_round_rect(r, 10., t.popover);
-    cx.backend.stroke_round_rect(r, 10., t.border, 1.);
+    chrome::card(cx, r, t);
     for (i, icon) in ICONS.iter().enumerate() {
         let b = button(r, i);
         let enabled = stage.snap_disabled.get(i).map_or(stage.fitted, |off| !off);
         if enabled || stage.hover == Some(LABELS[i]) {
-            cx.backend
-                .fill_round_rect(b, 7., if enabled { t.primary } else { t.button_hover });
+            cx.backend.fill_round_rect(
+                b,
+                7.,
+                if enabled {
+                    t.row_selected_primary
+                } else {
+                    t.button_hover
+                },
+            );
         }
         let color = if enabled {
-            t.primary_foreground
+            chrome::accent(t)
         } else {
             t.muted_foreground
         };
-        cx.backend
-            .stroke_svg_path(icon, b.origin + P::splat(4.), 20., color, 1.9);
+        let center = b.origin + b.size * 0.5;
+        if b.size.x > 32. {
+            let text = translate(stage.locale, LABELS[i]);
+            let width = chrome::measure(cx, text).min(b.size.x - 30.);
+            chrome::icon(cx, center - P::X * (width * 0.5 + 7.), icon, 18., color);
+            chrome::left(
+                cx,
+                center + P::X * (7. - width * 0.5),
+                width + 1.,
+                text,
+                color,
+            );
+        } else {
+            chrome::icon(cx, center, icon, 18., color);
+        }
     }
 }
 

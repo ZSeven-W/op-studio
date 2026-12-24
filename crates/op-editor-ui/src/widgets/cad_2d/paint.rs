@@ -1,22 +1,13 @@
 //! Transient, screen-space CAD overlay. Actual geometry is painted only by
 //! the regular vector renderer, so crosshairs and grips never reach export.
-use super::{active, pointer, Button, Edit, PaintCx, Panel, Rect, COMMANDS, ITEMS, P};
-use crate::widgets::{
-    editor_state_ext::{theme_for, translate},
-    text_metrics,
-};
-use crate::{Color, TextLayout, Theme};
+use super::chrome::label;
+use super::{active, chrome, pointer, Button, Edit, PaintCx, Panel, Rect, COMMANDS, ITEMS, P};
+use crate::widgets::editor_state_ext::{theme_for, translate};
+use crate::{Color, Theme};
 use op_editor_core::cad_2d::{
     Board, CadSession, CadTool, DraftError, DraftPreview, Entity, Point, SnapKind,
 };
 use op_editor_core::EditorState;
-
-pub(super) fn label(cx: &mut PaintCx<'_>, at: P, width: f32, s: &str, color: Color) {
-    let s = text_metrics::fit_chrome(cx.backend, s, width.max(1.), 12.);
-    let w = text_metrics::measure_chrome(cx.backend, &s, 12.);
-    let t = TextLayout::single_run(&s, "system-ui", 12., color.to_jian(), P::ZERO);
-    cx.backend.draw_text(&t, at + P::new(-w * 0.5, 4.));
-}
 
 fn center(at: P, d: f32) -> Rect {
     Rect {
@@ -37,10 +28,27 @@ pub(super) fn number(value: f64) -> String {
 
 fn buttons(cx: &mut PaintCx<'_>, t: &Theme, panel: &Panel, cad: &CadSession) {
     let r = panel.rect;
-    cx.backend.fill_round_rect(r, 12., t.popover);
-    cx.backend.stroke_round_rect(r, 12., t.border, 1.);
+    chrome::card(cx, r, t);
     if panel.title > 0. {
-        label(cx, r.origin + P::new(34., 22.), 56., "CAD", t.foreground);
+        let badge = Rect::xywh(r.origin.x + 12., r.origin.y + 8., 46., 28.);
+        cx.backend.fill_round_rect(badge, 7., t.primary);
+        label(
+            cx,
+            badge.origin + badge.size * 0.5,
+            42.,
+            "CAD",
+            t.primary_foreground,
+        );
+    }
+    if panel.gap > 0. {
+        for i in [0, 6, 10, 15] {
+            if i == 0 && panel.title == 0. {
+                continue;
+            }
+            let x = panel.button(i).origin.x - 7.;
+            cx.backend
+                .fill_rect(Rect::xywh(x.round(), r.origin.y + 12., 1., 20.), t.border);
+        }
     }
     for (i, (action, _, icon)) in ITEMS.iter().enumerate() {
         let rect = panel.button(i);
@@ -61,28 +69,25 @@ fn buttons(cx: &mut PaintCx<'_>, t: &Theme, panel: &Panel, cad: &CadSession) {
             Button::Fit | Button::Exit => false,
         };
         let hover = cad.pointer.is_some_and(|p| rect.contains(P::from_array(p)));
-        if selected || hover {
-            cx.backend
-                .fill_round_rect(rect, 7., if selected { t.primary } else { t.button_hover });
-        }
         let color = if selected {
-            t.primary_foreground
+            chrome::accent(t)
         } else {
             t.foreground
         };
-        let size = rect.size.x.clamp(1., 20.);
-        cx.backend
-            .stroke_svg_path(icon, at - P::splat(size * 0.5), size, color, 1.8);
+        if selected || hover {
+            cx.backend.fill_round_rect(
+                rect,
+                7.,
+                if selected {
+                    t.row_selected_primary
+                } else {
+                    t.button_hover
+                },
+            );
+        }
+        chrome::icon(cx, at, icon, rect.size.x.clamp(1., 19.), color);
     }
-    cx.backend.fill_rect(
-        Rect::xywh(
-            r.origin.x + 8.,
-            r.origin.y + r.size.y - 31.,
-            r.size.x - 16.,
-            1.,
-        ),
-        t.border,
-    );
+    chrome::rule(cx, r, r.size.y - 31., t);
 }
 
 fn menu(cx: &mut PaintCx<'_>, state: &EditorState, t: &Theme, panel: &Panel, cad: &CadSession) {
@@ -90,30 +95,52 @@ fn menu(cx: &mut PaintCx<'_>, state: &EditorState, t: &Theme, panel: &Panel, cad
         return;
     }
     let r = panel.popover();
-    cx.backend.fill_round_rect(r, 10., t.popover);
-    cx.backend.stroke_round_rect(r, 10., t.border, 1.);
+    chrome::card(cx, r, t);
+    let mid = r.origin.x + r.size.x * 0.5;
+    cx.backend.fill_rect(
+        Rect::xywh(mid, r.origin.y + 12., 1., r.size.y - 24.),
+        t.border,
+    );
     for (i, (button, key, shortcut)) in COMMANDS.iter().enumerate() {
         let r = panel.item(i);
         let active = match button {
             Button::Tool(tool) => *tool == cad.tool,
             Button::Grid => cad.grid,
+            Button::Preview => cad.view.open,
             _ => false,
         };
         if active || cad.pointer.is_some_and(|p| r.contains(P::from_array(p))) {
-            cx.backend
-                .fill_round_rect(r, 6., if active { t.primary } else { t.button_hover });
+            cx.backend.fill_round_rect(
+                r,
+                6.,
+                if active {
+                    t.row_selected_primary
+                } else {
+                    t.button_hover
+                },
+            );
         }
-        let text = format!("{}   {}", translate(&state.editor_ui, key), shortcut);
+        let color = if active {
+            chrome::accent(t)
+        } else {
+            t.foreground
+        };
+        let at = r.origin + P::new(10., 16.);
+        chrome::left(
+            cx,
+            at,
+            r.size.x - 52.,
+            translate(&state.editor_ui, key),
+            color,
+        );
+        let keycap = Rect::xywh(r.origin.x + r.size.x - 34., r.origin.y + 6., 24., 20.);
+        cx.backend.fill_round_rect(keycap, 4., t.muted);
         label(
             cx,
-            r.origin + r.size * 0.5,
-            r.size.x - 10.,
-            &text,
-            if active {
-                t.primary_foreground
-            } else {
-                t.foreground
-            },
+            keycap.origin + keycap.size * 0.5,
+            22.,
+            shortcut,
+            t.muted_foreground,
         );
     }
 }
@@ -181,6 +208,41 @@ fn status(
         );
         return;
     }
+    if error.is_none() {
+        let sheet = if cad.output.open {
+            Some((
+                if cad.output.report_page.is_some() {
+                    "cad.importReport"
+                } else {
+                    "cad.files"
+                },
+                "F2",
+            ))
+        } else if cad.layer_page.is_some() {
+            Some(("layers.title", "Y"))
+        } else if cad.menu {
+            Some(("menu.edit", "Esc"))
+        } else {
+            None
+        };
+        if let Some((key, shortcut)) = sheet {
+            chrome::left(
+                cx,
+                at + P::X * 16.,
+                width - 74.,
+                translate(ui, key),
+                t.foreground,
+            );
+            chrome::right(
+                cx,
+                at + P::X * (width - 16.),
+                48.,
+                shortcut,
+                t.muted_foreground,
+            );
+            return;
+        }
+    }
     let hint = error.unwrap_or(match (cad.tool, cad.anchor.is_some()) {
         (CadTool::Dimension(kind), _) => super::annotations::hint(kind, cad.measure_count()),
         (CadTool::Modify(kind), _) => edit_hint(cad, kind),
@@ -225,33 +287,38 @@ fn status(
                 number((b.x - a.x).abs()),
                 number((b.y - a.y).abs())
             ),
-            None => format!("{} , {} mm", number(p.point.x), number(p.point.y)),
+            None => format!("{}, {} mm", number(p.point.x), number(p.point.y)),
         }
     } else {
-        String::from("X,Y  ·  mm")
+        String::from("X, Y    mm")
     };
-    let right = (width * 0.45).min(188.);
+    let (prompt, data) = if error.is_none() && cad.part.open {
+        let (mode, shortcut) = super::part::prompt(cad);
+        let data = if cad.part.input.is_empty() {
+            shortcut.to_owned()
+        } else {
+            format!("{}    ·    Enter", cad.part.input)
+        };
+        (translate(ui, mode), data)
+    } else {
+        (translate(ui, hint), data)
+    };
+    let right = (width * 0.52).min(chrome::measure(cx, &data) + 4.);
     let color = if error.is_some() {
         t.destructive
     } else {
         t.foreground
     };
-    label(
+    chrome::left(cx, at + P::X * 16., width - right - 42., prompt, color);
+    chrome::right(
         cx,
-        at + P::new((width - right) * 0.5, 0.),
-        width - right - 12.,
-        translate(ui, hint),
-        color,
-    );
-    label(
-        cx,
-        at + P::new(width - right * 0.5, 0.),
-        right - 12.,
+        at + P::X * (width - 16.),
+        right,
         &data,
-        if cad.input.is_empty() {
+        if cad.input.is_empty() && cad.part.input.is_empty() {
             t.muted_foreground
         } else {
-            t.primary
+            chrome::accent(t)
         },
     );
 }
@@ -412,7 +479,7 @@ fn guides(
     cx.backend
         .stroke_svg_path(symbol, point - P::splat(10.), 20., t.primary, 2.5);
     let text = translate(&state.editor_ui, key);
-    let width = (text_metrics::measure_chrome(cx.backend, text, 12.) + 18.).min(full.size.x);
+    let width = (chrome::measure(cx, text) + 18.).min(full.size.x);
     let x = (point.x + 18.).min(full.origin.x + full.size.x - width);
     let y = if point.y < full.origin.y + 120. {
         point.y + 18.

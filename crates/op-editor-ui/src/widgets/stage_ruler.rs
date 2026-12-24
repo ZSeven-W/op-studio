@@ -1,8 +1,6 @@
 //! A transient ruler between surface hits or snapped reference points.
-use super::{
-    centered, fitted_text, project, snap, text_metrics, translate, PaintCx, Rect, Stage, Theme,
-    Vec3, P,
-};
+use super::super::cad_chrome as chrome;
+use super::{centered, project, snap, translate, PaintCx, Rect, Stage, Theme, Vec3, P};
 use jian_widgets::scene3d::Scene3d;
 use op_editor_core::model3d::STAGE_UNITS_PER_METER;
 
@@ -17,9 +15,10 @@ fn readout(distance: f32, units: &str) -> String {
 
 fn badge(full: Rect, text_width: f32) -> Option<Rect> {
     // Fit between the snap controls and compass or move below them.
-    let desired = text_width + 24.;
-    let below = desired > full.size.x - 308. && full.size.y >= 218.;
-    let limit = full.size.x - if below { 20. } else { 308. };
+    let desired = text_width + 46.;
+    let reserve = 2. * (snap::panel_width(full) + 20.);
+    let below = desired > full.size.x - reserve && full.size.y >= 220.;
+    let limit = full.size.x - if below { 20. } else { reserve };
     if limit < 48. || full.size.y < 90. {
         return None;
     }
@@ -32,7 +31,35 @@ fn badge(full: Rect, text_width: f32) -> Option<Rect> {
         80.
     };
     let at = full.origin + P::new(full.size.x * 0.5, y);
-    Some(centered(at, width, 26.))
+    Some(centered(at, width, 30.))
+}
+
+// Keep the final value close to the measured line. While choosing the
+// second point the prompt stays still, outside the snapping area.
+fn beside_segment(full: Rect, bubble: Rect, a: P, b: P) -> Rect {
+    let center = (a + b) * 0.5;
+    // Project the whole label onto the line normal, including its corners.
+    let mut normal = P::new(b.y - a.y, a.x - b.x)
+        .try_normalize()
+        .unwrap_or(-P::Y);
+    if normal.y > 0. || (normal.y == 0. && normal.x < 0.) {
+        normal = -normal;
+    }
+    let offset = normal * (bubble.size.dot(normal.abs()) * 0.5 + 19.);
+    for at in [center + offset, center - offset] {
+        let candidate = centered(at, bubble.size.x, bubble.size.y);
+        let from = candidate.origin - full.origin;
+        let to = from + candidate.size;
+        let reserved = if full.size.x < 256. { 190. } else { 150. };
+        if from.x >= 10.
+            && from.y >= reserved
+            && to.x <= full.size.x - 10.
+            && to.y <= full.size.y - 60.
+        {
+            return candidate;
+        }
+    }
+    bubble
 }
 
 pub(super) fn paint(
@@ -58,6 +85,7 @@ pub(super) fn paint(
         })
         .and_then(|p| snap::target(stage, scene, rect, p));
     let word = |key| translate(stage.locale, key);
+    let mut segment = None;
     let label = if !available(stage) {
         word("stage.measurePause").to_owned()
     } else if let Some(ruler) = &stage.ruler {
@@ -71,6 +99,9 @@ pub(super) fn paint(
         let a = project(camera, rect, start);
         let b = end.and_then(|v| project(camera, rect, v));
         if let (Some(a), Some(b)) = (a, b) {
+            if ruler.end.is_some() {
+                segment = Some((a, b));
+            }
             cx.backend.stroke_line(a, b, theme.popover, 4.);
             cx.backend.stroke_line(a, b, theme.primary, 2.);
         }
@@ -88,12 +119,30 @@ pub(super) fn paint(
         word("stage.measureStart").to_owned()
     };
 
-    let natural = text_metrics::measure_chrome(cx.backend, &label, 12.);
+    let natural = chrome::measure(cx, &label);
     if let Some(bubble) = badge(full, natural) {
+        let bubble = segment.map_or(bubble, |(a, b)| beside_segment(full, bubble, a, b));
+        chrome::card(cx, bubble, theme);
         let at = bubble.origin + bubble.size * 0.5;
-        cx.backend.fill_round_rect(bubble, 9., theme.popover);
-        cx.backend.stroke_round_rect(bubble, 9., theme.border, 1.);
-        fitted_text(cx, at, bubble.size.x - 16., &label, theme.foreground);
+        let icon = bubble.size.x >= natural + 40.;
+        if icon {
+            chrome::icon(
+                cx,
+                bubble.origin + P::new(18., 15.),
+                chrome::RULER,
+                17.,
+                chrome::accent(theme),
+            );
+            chrome::left(
+                cx,
+                bubble.origin + P::new(32., 15.),
+                bubble.size.x - 40.,
+                &label,
+                theme.foreground,
+            );
+        } else {
+            super::fitted_text(cx, at, bubble.size.x - 12., &label, theme.foreground);
+        }
     }
     if let Some(hit) = preview {
         hit.paint(stage, cx, rect, theme);
@@ -135,6 +184,22 @@ mod tests {
             assert!(offset.y > 147. || right <= width - 106.);
             assert!(bubble.size.x >= 200.);
         }
+    }
+
+    #[test]
+    fn model3d_ruler_result_avoids_toolbar_and_visible_segment() {
+        let full = Rect::xywh(240., 40., 944., 860.);
+        let fallback = badge(full, 180.).unwrap();
+        let p = full.origin + full.size * 0.5;
+        let horizontal = beside_segment(full, fallback, p - P::X * 100., p + P::X * 100.);
+        assert!(horizontal.origin.y + horizontal.size.y < p.y);
+        let vertical = beside_segment(full, fallback, p - P::Y * 100., p + P::Y * 100.);
+        assert!(vertical.origin.x > p.x);
+        let diagonal = beside_segment(full, fallback, p - P::splat(75.), p + P::splat(75.));
+        let corner = diagonal.origin + P::Y * diagonal.size.y - p;
+        assert!(corner.y < corner.x);
+        let offscreen = beside_segment(full, fallback, P::ZERO, P::X * 10.);
+        assert_eq!(offscreen.origin, fallback.origin);
     }
 
     #[test]

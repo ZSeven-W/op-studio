@@ -338,9 +338,9 @@ fn target(
         return super::stage3d::hint_at(canvas, point, ui.stage.tool)
             .map(|(key, r, shortcut)| hint(HintGroup::Selection, r, key, shortcut));
     }
-    if state.cad.is_some() {
-        if let Some((key, rect)) = super::cad_2d::hint_at(canvas, point) {
-            return Some(hint(HintGroup::Tools, rect, key, None));
+    if let Some(cad) = &state.cad {
+        if let Some((key, rect, shortcut)) = super::cad_2d::hint_at(canvas, point, cad) {
+            return Some(hint(HintGroup::Tools, rect, key, shortcut));
         }
     }
     if let Some((hit, rect)) = (point.y <= canvas.origin.y + 16.0 + super::ALIGN_TOOLBAR_HEIGHT)

@@ -1,4 +1,4 @@
-use super::{canvas, fit, paint::label, HostInteractionSurface, PaintCx, Panel, Rect, P};
+use super::{canvas, chrome, chrome::label, fit, HostInteractionSurface, PaintCx, Panel, Rect, P};
 use crate::{widgets::editor_state_ext::translate, Theme};
 use op_editor_core::{
     cad_2d::{exchange::FileAction, CadSession, CadTool},
@@ -36,33 +36,47 @@ const SCALES: &[(f64, &str)] = &[
     (2., "2:1"),
     (5., "5:1"),
 ];
+const REPORT: &str = "M5 3h14v18H5zM9 8h6M9 12h6M9 16h4";
+const IMPORT: &str = "M3 15v5h18v-5M12 3v13M6 10l6 6 6-6";
+const EXPORT: &str = "M3 15v5h18v-5M12 16V3M6 9l6-6 6 6";
+const WINDOW: &str = "M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M8 9h8v6H8z";
+
 fn area(panel: &Panel, report: bool) -> Rect {
     let mut r = panel.popover();
-    r.size.y = if report { 6. } else { 5. } * 38. + 12.;
+    r.size.y = if report { 310. } else { 262. };
     r
 }
+
 fn cell(panel: &Panel, i: usize) -> Rect {
-    let r = area(panel, false);
-    let w = (r.size.x - 12.) / 2.;
-    Rect::xywh(
-        r.origin.x + 7. + w * (i % 2) as f32,
-        r.origin.y + 7. + 38. * (i / 2) as f32,
-        w - 2.,
-        36.,
-    )
+    let r = panel.popover();
+    let w = r.size.x;
+    let pair = (w - 36.) / 2.;
+    let third = (w - 44.) / 3.;
+    let row = |x, y, width| Rect::xywh(r.origin.x + x, r.origin.y + y, width, 34.);
+    match i {
+        0 | 1 => row(14. + i as f32 * (pair + 8.), 46., pair),
+        8 | 9 => row(14. + (i - 8) as f32 * (pair + 8.), 88., pair),
+        2..=4 => row(14. + (i - 2) as f32 * (third + 8.), 172., third),
+        5 | 6 => row(14. + (i - 5) as f32 * (pair + 8.), 214., pair),
+        7 => row(w - 42., 6., 30.),
+        _ => row(14., 262., w - 28.),
+    }
 }
+
 pub(super) fn click(cad: &mut CadSession, panel: &Panel, p: P) {
     if cad.output.report_page.is_some() {
         report_click(cad, panel, p);
         return;
     }
-    if cad.output.report.is_some() && report_button(panel).contains(p) {
+    if cad.output.report.is_some() && cell(panel, 10).contains(p) {
         cad.output.report_page = Some(0);
         return;
     }
     let page = &mut cad.output.page;
     let Some(index) = (0..10).find(|&i| cell(panel, i).contains(p)) else {
-        cad.output.open = false;
+        if !area(panel, cad.output.report.is_some()).contains(p) {
+            cad.output.open = false;
+        }
         return;
     };
     cad.output.notice = None;
@@ -144,71 +158,133 @@ pub(super) fn paint(
         tr("cad.cutDxf"),
         tr("cad.partStl"),
     ];
-    let r = area(panel, cad.output.report.is_some());
-    cx.backend.fill_round_rect(r, 10., t.popover);
-    cx.backend.stroke_round_rect(r, 10., t.border, 1.);
-    if cad.output.report.is_some() {
-        let b = report_button(panel);
-        cx.backend.stroke_round_rect(b, 6., t.border, 1.);
-        label(
+    let report = cad.output.report.is_some();
+    let r = area(panel, report);
+    chrome::card(cx, r, t);
+    chrome::icon(
+        cx,
+        r.origin + P::new(23., 22.),
+        chrome::FOLDER,
+        20.,
+        t.foreground,
+    );
+    chrome::heading(
+        cx,
+        r.origin + P::new(40., 22.),
+        r.size.x - 84.,
+        tr("cad.files"),
+        t.foreground,
+    );
+    chrome::rule(cx, r, 136., t);
+    for (i, key) in ["cad.paper", "cad.orientation", "cad.plotScale"]
+        .iter()
+        .enumerate()
+    {
+        let rect = cell(panel, i + 2);
+        chrome::left(
             cx,
-            b.origin + b.size * 0.5,
-            b.size.x - 8.,
-            tr("cad.importReport"),
-            t.primary,
+            rect.origin + P::new(2., -14.),
+            rect.size.x - 4.,
+            tr(key),
+            t.muted_foreground,
         );
     }
-    for (i, text) in texts.iter().enumerate() {
-        let r = cell(panel, i);
-        let action = matches!(i, 0 | 1 | 6 | 8 | 9);
-        let hover = cad.pointer.is_some_and(|p| r.contains(P::from_array(p)));
+    if report {
+        chrome::rule(cx, r, 259., t);
+    }
+    let icons = [
+        IMPORT,
+        EXPORT,
+        "",
+        "",
+        "",
+        WINDOW,
+        EXPORT,
+        chrome::CLOSE,
+        chrome::PART,
+        chrome::CUBE,
+        REPORT,
+    ];
+    for (i, text) in texts
+        .into_iter()
+        .chain(report.then(|| tr("cad.importReport")))
+        .enumerate()
+    {
+        let b = cell(panel, i);
+        let center = b.origin + b.size * 0.5;
+        let hover = cad.pointer.is_some_and(|p| b.contains(P::from_array(p)));
+        let active = i == 5 && page.window.is_some();
         let bg = if i == 6 {
             t.primary
+        } else if active {
+            t.row_selected_primary
         } else if hover {
             t.button_hover
         } else {
             t.popover
         };
-        cx.backend.fill_round_rect(r, 6., bg);
-        if !action {
-            cx.backend.stroke_round_rect(r, 6., t.border, 1.)
-        }
-        let color = if i == 6 {
+        let fg = if i == 6 {
             t.primary_foreground
-        } else if action {
-            t.primary
+        } else if active || i == 10 {
+            chrome::accent(t)
         } else {
             t.foreground
         };
-        label(cx, r.origin + r.size * 0.5, r.size.x - 8., text, color)
+        cx.backend.fill_round_rect(b, 7., bg);
+        if !matches!(i, 6 | 7 | 10) {
+            cx.backend.stroke_round_rect(b, 7., t.border, 1.);
+        }
+        if i == 7 {
+            chrome::icon(cx, center, icons[i], 17., fg);
+            continue;
+        }
+        if (2..=4).contains(&i) {
+            chrome::left(cx, b.origin + P::new(10., 17.), b.size.x - 38., text, fg);
+            chrome::icon(
+                cx,
+                b.origin + P::new(b.size.x - 15., 17.),
+                "M19 10a8 8 0 1 0-2 8M19 4v6h-6",
+                15.,
+                t.muted_foreground,
+            );
+        } else if b.size.x >= 104. {
+            let w = chrome::measure(cx, text).min(b.size.x - 44.);
+            chrome::icon(cx, center - P::X * (w * 0.5 + 9.), icons[i], 17., fg);
+            chrome::left(cx, center + P::X * (5. - w * 0.5), w + 2., text, fg);
+        } else {
+            label(cx, center, b.size.x - 6., text, fg);
+        }
     }
 }
 
 use op_editor_core::cad_2d::exchange::ImportReport;
 
-fn report_button(panel: &Panel) -> Rect {
-    let mut b = cell(panel, 10);
-    b.size.x = panel.rect.size.x - 14.;
-    b
+const ROWS: usize = 8;
+const LINE: f32 = 25.;
+
+fn report_rect(panel: &Panel, total: usize, success: bool) -> Rect {
+    let mut rect = panel.popover();
+    let header = if success { 113. } else { 48. };
+    rect.size.y = header + total.clamp(1, ROWS) as f32 * LINE + 62.;
+    rect
 }
 
-const ROWS: usize = 8;
-const BOTTOM: f32 = 254.;
-fn controls(panel: &Panel, index: usize) -> Rect {
-    let r = panel.popover();
-    let width = (r.size.x - 16.) / 4.;
-    Rect::xywh(
-        r.origin.x + 8. + index as f32 * width,
-        r.origin.y + BOTTOM,
-        width - 2.,
-        30.,
-    )
+fn controls(r: Rect, index: usize) -> Rect {
+    let w = r.size.x;
+    let step = ((w - 104.) / 4.).clamp(18., 32.);
+    let (x, width) = match index {
+        0 => (12., step),
+        1 => (12. + step, step * 2.),
+        2 => (12. + step * 3., step),
+        _ => (w - 96., 82.),
+    };
+    Rect::xywh(r.origin.x + x, r.origin.y + r.size.y - 43., width, 31.)
 }
 
 // Keep all diagnostics accessible at narrow canvas widths. Use the same
 // conservative glyph budget for paint, keyboard and pointer pagination.
 fn rows(panel: &Panel, report: &ImportReport) -> Vec<(String, bool)> {
-    let width = (panel.rect.size.x - 28.).max(14.) as usize;
+    let width = (panel.popover().size.x - 60.).max(14.) as usize;
     let mut lines = Vec::new();
     for detail in &report.details {
         let loss = detail.loss;
@@ -237,11 +313,11 @@ pub(super) fn report_key(cad: &mut CadSession, panel: &Panel, key: &str) {
     let (Some(page), Some(report)) = (&mut out.report_page, &out.report) else {
         return;
     };
+    let last = rows(panel, report).len().saturating_sub(1) / ROWS;
+    *page = (*page).min(last);
     match key {
         "ArrowLeft" | "PageUp" => *page = page.saturating_sub(1),
-        "ArrowRight" | "PageDown" => {
-            *page = (*page + 1).min(rows(panel, report).len().saturating_sub(1) / ROWS)
-        }
+        "ArrowRight" | "PageDown" => *page = (*page + 1).min(last),
         "Escape" | "Enter" => {
             out.open = false;
             out.report_page = None;
@@ -250,20 +326,20 @@ pub(super) fn report_key(cad: &mut CadSession, panel: &Panel, key: &str) {
     }
 }
 fn report_click(cad: &mut CadSession, panel: &Panel, p: P) {
-    let key = match (0..4).find(|&i| controls(panel, i).contains(p)) {
+    let Some(report) = &cad.output.report else {
+        return;
+    };
+    let r = report_rect(panel, rows(panel, report).len(), report.objects.is_some());
+    let key = match (0..4).find(|&i| controls(r, i).contains(p)) {
         Some(0) => "ArrowLeft",
         Some(2) => "ArrowRight",
         Some(3) => "Escape",
-        _ if !report_rect(panel).contains(p) => "Escape",
+        _ if !r.contains(p) => "Escape",
         _ => return,
     };
     report_key(cad, panel, key)
 }
-fn report_rect(panel: &Panel) -> Rect {
-    let mut rect = panel.popover();
-    rect.size.y = BOTTOM + 38.;
-    rect
-}
+
 fn paint_report(
     cx: &mut PaintCx<'_>,
     state: &EditorState,
@@ -272,17 +348,46 @@ fn paint_report(
     report: &ImportReport,
     page: usize,
 ) {
-    let r = report_rect(panel);
-    cx.backend.fill_round_rect(r, 10., t.popover);
-    cx.backend.stroke_round_rect(r, 10., t.border, 1.);
-    let tr = |key| translate(&state.editor_ui, key);
-    let center = |y| r.origin + P::new(r.size.x * 0.5, y);
-    let width = r.size.x - 20.;
     let rows = rows(panel, report);
     let pages = rows.len().div_ceil(ROWS).max(1);
     let page = page.min(pages - 1);
+    let success = report.objects.is_some();
+    let r = report_rect(panel, rows.len(), success);
+    let tr = |key| translate(&state.editor_ui, key);
+    let w = r.size.x;
+    let warning = if t.background.r > 0.5 {
+        crate::Color::rgb_u8(161, 86, 3)
+    } else {
+        t.status_warning
+    };
+    chrome::card(cx, r, t);
+    let title = if success {
+        "cad.importReport"
+    } else {
+        "cad.importFailed"
+    };
+    let color = if success { t.foreground } else { t.destructive };
+    chrome::icon(cx, r.origin + P::new(23., 23.), REPORT, 19., color);
+    chrome::heading(
+        cx,
+        r.origin + P::new(40., 23.),
+        if success { w - 166. } else { w - 56. },
+        tr(title),
+        color,
+    );
     if let Some([g, l, d]) = report.objects {
-        label(cx, center(20.), width, tr("cad.importReport"), t.primary);
+        let unit = report.source_unit_mm.unwrap_or(1.);
+        chrome::right(
+            cx,
+            r.origin + P::new(w - 16., 23.),
+            114.,
+            &format!("1 DXF = {unit} mm"),
+            t.muted_foreground,
+        );
+        let stats = Rect::xywh(r.origin.x + 14., r.origin.y + 45., w - 28., 58.);
+        cx.backend
+            .fill_round_rect(stats, 7., t.muted.with_alpha(0.60));
+        let step = stats.size.x / 4.;
         for (i, (key, n)) in [
             ("cad.importedGeometry", g),
             ("cad.importedText", l),
@@ -292,62 +397,107 @@ fn paint_report(
         .into_iter()
         .enumerate()
         {
-            let pos = center(45.) + P::new((i as f32 - 1.5) * width / 4., 0.);
-            let color = if i == 3 && n > 0 {
-                t.destructive
-            } else {
-                t.foreground
-            };
-            label(cx, pos, width * 0.25, &format!("{} {n}", tr(key)), color);
+            let origin = stats.origin + P::X * (i as f32 * step);
+            if i > 0 {
+                cx.backend.fill_rect(
+                    Rect::xywh(origin.x.round(), origin.y + 11., 1., 36.),
+                    t.border,
+                );
+            }
+            let at = origin + P::new(12., 17.);
+            let loss = i == 3 && n > 0;
+            chrome::left(
+                cx,
+                at,
+                step - 16.,
+                tr(key),
+                if loss { warning } else { t.muted_foreground },
+            );
+            chrome::heading(
+                cx,
+                at + P::Y * 23.,
+                step - 16.,
+                &n.to_string(),
+                if loss { warning } else { t.foreground },
+            );
         }
-        let unit = report.source_unit_mm.unwrap_or(1.);
-        label(
+    }
+    let origin = r.origin + P::new(23., if success { 125. } else { 60. });
+    if rows.is_empty() && success {
+        let color = chrome::success(t);
+        chrome::icon(cx, origin, chrome::CHECK, 18., color);
+        chrome::left(
             cx,
-            center(68.),
-            width,
-            &format!("1 DXF = {unit} mm"),
-            t.foreground,
-        );
-        if rows.is_empty() {
-            label(cx, center(151.), width, tr("cad.cleanImport"), t.foreground)
-        }
-    } else {
-        label(
-            cx,
-            center(36.),
-            width,
-            tr("cad.importFailed"),
-            t.destructive,
+            origin + P::X * 18.,
+            w - 56.,
+            tr("cad.cleanImport"),
+            color,
         );
     }
     for (i, (line, loss)) in rows.iter().skip(page * ROWS).take(ROWS).enumerate() {
-        label(
-            cx,
-            center(95. + i as f32 * 20.),
-            width,
-            line,
-            if *loss { t.destructive } else { t.foreground },
-        );
-    }
-    let counter = format!("{} / {pages}", page + 1);
-    for (i, title) in ["‹", &counter, "›", tr("common.close")].iter().enumerate() {
-        let b = controls(panel, i);
-        let active = match i {
-            0 => page > 0,
-            2 => page + 1 < pages,
-            3 => true,
-            _ => false,
+        let at = origin + P::Y * (i as f32 * LINE);
+        let color = if !success {
+            t.destructive
+        } else if *loss {
+            warning
+        } else {
+            chrome::accent(t)
         };
-        if active {
-            cx.backend.stroke_round_rect(b, 6., t.border, 1.);
+        let path = if *loss || !success {
+            "M12 3L2 21h20zM12 9v5M12 16v2"
+        } else {
+            "M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 11v6M12 7v2"
+        };
+        chrome::icon(cx, at, path, 15., color);
+        chrome::left(cx, at + P::X * 18., w - 54., line, t.foreground);
+    }
+    chrome::rule(cx, r, r.size.y - 55., t);
+    for i in 0..4 {
+        let b = controls(r, i);
+        let at = b.origin + b.size * 0.5;
+        let hover = state
+            .cad
+            .as_ref()
+            .and_then(|c| c.pointer)
+            .is_some_and(|p| b.contains(P::from_array(p)));
+        match i {
+            3 => {
+                cx.backend.fill_round_rect(b, 7., t.primary);
+                label(
+                    cx,
+                    at,
+                    b.size.x - 8.,
+                    tr("common.close"),
+                    t.primary_foreground,
+                );
+            }
+            _ if pages == 1 => continue,
+            1 => label(
+                cx,
+                at,
+                b.size.x - 2.,
+                &format!("{} / {pages}", page + 1),
+                t.muted_foreground,
+            ),
+            _ => {
+                let enabled = if i == 0 { page > 0 } else { page + 1 < pages };
+                if enabled && hover {
+                    cx.backend.fill_round_rect(b, 6., t.button_hover);
+                }
+                let path = if i == 0 {
+                    "M15 5l-7 7 7 7"
+                } else {
+                    "M9 5l7 7-7 7"
+                };
+                chrome::icon(
+                    cx,
+                    at,
+                    path,
+                    18.,
+                    if enabled { t.foreground } else { t.border },
+                );
+            }
         }
-        label(
-            cx,
-            b.origin + b.size * 0.5,
-            b.size.x - 4.,
-            title,
-            if active { t.primary } else { t.foreground },
-        );
     }
 }
 

@@ -1,4 +1,4 @@
-use super::{paint::label, HostInteractionSurface, PaintCx, Panel, Rect, P};
+use super::{chrome, chrome::label, HostInteractionSurface, PaintCx, Panel, Rect, P};
 use crate::{widgets::editor_state_ext::translate, Color, Theme};
 use op_editor_core::{
     cad_2d::{CadSession, Layer, LayerAction, LineType, Style, COLORS, WEIGHTS},
@@ -54,11 +54,17 @@ impl Sheet {
         )
     }
     fn nav(&self, i: usize) -> Rect {
-        let w = (self.rect.size.x - 12.) / 4.;
+        let w = self.rect.size.x;
+        let (x, width) = match i {
+            0 => (6., (w * 0.5 - 72.).clamp(42., 122.)),
+            1 => (w * 0.5 - 64., 32.),
+            2 => (w * 0.5 + 32., 32.),
+            _ => (w - 40., 32.),
+        };
         Rect::xywh(
-            self.rect.origin.x + 6. + i as f32 * w,
+            self.rect.origin.x + x,
             self.rect.origin.y + 6.,
-            w,
+            width,
             HEIGHT,
         )
     }
@@ -162,26 +168,70 @@ pub(super) fn paint(
         return;
     };
     let tr = |k| translate(&state.editor_ui, k);
-    cx.backend.fill_round_rect(s.rect, 10., t.popover);
-    cx.backend.stroke_round_rect(s.rect, 10., t.border, 1.);
+    chrome::card(cx, s.rect, t);
+    chrome::rule(cx, s.rect, HEIGHT + 6., t);
+    chrome::rule(cx, s.rect, s.rect.size.y - HEIGHT - 6., t);
     let hovered = |r: Rect| cad.pointer.is_some_and(|p| r.contains(P::from_array(p)));
     let footer = s.rect.origin + P::new(s.rect.size.x / 2., s.rect.size.y - HEIGHT / 2. - 6.);
     let mut hint = "cad.layerEdit";
-    for (i, text) in [
-        format!("+ {}", tr("appearance.layer")),
-        format!("<   {}", s.page + 1),
-        format!("{}   >", s.total / ROWS + 1),
-        tr("common.close").to_owned(),
-    ]
-    .iter()
-    .enumerate()
-    {
+    for i in 0..4 {
         let r = s.nav(i);
         if hovered(r) {
             cx.backend.fill_round_rect(r, 5., t.button_hover)
         }
-        label(cx, r.origin + r.size / 2., r.size.x - 2., text, t.primary);
+        let mid = r.origin + r.size * 0.5;
+        let color = chrome::accent(t);
+        if i == 0 {
+            cx.backend.fill_round_rect(
+                Rect {
+                    origin: r.origin + P::new(6., 3.),
+                    size: r.size - P::new(12., 6.),
+                },
+                6.,
+                t.row_selected_primary,
+            );
+            label(
+                cx,
+                mid,
+                r.size.x - 12.,
+                &format!("+ {}", tr("appearance.layer")),
+                color,
+            );
+        } else if i == 3 {
+            chrome::icon(
+                cx,
+                P::new(r.origin.x + r.size.x - 18., mid.y),
+                chrome::CLOSE,
+                18.,
+                t.foreground,
+            );
+        } else {
+            let enabled = if i == 1 {
+                s.page > 0
+            } else {
+                s.page < s.total / ROWS
+            };
+            let path = if i == 1 {
+                "M15 5l-7 7 7 7"
+            } else {
+                "M9 5l7 7-7 7"
+            };
+            chrome::icon(
+                cx,
+                mid,
+                path,
+                18.,
+                if enabled { t.foreground } else { t.border },
+            );
+        }
     }
+    label(
+        cx,
+        s.rect.origin + P::new(s.rect.size.x * 0.5, 24.),
+        60.,
+        &format!("{} / {}", s.page + 1, s.total / ROWS + 1),
+        t.muted_foreground,
+    );
     for (row, l) in s.rows.iter().enumerate() {
         for slot in 0..7 {
             if !l.id.is_real() && matches!(slot, 4 | 5) {
@@ -226,7 +276,13 @@ pub(super) fn paint(
                         cx.backend
                             .fill_round_rect(r, 6., t.primary.with_alpha(0.13))
                     }
-                    label(cx, mid, r.size.x - 4., &l.name, color)
+                    chrome::left(
+                        cx,
+                        r.origin + P::new(10., HEIGHT * 0.5),
+                        r.size.x - 16.,
+                        &l.name,
+                        color,
+                    )
                 }
                 2 => label(cx, mid, r.size.x - 2., &l.style.width.to_string(), color),
                 3 => icon(

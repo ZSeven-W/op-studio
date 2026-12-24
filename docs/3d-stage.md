@@ -15,7 +15,7 @@
 
 Pause animation and turn off auto-spin. Choose **Measure distance** (the ruler) and click two points on the same part or on different parts. The three switches at the upper left enable vertex (square), edge midpoint (triangle) and circle center (crosshair) snapping independently. Hover to preview the target. Turn off all three for free surface picking. The fourth button fits small models in the measurement view.
 
-Try the [four-hole panel](./examples/four-hole-panel.op). Fit the panel and click the centers of the two top holes. Expect 68 mm horizontally and 38 mm vertically between adjacent holes on the same face. The readout gives the approximate 3D straight-line distance at GLB export scale (10 mm per stage unit). See [snap behavior and limitations](./NATIVE_3D.md#measure-distance).
+Try the [four-hole panel](./examples/four-hole-panel.op). Fit the panel and click the centers of the two top holes. Expect 68 mm horizontally and 38 mm vertically between adjacent holes on the same face. The result appears beside the measured line when there is room. It gives the approximate 3D straight-line distance at GLB export scale (10 mm per stage unit). See [snap behavior and limitations](./NATIVE_3D.md#measure-distance).
 
 Click another surface point to start over. Press Escape to clear the ruler and again to exit the stage. Measurements stay local and leave the document, undo history and exports unchanged.
 
@@ -36,7 +36,7 @@ Give the agent a copy of your document and the example below. Attach front, side
 
 暂停动画、关闭自转，点击舞台工具栏的尺子图标「两点测距」。左上角的方框、三角形、圆形十字分别控制顶点、边中点和圆心捕捉。蓝色表示开启。靠近目标时会显示捕捉类型，选好第一点后，悬停在第二个目标上即可预览距离。关闭前三项可自由选取表面点。第四个按钮可以将小模型放大到适合测量的大小，再按一次恢复原视图。
 
-打开[四孔面板示例](./examples/four-hole-panel.op)，进入测距，点击第四个按钮，再点同一面上两个孔的圆心。相邻孔的横向间距应为 68 mm，纵向间距应为 38 mm。读数表示三维空间中的直线距离，按 GLB 导出比例换算，1 个舞台单位等于 10 毫米。示例是静态网格，实际板厚由网格顶点决定，右侧属性栏显示的是网格的缩放参数。
+打开[四孔面板示例](./examples/four-hole-panel.op)，进入测距，点击第四个按钮，再点同一面上两个孔的圆心。相邻孔的横向间距应为 68 mm，纵向间距应为 38 mm。空间足够时，读数显示在测量线旁。读数表示三维空间中的直线距离，按 GLB 导出比例换算，1 个舞台单位等于 10 毫米。示例是静态网格，实际板厚由网格顶点决定，右侧属性栏显示的是网格的缩放参数。
 
 圆角方块使用标称尺寸计算理论顶点和边中点。自定义网格按边界、折痕和闭合圆环识别特征。圆心可能位于孔内的空白处。网格识别和尺寸读数均为近似值，交付加工前请核对原始尺寸。
 

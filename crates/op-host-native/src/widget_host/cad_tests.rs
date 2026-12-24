@@ -440,7 +440,8 @@ fn cad_dxf_report_pages_can_be_reopened_without_editing_the_import() {
     assert!(host.apply_cad_key("Escape"));
     assert!(host.apply_cad_key("F2"));
     let (x, y, w, _) = canvas_region(host.editor_state(), W, H);
-    click(&mut host, P::new(x + w * 0.5, y + 300.));
+    // The report is a full-width footer below the plot controls.
+    click(&mut host, P::new(x + w * 0.5, y + 370.));
     assert_eq!(
         host.editor_state().cad.as_ref().unwrap().output.report_page,
         Some(0)
@@ -449,4 +450,94 @@ fn cad_dxf_report_pages_can_be_reopened_without_editing_the_import() {
     assert_eq!(host.editor_state().document_revision(), revision);
     assert_eq!(geometry(&host).len(), 1);
     assert!(host.apply_undo());
+}
+
+#[test]
+fn cad_toolbar_opens_files_layers_and_preview_without_drawing() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    let before = h.editor_state().revision;
+    click(&mut h, P::new(987., 74.));
+    assert!(h.editor_state().cad.as_ref().unwrap().output.open);
+    click(&mut h, P::new(700., 321.));
+    click(&mut h, P::new(868., 321.));
+    click(&mut h, P::new(1000., 321.));
+    let page = h.editor_state().cad.as_ref().unwrap().output.page;
+    assert_eq!(page.paper_mm, [297., 420.]);
+    assert_eq!(page.scale, 0.5);
+    click(&mut h, P::new(1021., 74.));
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert_eq!(cad.layer_page, Some(0));
+    assert!(!cad.output.open);
+    click(&mut h, P::new(1089., 74.));
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert!(cad.view.open && cad.layer_page.is_none());
+    click(&mut h, P::new(1243., 480.));
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert!(cad.part.open);
+    assert!(cad.anchor.is_none());
+    assert_eq!(h.editor_state().revision, before);
+}
+
+#[test]
+fn cad_dimension_fields_preserve_untouched_precision_and_support_tab() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    h.apply_cad_key("r");
+    input(&mut h, "0,0");
+    input(&mut h, "80.123456,50.98765");
+    click(&mut h, P::new(1055., 74.));
+    let edge = screen(&h, Point::new(40., 50.98765));
+    click(&mut h, edge);
+    input(&mut h, "3");
+    let board = op_editor_core::cad_2d::Board::initial(h.editor_state());
+    let read = |h: &Host| board.plate(h.editor_state()).unwrap().unwrap();
+    let size = read(&h).size();
+    click(&mut h, P::new(515., 395.));
+    input(&mut h, "4.5");
+    assert_eq!(read(&h).thickness, 4.5);
+    close(read(&h).size(), size);
+    assert!(h.apply_cad_key("Tab"));
+    for key in ["9", "0", "Tab", "5", "2", ",", "3"] {
+        assert!(h.apply_cad_key(key));
+    }
+    close(read(&h).size(), size);
+    click(&mut h, P::new(435., 440.));
+    close(read(&h).size(), Point::new(90., 52.));
+    assert_eq!(read(&h).thickness, 3.);
+    assert!(h.apply_undo());
+    assert_eq!(read(&h).thickness, 4.5);
+    close(read(&h).size(), size);
+}
+
+#[test]
+fn cad_field_examples_stay_out_of_partial_edits() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    h.apply_cad_key("r");
+    input(&mut h, "0,0");
+    input(&mut h, "80,50");
+    h.apply_cad_key("F4");
+    let edge = screen(&h, Point::new(40., 50.));
+    click(&mut h, edge);
+    input(&mut h, "3");
+    let before = h.editor_state().revision;
+    click(&mut h, P::new(503., 235.));
+    click(&mut h, P::new(517., 395.));
+    input(&mut h, "5");
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert!(cad.error.is_some());
+    assert_eq!(h.editor_state().revision, before);
+    click(&mut h, P::new(358., 395.));
+    input(&mut h, "20,20");
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    let part = cad
+        .board(h.editor_state())
+        .unwrap()
+        .plate(h.editor_state())
+        .unwrap()
+        .unwrap();
+    assert_eq!(part.cuts.len(), 1);
+    assert!(cad.error.is_none());
+    assert!(cad.part.focus.is_none());
 }

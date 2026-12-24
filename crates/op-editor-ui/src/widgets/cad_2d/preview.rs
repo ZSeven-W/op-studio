@@ -1,9 +1,6 @@
 //! Linked 3D inspection, local to the drawing. Picking uses the same
 //! perspective projection and indexed triangles as the renderer.
-use super::{
-    paint::{label, number},
-    PaintCx, Rect, P,
-};
+use super::{chrome, chrome::label, paint::number, PaintCx, Rect, P};
 use crate::{widgets::editor_state_ext::translate, Color, Theme};
 use jian_widgets::scene3d::{Camera3d, Mat4, Object3d, Scene3d, Vec3};
 use op_editor_core::{
@@ -56,24 +53,23 @@ impl Viewport {
         if !cad.view.open || full.size.x < 335. || full.size.y < 360. {
             return None;
         }
-        let stacked = full.size.x < 665. && cad.part.open;
-        let w = (full.size.x * 0.305)
-            .clamp(264., 458.)
-            .min(full.size.x - 76.);
-        let top = if stacked && full.size.x >= 600. {
-            388.
-        } else if full.size.x < 600. {
-            134.
-        } else {
-            103.
-        };
-        let bottom = if stacked && full.size.x < 600. {
-            310.
-        } else {
-            55.
-        };
-        let h = (0.64 * w + 123.).min(full.size.y - top - bottom);
-        if h < 200. {
+        let mut top = super::Panel::layout(full).rect.size.y + 30.;
+        let mut w = (full.size.x * 0.305)
+            .clamp(280., 458.)
+            .min(full.size.x - 82.);
+        if cad.part.open {
+            let part = super::part::region(full, cad);
+            let remaining = full.size.x - (part.origin.x - full.origin.x) - part.size.x - 26.;
+            if remaining >= 250. {
+                w = w.min(remaining);
+            } else {
+                top += part.size.y + 12.;
+            }
+        }
+        // The composer occupies the lower left corner on small canvases.
+        let bottom = if full.size.x - w < 456. { 122. } else { 54. };
+        let h = (0.64 * w + 146.).min(full.size.y - top - bottom);
+        if h < 206. {
             return None;
         }
         let card = Rect::xywh(
@@ -82,18 +78,26 @@ impl Viewport {
             w,
             h,
         );
-        Some(Self {
-            card,
-            scene: Rect::xywh(card.origin.x + 7., card.origin.y + 39., w - 14., h - 114.),
-        })
+        let scene = Rect::xywh(card.origin.x + 8., card.origin.y + 42., w - 16., h - 139.);
+        Some(Self { card, scene })
+    }
+    fn define(&self) -> Rect {
+        let c = self.card;
+        Rect::xywh(
+            c.origin.x + 16.,
+            c.origin.y + c.size.y - 64.,
+            c.size.x - 32.,
+            34.,
+        )
     }
     fn button(&self, i: usize) -> Rect {
         let right = self.card.origin.x + self.card.size.x;
+        let step = if self.card.size.x < 315. { 25. } else { 30. };
         Rect::xywh(
-            right - 34. - (5 - i) as f32 * 30.,
-            self.card.origin.y + 6.,
-            27.,
-            27.,
+            right - 6. - (6 - i) as f32 * step,
+            self.card.origin.y + 7.,
+            step - 2.,
+            28.,
         )
     }
 }
@@ -217,6 +221,13 @@ pub(super) fn click(state: &mut EditorState, full: Rect, p: P) -> bool {
             }
             _ => view.open = false,
         }
+    } else if !cad.part.open
+        && v.define().contains(p)
+        && cad
+            .board(state)
+            .is_some_and(|b| matches!(b.plate(state), Ok(None)))
+    {
+        state.cad_part_input(None, op_editor_core::cad_2d::PartInput::Open, 0);
     } else if v.scene.contains(p) {
         let Some(m) = cad.board(state).and_then(|b| model(state, &b)) else {
             return true;
@@ -241,9 +252,34 @@ const ICONS: [&str; 6] = [
     "M6 5l8 7-8 7M18 5v14",
     "M5 10l7-6 7 6M12 4v16M4 20h16",
     "M4 5h16v14H4zM8 9h8v6H8z",
-    "M3 15L15 3l6 6L9 21zM7 11l3 3M11 7l2 2M15 3l3 3",
-    "M6 6l12 12M6 18L18 6",
+    chrome::RULER,
+    chrome::CLOSE,
 ];
+
+pub(super) fn contains(full: Rect, cad: &CadSession, p: P) -> bool {
+    Viewport::layout(full, cad).is_some_and(|v| v.card.contains(p))
+}
+
+pub(super) fn hint_at(
+    full: Rect,
+    cad: &CadSession,
+    p: P,
+) -> Option<(&'static str, Rect, Option<&'static str>)> {
+    let v = Viewport::layout(full, cad)?;
+    [
+        "cad.turnLeft",
+        "cad.turnRight",
+        "cad.tilt",
+        "cad.topView",
+        "cad.centerGap",
+        "common.close",
+    ]
+    .into_iter()
+    .enumerate()
+    .find(|(i, _)| v.button(*i).contains(p))
+    .map(|(i, key)| (key, v.button(i), (i == 5).then_some("F6")))
+}
+
 fn details(
     cx: &mut PaintCx<'_>,
     state: &EditorState,
@@ -315,64 +351,151 @@ pub(super) fn paint(
     let tr = |key| translate(&state.editor_ui, key);
     let card = v.card;
     let width = card.size.x;
-    cx.backend.fill_round_rect(card, 12., t.popover);
-    cx.backend.stroke_round_rect(card, 12., t.border, 1.);
-    label(
+    chrome::card(cx, card, t);
+    let primary = chrome::accent(t);
+    let start = if width >= 324. {
+        chrome::icon(
+            cx,
+            card.origin + P::new(22., 21.),
+            chrome::CUBE,
+            19.,
+            t.foreground,
+        );
+        38.
+    } else {
+        12.
+    };
+    chrome::heading(
         cx,
-        card.origin + P::new((width - 185.) * 0.5, 20.),
-        width - 195.,
+        card.origin + P::new(start, 21.),
+        v.button(0).origin.x - card.origin.x - start - 2.,
         tr("cad.preview3d"),
         t.foreground,
     );
     for (i, icon) in ICONS.iter().enumerate() {
         let r = v.button(i);
-        let selected = i == 4 && cad.view.measure;
+        let selected = (i == 4 && cad.view.measure) || (i == 3 && cad.view.pitch == 0.);
         let hover = cad.pointer.is_some_and(|p| r.contains(P::from_array(p)));
         if selected || hover {
-            cx.backend
-                .fill_round_rect(r, 6., if selected { t.primary } else { t.button_hover });
+            cx.backend.fill_round_rect(
+                r,
+                6.,
+                if selected {
+                    t.row_selected_primary
+                } else {
+                    t.button_hover
+                },
+            );
         }
-        cx.backend.stroke_svg_path(
+        chrome::icon(
+            cx,
+            r.origin + r.size * 0.5,
             icon,
-            r.origin + P::splat(4.),
-            19.,
-            if selected {
-                t.primary_foreground
-            } else {
-                t.foreground
-            },
-            1.6,
+            18.,
+            if selected { primary } else { t.foreground },
         );
     }
     let r = v.scene;
     let middle = r.origin + r.size * 0.5;
+    let background = if t.background.r > 0.5 {
+        Color::rgb_u8(234, 242, 252)
+    } else {
+        Color::rgb_u8(27, 36, 51)
+    };
+    cx.backend.fill_round_rect(r, 8., background);
+    let dot = primary.with_alpha(0.20);
+    for row in 0..(r.size.y / 16.) as usize {
+        for col in 0..(r.size.x / 16.) as usize {
+            let p = r.origin + P::new(col as f32, row as f32) * 16. + P::splat(10.);
+            cx.backend.fill_rect(
+                Rect {
+                    origin: p.round(),
+                    size: P::splat(1.),
+                },
+                dot,
+            );
+        }
+    }
     let Some(m) = model(state, &b) else {
         let hint = if matches!(b.plate(state), Ok(None)) {
             "cad.partFirst"
         } else {
             "cad.meshInvalid"
         };
-        label(cx, middle, r.size.x - 10., tr(hint), t.muted_foreground);
+        let color = if hint == "cad.partFirst" {
+            primary
+        } else {
+            t.destructive
+        };
+        chrome::icon(cx, middle - P::Y * 12., chrome::CUBE, 24., color);
+        label(
+            cx,
+            middle + P::Y * 16.,
+            r.size.x - 10.,
+            tr(hint),
+            t.foreground,
+        );
+        let button = v.define();
+        let mid = button.origin + button.size * 0.5;
+        if hint == "cad.partFirst" && !cad.part.open {
+            cx.backend.fill_round_rect(button, 7., t.primary);
+            label(
+                cx,
+                mid,
+                button.size.x - 8.,
+                &format!("{}    F4", tr("cad.part")),
+                t.primary_foreground,
+            );
+        } else if cad.part.open {
+            label(
+                cx,
+                mid,
+                button.size.x - 8.,
+                tr(super::part::prompt(cad).0),
+                t.muted_foreground,
+            );
+        }
         return;
     };
     let scene = scene(&m, cad, r, &state.selection.anchor);
     let camera = scene.camera;
-    let background = if t.background.r > 0.5 {
-        Color::rgb_u8(234, 241, 249)
-    } else {
-        Color::rgb_u8(24, 31, 44)
-    };
-    cx.backend.fill_round_rect(r, 8., background);
     cx.backend.draw_scene_3d(r, Arc::new(scene));
     let info = details(cx, state, cad, &m, r, &camera);
     let pos = |dy| P::new(middle.x, r.origin.y + r.size.y + dy);
-    label(cx, pos(16.), width - 18., &info, t.foreground);
-    let stats = format!(
-        "{} mm²    {} mm³",
-        number(m.part.area),
-        number(m.part.area * m.part.thickness)
-    );
-    label(cx, pos(36.), width - 18., &stats, t.muted_foreground);
+    let area = format!("{} mm²", number(m.part.area));
+    let volume = format!("{} mm³", number(m.part.area * m.part.thickness));
+    let step = (width - 12.) / 3.;
+    let columns = [
+        ("model3d.size", &info),
+        ("cad.area", &area),
+        ("cad.volume", &volume),
+    ];
+    if columns
+        .iter()
+        .all(|(_, v)| chrome::measure(cx, v) <= step - 12.)
+    {
+        for (i, (key, s)) in columns.iter().enumerate() {
+            let at = pos(17.) + P::X * (i as f32 - 1.) * step;
+            if i > 0 {
+                let edge = at.x - step * 0.5;
+                cx.backend
+                    .fill_rect(Rect::xywh(edge.round(), at.y - 5., 1., 30.), t.border);
+            }
+            label(cx, at, step - 6., tr(key), t.muted_foreground);
+            label(cx, at + P::Y * 20., step - 6., s, t.foreground);
+        }
+    } else {
+        // Keep the entire distance or opening readout on a dedicated row.
+        label(cx, pos(17.), width - 20., &info, primary);
+        label(
+            cx,
+            pos(37.),
+            width - 20.,
+            &format!("{area}     {volume}"),
+            t.foreground,
+        );
+    }
+    chrome::rule(cx, card, card.size.y - 41., t);
     let note = if cad.view.measure {
         tr("cad.centerGap").to_owned()
     } else {
@@ -388,5 +511,54 @@ pub(super) fn paint(
             },
         )
     };
-    label(cx, pos(56.), width - 18., &note, t.primary);
+    let color = if cad.view.measure {
+        primary
+    } else {
+        chrome::success(t)
+    };
+    let w = chrome::measure(cx, &note).min(width - 46.);
+    let at = pos(75.) - P::X * (w * 0.5 + 11.);
+    if cad.view.measure {
+        chrome::icon(cx, at, chrome::RULER, 18., color);
+    } else {
+        cx.backend.fill_oval(
+            Rect {
+                origin: at - P::splat(7.5),
+                size: P::splat(15.),
+            },
+            color,
+        );
+        chrome::icon(cx, at, chrome::CHECK, 13., t.popover);
+    }
+    chrome::left(cx, at + P::X * 16., w + 2., &note, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inspectors_clear_the_toolbar_and_each_other_after_resize() {
+        let mut cad = CadSession::new(&EditorState::starter());
+        cad.part.open = true;
+        cad.part.mode = op_editor_core::cad_2d::PartMode::Size;
+        cad.view.open = true;
+        for width in [500., 550., 568., 607., 608., 784., 1200.] {
+            let full = Rect::xywh(240., 40., width, 860.);
+            let part = super::super::part::region(full, &cad);
+            let top = super::super::Panel::layout(full).rect;
+            let v = Viewport::layout(full, &cad).unwrap();
+            assert!(part.origin.y > top.origin.y + top.size.y);
+            assert!(v.card.origin.y > top.origin.y + top.size.y);
+            assert!(
+                v.card.origin.x > part.origin.x + part.size.x
+                    || v.card.origin.y > part.origin.y + part.size.y
+            );
+            assert!(v.card.origin.y + v.card.size.y < full.origin.y + full.size.y - 110.);
+            for i in 0..6 {
+                let b = v.button(i);
+                assert!(v.card.contains(b.origin + b.size * 0.5));
+            }
+        }
+    }
 }

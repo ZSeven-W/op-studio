@@ -40,7 +40,7 @@ Backspace removes an unconfirmed vertex when the input is empty. When drawing
 a line, move near a perpendicular foot or a tangent point to snap to it.
 **G** shows a visual grid whose spacing adapts to zoom.
 
-Open the sliders menu near the fit button or use the following shortcuts.
+Open the sliders menu beside the chain button or use the following shortcuts.
 Select geometry by its outline. A completed edit takes one undo step.
 
 | Key | Operation | After choosing the object |
@@ -100,8 +100,9 @@ Neither operation writes to the document.
 
 ### Exchange and plotting
 
-**F2** opens the DXF and print sheet. Import creates a separate frame
-next to existing designs and can be undone in one step. Choose A3 or A4,
+Click the folder in the CAD toolbar or press **F2** to open the DXF and
+print sheet. Import creates a separate frame next to existing designs and
+can be undone in one step. Choose A3 or A4,
 orientation and the drawing-to-paper ratio, then save the PDF. Use the
 window button to specify two opposite corners in model space. Full plots
 that exceed the 10 mm paper margins at the chosen scale are rejected.
@@ -214,15 +215,21 @@ Hidden geometry is excluded. Objects inside blocks are read-only.
 
 ## Flat parts
 
-F4 opens the flat part panel. Click one outside contour, then click each
+Click the plate between the layers and cube buttons or press **F4** to
+open the flat part panel. Click one outside contour, then click each
 opening to include it. **A** selects all other editable closed shapes.
 Use it only if all of them should be cut. Enter the thickness and press
 Enter. One calibrated board can contain one linked part. Notes, other
 shapes and annotations are independent. Hidden linked contours continue to
 cut material. Locked or hidden members cannot be repositioned by a resize.
 
-Use these modes while the panel is open. Enter comma-separated values in
-mm and press Enter. The gray hint shows an example or the current size.
+Click a value to replace it. Tab advances to the next field. Press Enter
+or click Apply to commit all fields together. In Dimensions, editing only
+the thickness preserves the current width and height at full precision.
+Gray example values in the other modes are placeholders.
+
+For keyboard entry, select a mode and type a comma-separated sequence
+in millimeters. Press Enter to apply it.
 
 | Key | Input | Meaning |
 | --- | --- | --- |
@@ -258,8 +265,9 @@ limits, kerf compensation or tool paths are assumed.
 ### Check the solid
 
 1. Open [linked-panel.op](examples/linked-panel.op) and enter CAD.
-   **F6** toggles the preview. Its controls turn the part left and
-   right, change the tilt, toggle the top view, measure and close.
+   The cube on the CAD toolbar or **F6** toggles the preview. Its controls
+   turn the part left and right, change the tilt, toggle the top view,
+   measure and close.
 2. In top view, enable the ruler and click the centers of the two lower
    holes from left to right. Expect 68 mm. Pick another pair for a new
    measurement. For noncircular openings the reference is the center of

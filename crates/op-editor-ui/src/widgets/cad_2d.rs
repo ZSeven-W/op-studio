@@ -7,6 +7,7 @@ use op_editor_core::cad_2d::{CadTool, Edit, Point};
 use op_editor_core::{EditorState, Tool};
 
 mod annotations;
+use super::cad_chrome as chrome;
 mod files;
 mod layers;
 mod part;
@@ -33,7 +34,7 @@ enum Button {
     Exit,
 }
 
-const ITEMS: [(Button, &str, &str); 13] = [
+const ITEMS: [(Button, &str, &str); 16] = [
     (
         Button::Tool(CadTool::Select),
         "toolbar.select",
@@ -80,17 +81,16 @@ const ITEMS: [(Button, &str, &str); 13] = [
         "menu.edit",
         "M3 5h18M3 12h18M3 19h18M8 3v4M16 10v4M11 17v4",
     ),
-    (
-        Button::Part,
-        "cad.part",
-        "M3 7l13-4 5 5-13 4zM3 7v7l5 6 13-4V8M8 12v8M10 7.5l3-1",
-    ),
+    (Button::Files, "cad.files", chrome::FOLDER),
+    (Button::Layers, "layers.title", chrome::LAYERS),
+    (Button::Part, "cad.part", chrome::PART),
+    (Button::Preview, "cad.preview3d", chrome::CUBE),
     (
         Button::Fit,
         "statusbar.focusContent",
         "M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M8 9h8v6H8z",
     ),
-    (Button::Exit, "common.close", "M6 6l12 12M6 18L18 6"),
+    (Button::Exit, "common.close", chrome::CLOSE),
 ];
 
 const COMMANDS: &[(Button, &str, &str)] = &[
@@ -127,9 +127,6 @@ const COMMANDS: &[(Button, &str, &str)] = &[
         "cad.chamfer",
         "H",
     ),
-    (Button::Grid, "cad.grid", "G"),
-    (Button::Layers, "layers.title", "Y"),
-    (Button::Files, "cad.files", "F2"),
     (Button::Tool(CadTool::Text), "toolbar.text", "N"),
     (Button::Tool(CadTool::Fill), "fill.title", "U"),
     (Button::Tool(CadTool::Block), "cad.block", "B"),
@@ -175,6 +172,9 @@ const COMMANDS: &[(Button, &str, &str)] = &[
         "cad.inspect",
         "/",
     ),
+    (Button::Grid, "cad.grid", "G"),
+    (Button::Layers, "layers.title", "Y"),
+    (Button::Files, "cad.files", "F2"),
     (Button::Part, "cad.part", "F4"),
     (Button::Preview, "cad.preview3d", "F6"),
 ];
@@ -197,18 +197,20 @@ struct Panel {
     step: f32,
     title: f32,
     columns: usize,
+    gap: f32,
 }
 
 impl Panel {
     fn layout(full: Rect) -> Self {
-        let w = (full.size.x - 80.).clamp(1., 488.);
-        let title = if w >= 432. { 60. } else { 0. };
+        let w = (full.size.x - 80.).clamp(1., 656.);
+        let title = if w >= 600. { 64. } else { 0. };
         let left = full.origin.x + 64. + ((full.size.x - 80. - w) * 0.5).max(0.);
-        let columns = if w < ITEMS.len() as f32 * 29. {
+        let columns = if w < ITEMS.len() as f32 * 29. + 12. {
             ITEMS.len().div_ceil(2)
         } else {
             ITEMS.len()
         };
+        let gap = if w >= 524. { 12. } else { 0. };
         let rect = Rect::xywh(
             left,
             full.origin.y + 12.,
@@ -219,29 +221,43 @@ impl Panel {
             rect,
             title,
             columns,
-            step: (w - title - 12.).max(1.) / columns as f32,
+            gap,
+            step: (w - title - 12. - 3. * gap).max(1.) / columns as f32,
         }
     }
     fn button(&self, i: usize) -> Rect {
         let pos = self.rect.origin
             + P::new(
-                6. + self.title + (i % self.columns) as f32 * self.step,
+                6. + self.title
+                    + (i % self.columns) as f32 * self.step
+                    + self.gap * self.breaks_before(i) as f32,
                 6. + (i / self.columns) as f32 * 36.,
             );
         Rect::xywh(pos.x + 1., pos.y, (self.step - 2.).max(1.), 32.)
     }
+    fn breaks_before(&self, i: usize) -> usize {
+        [6, 10, 15].into_iter().filter(|&b| i >= b).count()
+    }
     fn popover(&self) -> Rect {
         let r = self.rect;
         let h = COMMANDS.len().div_ceil(2) as f32 * 33. + 12.;
-        Rect::xywh(r.origin.x, r.origin.y + r.size.y + 4., r.size.x, h)
+        let w = r.size.x.min(488.);
+        Rect::xywh(
+            r.origin.x + (r.size.x - w) * 0.5,
+            r.origin.y + r.size.y + 6.,
+            w,
+            h,
+        )
     }
     fn item(&self, i: usize) -> Rect {
         let r = self.popover();
-        let w = (r.size.x - 12.) / 2.;
+        // Editing and drawing on the left, dimensions and view controls on the right.
+        let rows = COMMANDS.len().div_ceil(2);
+        let w = (r.size.x - 12.) * 0.5;
         Rect::xywh(
-            r.origin.x + 6. + (i % 2) as f32 * w,
-            r.origin.y + 6. + (i / 2) as f32 * 33.,
-            w,
+            r.origin.x + 8. + (i / rows) as f32 * w,
+            r.origin.y + 6. + (i % rows) as f32 * 33.,
+            w - 4.,
             32.,
         )
     }
@@ -250,9 +266,34 @@ impl Panel {
     }
 }
 
-pub(super) fn hint_at(full: Rect, p: P) -> Option<(&'static str, Rect)> {
+pub(super) fn hint_at(
+    full: Rect,
+    p: P,
+    cad: &op_editor_core::cad_2d::CadSession,
+) -> Option<(&'static str, Rect, Option<&'static str>)> {
     let panel = Panel::layout(full);
-    panel.hit(p).map(|i| (ITEMS[i].1, panel.button(i)))
+    if let Some(i) = panel.hit(p) {
+        let (button, key, _) = ITEMS[i];
+        let shortcut = match button {
+            Button::Tool(CadTool::Select) => Some("V"),
+            Button::Tool(CadTool::Line) => Some("L"),
+            Button::Tool(CadTool::Rectangle) => Some("R"),
+            Button::Tool(CadTool::Circle) => Some("C"),
+            Button::Tool(CadTool::Arc) => Some("A"),
+            Button::Tool(CadTool::Polyline) => Some("P"),
+            Button::Snap => Some("F3"),
+            Button::Ortho => Some("F8"),
+            _ => COMMANDS
+                .iter()
+                .find(|(b, _, _)| *b == button)
+                .map(|(_, _, s)| *s),
+        };
+        return Some((key, panel.button(i), shortcut));
+    }
+    if cad.output.open || cad.layer_page.is_some() || cad.menu {
+        return None;
+    }
+    preview::hint_at(full, cad, p).or_else(|| part::hint_at(full, cad, p))
 }
 
 pub fn drawing_cursor(state: &EditorState, p: P, w: f32, h: f32) -> bool {
@@ -261,7 +302,9 @@ pub fn drawing_cursor(state: &EditorState, p: P, w: f32, h: f32) -> bool {
     }
     let full = canvas::canvas_rect(state, w, h);
     full.contains(p)
-        && !state.cad.as_ref().is_some_and(|s| s.menu)
+        && !state.cad.as_ref().is_some_and(|s| {
+            s.menu || s.output.open || s.layer_page.is_some() || preview::contains(full, s, p)
+        })
         && !Panel::layout(full).rect.contains(p)
         && !canvas::toolbar_rect_for(state).contains(p)
         && !canvas::status_bar_rect(state, w, h).is_some_and(|r| r.contains(p))
@@ -289,7 +332,7 @@ fn pointer(state: &EditorState, full: Rect) -> Option<Point> {
         return None;
     }
     let p = P::from_array(cad.pointer?);
-    (full.contains(p) && !Panel::layout(full).rect.contains(p))
+    (full.contains(p) && !Panel::layout(full).rect.contains(p) && !preview::contains(full, cad, p))
         .then(|| canvas::canvas_doc_point_unclamped(state, p.x, p.y).as_dvec2())
 }
 
@@ -361,6 +404,9 @@ fn activate(state: &mut EditorState, action: Button, full: Rect) {
         }
         Button::Preview => {
             cad.menu = false;
+            cad.layer_page = None;
+            cad.output.open = false;
+            cad.output.report_page = None;
             cad.view.open = !cad.view.open;
         }
         Button::Snap => cad.snapping = !cad.snapping,
@@ -517,4 +563,44 @@ pub fn key(host: &mut impl HostInteractionSurface, key: &str) -> bool {
     }
     host.host_mark_dirty();
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use op_editor_core::cad_2d::CadSession;
+
+    #[test]
+    fn toolbar_wrap_keeps_every_button_and_shortcut_reachable() {
+        let cad = CadSession::new(&EditorState::starter());
+        for width in [360., 540., 568., 680., 1200.] {
+            let full = Rect::xywh(240., 40., width, 860.);
+            let panel = Panel::layout(full);
+            for (i, (button, key, _)) in ITEMS.iter().enumerate() {
+                let r = panel.button(i);
+                let center = r.origin + r.size * 0.5;
+                assert!(panel.rect.contains(center));
+                assert_eq!(panel.hit(center), Some(i));
+                let (title, _, shortcut) = hint_at(full, center, &cad).unwrap();
+                assert_eq!(*key, title);
+                if matches!(
+                    button,
+                    Button::Files | Button::Layers | Button::Part | Button::Preview
+                ) {
+                    assert!(shortcut.is_some());
+                }
+            }
+            for i in 0..COMMANDS.len() {
+                let item = panel.item(i);
+                let p = item.origin + item.size * 0.5;
+                assert!(panel.popover().contains(p));
+                assert_eq!(
+                    (0..COMMANDS.len())
+                        .filter(|&j| panel.item(j).contains(p))
+                        .count(),
+                    1
+                );
+            }
+        }
+    }
 }

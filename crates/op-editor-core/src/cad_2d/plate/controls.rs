@@ -24,12 +24,16 @@ pub struct PartPanel {
     pub picks: Vec<NodeId>,
     pub input: String,
     pub selected: NodeId,
+    /// None keeps the original comma-separated keyboard command active.
+    pub focus: Option<usize>,
+    pub select_all: bool,
 }
 
 #[derive(Debug, Clone)]
 pub enum PartInput {
     Open,
     Mode(PartMode),
+    Focus(usize),
     Pick(Point),
     All,
     Remove,
@@ -100,11 +104,77 @@ impl PartPanel {
             PartMode::Unlink => "",
         }
     }
+    fn reset_fields(&mut self) {
+        self.input.clear();
+        self.focus = None;
+        self.select_all = false;
+    }
+
+    pub fn next_field(&self) -> usize {
+        let count = self.fields().split(',').count();
+        match self.focus {
+            Some(i) => (i + 1) % count,
+            None if self.input.is_empty() => 0,
+            None => self.input.split(',').count() % count,
+        }
+    }
+
+    fn focus_field(&mut self, i: usize) {
+        let count = self.fields().split(',').count();
+        if self.mode == PartMode::Unlink || i >= count {
+            return;
+        }
+        // Empty fields remain empty. Placeholder examples are never submitted.
+        while self.input.split(',').count() < count {
+            self.input.push(',');
+        }
+        self.focus = Some(i);
+        self.select_all = true;
+    }
+
+    fn change_field(&mut self, ch: Option<char>) {
+        let Some(i) = self.focus else { return };
+        let count = self.fields().split(',').count();
+        let mut fields: Vec<_> = self.input.splitn(count, ',').collect();
+        if i >= fields.len() {
+            return;
+        }
+        let mut value = if self.select_all {
+            String::new()
+        } else {
+            fields[i].to_owned()
+        };
+        if let Some(c) = ch {
+            value.push(c);
+        } else {
+            value.pop();
+        }
+        fields[i] = &value;
+        self.input = fields.join(",");
+        self.select_all = false;
+    }
+
+    pub fn backspace(&mut self) {
+        if self.focus.is_some() {
+            self.change_field(None);
+        } else {
+            self.input.pop();
+        }
+    }
+
     pub fn enter_char(&mut self, c: char) -> bool {
-        if self.input.len() >= 100 || !matches!(c, '0'..='9' | '-' | '.' | ',' | '+') {
+        if self.mode == PartMode::Unlink || !matches!(c, '0'..='9' | '-' | '.' | ',' | '+') {
             return false;
         }
-        self.input.push(c);
+        if self.focus.is_some() && c == ',' {
+            self.focus_field(self.next_field());
+        } else if self.input.len() >= 100 && !self.select_all {
+            return false;
+        } else if self.focus.is_some() {
+            self.change_field(Some(c));
+        } else {
+            self.input.push(c);
+        }
         true
     }
 }
@@ -136,15 +206,26 @@ impl CadSession {
         }
         let panel = &mut self.part;
         let edit = match event {
+            PartInput::Focus(i) => {
+                if panel.mode == PartMode::Size && panel.input.is_empty() {
+                    if let Some(plate) = b.plate(state)? {
+                        // Preserve full precision for dimensions the user did not edit.
+                        let size = plate.size();
+                        panel.input = format!("{},{},{}", size.x, size.y, plate.thickness);
+                    }
+                }
+                panel.focus_field(i);
+                return Ok(());
+            }
             PartInput::Mode(mode) => {
-                panel.input.clear();
+                panel.reset_fields();
                 panel.mode = mode;
                 return Ok(());
             }
             PartInput::Clear => {
                 panel.picks.clear();
                 panel.selected = NodeId::NONE;
-                panel.input.clear();
+                panel.reset_fields();
                 state.clear_selection();
                 return Ok(());
             }
@@ -198,7 +279,7 @@ impl CadSession {
             self.view.open = panel.mode == PartMode::Define;
         }
         panel.selected = NodeId::NONE;
-        panel.input.clear();
+        panel.reset_fields();
         panel.picks.clear();
         if matches!(
             panel.mode,
