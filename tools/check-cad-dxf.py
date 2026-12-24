@@ -64,7 +64,12 @@ def furniture():
     m.add_blockref("Drawer", (22, 1), dxfattribs={
         "layer": "FIXTURE", "xscale": -1, "row_count": 3, "row_spacing": 6,
     })
-    m.add_aligned_dim(p1=(2, 1), p2=(22, 6), distance=2).render()
+    # ezdxf 1.4.2 builds a rotated linear dimension for add_aligned_dim.
+    # Keep its picture and explicitly exercise the aligned DXF subtype.
+    dim = m.add_aligned_dim(p1=(2, 1), p2=(22, 6), distance=2)
+    dim.render()
+    dim.dimension.dxf.dimtype = 33
+    dim.dimension.dxf.discard("angle")
     return doc
 
 
@@ -139,7 +144,14 @@ def verify(case, path, report):
         assert kinds == dict(CIRCLE=3, LWPOLYLINE=3, DIMENSION=1)
         for c, y in zip(circles, (3.5, 9.5, 15.5)):
             close(c, (19 * 25.4, y * 25.4, 0.125 * 25.4))
-        close([dims[0].get_measurement()], [math.hypot(20, 5) * 25.4])
+        # get_measurement() in ezdxf 1.4.2 projects onto the default X axis
+        # when group 50 is absent. An aligned measurement uses both points.
+        dim = dims[0]
+        assert dim.dimtype == 1
+        expected = math.hypot(20, 5) * 25.4
+        close([dim.dxf.defpoint2.distance(dim.dxf.defpoint3)], [expected])
+        labels = [e.dxf.text for e in dim.virtual_entities() if e.dxftype() == "TEXT"]
+        assert len(labels) == 1 and abs(float(labels[0]) - expected) < 0.00051
     elif case == "machining":
         assert kinds == dict(CIRCLE=2, LWPOLYLINE=1)
         vertices = m.query("LWPOLYLINE").first.get_points("xyb")

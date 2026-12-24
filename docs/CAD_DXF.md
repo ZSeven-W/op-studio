@@ -95,6 +95,11 @@ cargo test --locked -p op-editor-core --lib cad_2d
 | partial | One usable line and six skipped records with grouped reasons |
 | grid-1000, grid-10000 | Optional stress drawings. Verify every center and radius. Timings include process startup and file I/O. |
 
+When checking aligned dimensions in ezdxf 1.4.2, measure the distance
+between the extension origins. Its generic measurement helper can return
+the horizontal projection when the angle is absent. The fixture also checks
+the displayed value. See Autodesk's [aligned dimension group codes](https://help.autodesk.com/cloudhelp/2024/ENU/AutoCAD-DXF/files/GUID-7A123D5D-AC98-4A9A-A8CF-1A7EF5030418.htm).
+
 To exercise the desktop or web editor, import `mechanical/source.dxf`.
 Close the report and press **M**. Enter each coordinate pair followed by
 Enter. Pick the lower right hole at `86.5,10`, set the base to `84,10` and
