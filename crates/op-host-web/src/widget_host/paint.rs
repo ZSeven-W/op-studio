@@ -55,6 +55,12 @@ impl WidgetHost {
         viewport_height: f32,
     ) {
         self.image_input_geometry = None;
+        self.editor_state.tick_connection_navigation(self.now_ms);
+        op_editor_ui::widgets::menu_bounds::resize(
+            &mut self.editor_state,
+            viewport_width,
+            viewport_height,
+        );
         let _shader_frame = op_editor_ui::shader_clock::begin_frame(self.now_ms);
         // Rotate the transcript-cache owner if the active chat session changed,
         // BEFORE any resolve stores under it (mirrors native paint).
@@ -628,7 +634,8 @@ impl WidgetHost {
                 .preview
                 .as_ref()
                 .is_some_and(|session| session.transition_active());
-            let preview_wake_pending = self.preview_wake_deadline_ms().is_some();
+            let preview_wake_pending = self.preview_wake_deadline_ms().is_some()
+                || self.editor_state.editor_ui.prototype.navigation.is_some();
             if crate::preview_pump::needs_next_paint(
                 mode_animating,
                 screen_animating,

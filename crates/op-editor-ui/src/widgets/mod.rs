@@ -61,6 +61,7 @@ mod layer_panel_walkers;
 pub mod layer_split_flow;
 #[cfg(test)]
 mod layer_split_tests;
+pub mod menu_bounds;
 pub mod path_anchor_context_menu;
 pub mod prompt_center_panel;
 pub use home_surface::{home_enter, HomeEnterBlock, HomeLayout, HomeSurface, HOME_TOPBAR_H};
@@ -405,6 +406,7 @@ pub(crate) mod ai_chat_transcript_tools;
 mod ai_chat_workspace_copy;
 pub mod align_toolbar;
 pub mod color_picker;
+mod comment_author;
 pub mod comment_flow;
 pub mod comment_pins;
 pub mod comment_popover;
@@ -468,17 +470,23 @@ pub mod mobile_chrome;
 mod mobile_layout_tests;
 pub mod mobile_more_panel;
 pub mod motion_timeline;
+pub mod motion_timeline_add;
 pub mod motion_timeline_audio;
 pub mod motion_timeline_flow;
+pub mod motion_timeline_header;
 pub mod motion_timeline_layout;
+pub mod motion_timeline_menu;
 pub mod motion_timeline_paint;
+pub mod motion_timeline_range;
 pub(crate) mod motion_timeline_rows;
+pub mod motion_timeline_video;
 pub mod overlay_hover_flow;
 pub mod overlay_press_flow;
 pub mod page_organizer;
 pub mod property_panel_color_variables;
 #[cfg(test)]
 mod property_panel_color_variables_tests;
+pub mod relative_time;
 pub mod save_name_dialog;
 pub(crate) mod settings_form;
 pub mod shape_picker;
@@ -510,6 +518,7 @@ pub mod variables_panel_flow;
 pub mod variables_panel_geometry_flow;
 pub mod variables_preset_flow;
 mod variables_preset_menu;
+pub mod video_frames;
 
 // Test-support: shared RenderBackend stubs (never ships in non-test builds).
 #[cfg(test)]

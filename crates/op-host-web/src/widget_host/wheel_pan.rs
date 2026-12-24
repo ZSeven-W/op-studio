@@ -157,6 +157,17 @@ impl WidgetHost {
         }
         self.last_viewport_w = viewport_width;
         // Studio Home is a takeover: its overlays and page own every wheel.
+        if op_editor_ui::widgets::canvas_prototype_connections::wheel(
+            &mut self.editor_state,
+            &self.layout_scene,
+            op_editor_ui::Point2D::new(viewport_width, viewport_height),
+            op_editor_ui::Point2D::new(x, y),
+            delta_y,
+            self.now_ms,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if let Some(scrolled) = self.wheel_home(x, y, delta_y, viewport_width, viewport_height) {
             return scrolled;
         }
@@ -175,6 +186,14 @@ impl WidgetHost {
             return self.zoom_canvas_at(x, y, viewport_width, viewport_height, canvas_delta_y);
         }
         self.last_viewport_h = viewport_height;
+        if op_editor_ui::widgets::menu_bounds::wheel(
+            &mut self.editor_state,
+            op_editor_ui::Point2D::new(x, y),
+            delta_y,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         use op_editor_ui::widgets::host_scroll_slides_bridge::ScrollHostExt;
         if self.try_scroll_missing_fonts_picker_shared(
             x,
@@ -186,6 +205,9 @@ impl WidgetHost {
             return true;
         }
         if self.try_scroll_html_import_diagnostics(x, y, delta_y, viewport_width, viewport_height) {
+            return true;
+        }
+        if self.try_scroll_comment_popover(x, y, delta_y) {
             return true;
         }
         if self.try_scroll_settings_font_picker(x, y, delta_y, viewport_width, viewport_height) {
@@ -292,11 +314,22 @@ impl WidgetHost {
         if let Some(scrolled) = self.wheel_home(x, y, dy, viewport_width, viewport_height) {
             return scrolled;
         }
+        if op_editor_ui::widgets::menu_bounds::wheel(
+            &mut self.editor_state,
+            op_editor_ui::Point2D::new(x, y),
+            dy,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         use op_editor_ui::widgets::host_scroll_slides_bridge::ScrollHostExt;
         if self.try_scroll_missing_fonts_picker_shared(x, y, dy, viewport_width, viewport_height) {
             return true;
         }
         if self.try_scroll_html_import_diagnostics(x, y, dy, viewport_width, viewport_height) {
+            return true;
+        }
+        if self.try_scroll_comment_popover(x, y, dy) {
             return true;
         }
         self.last_viewport_w = viewport_width;

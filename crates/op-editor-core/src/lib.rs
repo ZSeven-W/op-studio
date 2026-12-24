@@ -70,6 +70,7 @@ mod command_root_replace;
 pub mod command_style_replace;
 pub mod comment_ui;
 pub mod comments;
+mod comments_merge;
 mod component_backing;
 pub mod component_browser_state;
 pub mod component_recognition;
@@ -147,6 +148,7 @@ pub mod motion_export;
 pub mod motion_keyframe_edit;
 pub mod motion_panel_edit;
 pub mod motion_presets;
+pub mod motion_spring;
 pub mod motion_summary;
 pub mod motion_timeline_drag;
 pub mod motion_timeline_edit;
@@ -201,7 +203,11 @@ pub mod tracked_doc;
 pub mod user_scene_templates;
 mod value_merge;
 pub mod variant_wire;
+pub mod video_edit;
+pub mod video_import;
 pub mod video_node_props;
+pub mod video_range;
+pub mod video_tracks;
 pub mod web_assets;
 
 /// Tight source-coordinate bounds for an SVG path-data string.

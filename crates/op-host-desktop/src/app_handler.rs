@@ -145,7 +145,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         #[cfg(target_os = "windows")]
         {
             use winit::platform::windows::{Color, CornerPreference, WindowAttributesExtWindows};
-            attrs = attrs
+            attrs = crate::windows_icon::with_app_icon(attrs)
                 .with_corner_preference(CornerPreference::Round)
                 .with_border_color(Some(Color::from_rgb(0x31, 0x31, 0x31)));
         }
@@ -446,7 +446,9 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
                     self.request_redraw(true);
                 }
             }
-            DesktopEvent::ImageDecodeReady | DesktopEvent::AudioReady => {
+            DesktopEvent::ImageDecodeReady
+            | DesktopEvent::AudioReady
+            | DesktopEvent::VideoReady => {
                 self.request_redraw(true);
             }
             DesktopEvent::ForwardedFileReady => {

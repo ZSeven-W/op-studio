@@ -99,6 +99,7 @@ accesskit = "0.24"
 # old shell-core `Document`.
 op-editor-core = { path = "../op-editor-core" }
 op-audio = { path = "../op-audio" }
+op-video = { path = "../op-video" }
 # Transport-free host state machines shared with web/native hosts.
 op-editor-host-core = { path = "../op-editor-host-core" }
 # Shared `~/.openpencil` well-known paths used by CLI and desktop discovery.
@@ -350,3 +351,7 @@ wl-clipboard-rs = "0.9"
 
 [dev-dependencies]
 static_assertions = "1"
+
+# Embeds the icon + version details in the Windows executable (`build.rs`).
+[build-dependencies]
+winresource = { version = "0.1.34", default-features = false }

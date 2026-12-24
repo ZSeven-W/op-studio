@@ -152,7 +152,9 @@ impl WidgetHostNative {
         let layer_rect = self.layers_content_rect(viewport_w, viewport_h);
         let panel = self.layer_panel();
         let hit = panel.hit_test(layer_rect, Point2D::new(x, y));
-        match press_flow::open_layer_context_menu(&mut self.editor_state, hit, x, y) {
+        let result = press_flow::open_layer_context_menu(&mut self.editor_state, hit, x, y);
+        op_editor_ui::widgets::menu_bounds::resize(&mut self.editor_state, viewport_w, viewport_h);
+        match result {
             LayerContextMenuPress::Opened | LayerContextMenuPress::Dismissed => true,
             // Right-press on blank chrome — blur inputs like a left press.
             LayerContextMenuPress::Missed => self.blur_text_inputs_on_blank_press() || cancelled,
@@ -292,6 +294,16 @@ impl WidgetHostNative {
             return true;
         }
         // Blur-commit rename + text-edit; track to repaint on click.
+        if op_editor_ui::widgets::canvas_prototype_connections::press_editor(
+            &mut self.editor_state,
+            &self.layout_scene,
+            op_editor_ui::Point2D::new(viewport_width, viewport_height),
+            op_editor_ui::Point2D::new(x, y),
+            self.now_ms,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         let rename_mutation =
             self.editor_state
                 .ui

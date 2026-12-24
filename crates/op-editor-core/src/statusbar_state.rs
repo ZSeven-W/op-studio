@@ -17,12 +17,11 @@ pub enum StatusBarButton {
     ZoomOut,
     /// Plus — zooms the canvas in one step.
     ZoomIn,
-    /// Film — opens or closes the motion timeline.
-    Timeline,
     Connections,
     ConnectionMenu,
     ShowJumps,
-    ShowNotes,
+    ShowRelationships,
+    ShowElements,
     ScaleFlowLabels,
     ShowAll,
     HideAll,

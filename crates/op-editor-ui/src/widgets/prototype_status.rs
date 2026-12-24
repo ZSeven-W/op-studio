@@ -5,10 +5,11 @@ use op_editor_core::{EditorState, StatusBarButton as Button};
 pub(super) const CONNECTION_WIDTH: f32 = 54.;
 const MENU_WIDTH: f32 = 208.;
 const ROW_HEIGHT: f32 = 30.;
-const MENU_HEIGHT: f32 = ROW_HEIGHT * ACTIONS.len() as f32 + 14.;
-const ACTIONS: [Button; 5] = [
+const MENU_HEIGHT: f32 = ROW_HEIGHT * ACTIONS.len() as f32 + 20.;
+const ACTIONS: [Button; 6] = [
     Button::ShowJumps,
-    Button::ShowNotes,
+    Button::ShowRelationships,
+    Button::ShowElements,
     Button::ScaleFlowLabels,
     Button::ShowAll,
     Button::HideAll,
@@ -22,7 +23,7 @@ pub(super) struct ConnectionControls {
 }
 
 fn centers(rect: Rect) -> [Point2D; 2] {
-    let left = StatusBar::timeline_x(rect) - CONNECTION_WIDTH;
+    let left = rect.origin.x + rect.size.x - 50.;
     let middle = rect.origin.y + rect.size.y / 2.;
     [
         Point2D::new(left + 7., middle),
@@ -40,7 +41,11 @@ fn menu(rect: Rect) -> Rect {
 }
 
 fn row(panel: Rect, index: usize) -> Rect {
-    let offset = if index >= 3 { 6. } else { 0. };
+    let offset = match index {
+        0..=2 => 0.,
+        3 => 6.,
+        _ => 12.,
+    };
     Rect::xywh(
         panel.origin.x + 4.,
         panel.origin.y + 4. + ROW_HEIGHT * index as f32 + offset,
@@ -50,11 +55,16 @@ fn row(panel: Rect, index: usize) -> Rect {
 }
 
 impl ConnectionControls {
+    /// Whether the pill carries the controls: the design editor does, where
+    /// the motion timeline could show too.
+    pub(super) fn available(state: &EditorState) -> bool {
+        !state.editor_ui.workspace.visible
+            && crate::widgets::host_canvas_geometry::motion_timeline_available(state)
+    }
+
     pub(super) fn for_editor(state: &EditorState) -> Option<Self> {
         let ui = &state.editor_ui;
-        if ui.workspace.visible
-            || !crate::widgets::host_canvas_geometry::motion_timeline_available(state)
-        {
+        if !Self::available(state) {
             return None;
         }
         Some(Self {
@@ -63,7 +73,8 @@ impl ConnectionControls {
             scale_labels: ui.scale_flow_labels,
             labels: [
                 "flow.jumps",
-                "flow.notes",
+                "flow.relationships",
+                "flow.element",
                 "flow.scaleLabels",
                 "flow.showAll",
                 "flow.hideAll",
@@ -139,15 +150,13 @@ impl ConnectionControls {
             Some(theme.popover),
             Some((theme.border, 1.)),
         );
-        cx.backend.fill_rect(
-            Rect::xywh(
-                panel.origin.x + 8.,
-                panel.origin.y + 3. * ROW_HEIGHT + 6.,
-                MENU_WIDTH - 16.,
-                1.,
-            ),
-            theme.border,
-        );
+        for index in [3, 4] {
+            let divider = row(panel, index).origin.y - 3.;
+            cx.backend.fill_rect(
+                Rect::xywh(panel.origin.x + 8., divider, MENU_WIDTH - 16., 1.),
+                theme.border,
+            );
+        }
         for (index, action) in ACTIONS.into_iter().enumerate() {
             let item = row(panel, index);
             if bar.hover == Some(action) {
@@ -155,18 +164,27 @@ impl ConnectionControls {
             }
             let left = item.origin.x;
             let middle = item.origin.y + ROW_HEIGHT / 2.;
-            if index < 2 {
-                let ink = if index == 0 {
-                    theme.primary
-                } else {
-                    crate::widgets::canvas_prototype_connections::NOTE
-                };
-                cx.backend
-                    .fill_oval(Rect::xywh(left + 10., middle - 4., 8., 8.), ink);
+            let note = crate::widgets::canvas_prototype_connections::NOTE;
+            let marker = match action {
+                Button::ShowJumps => Some((Icon::ArrowRight, theme.primary)),
+                Button::ShowRelationships => Some((Icon::Link, note)),
+                Button::ShowElements => Some((Icon::FileText, note)),
+                _ => None,
+            };
+            if let Some((icon, ink)) = marker {
+                draw_icon(
+                    cx.backend,
+                    icon,
+                    Point2D::new(left + 7., middle - 7.),
+                    14.,
+                    ink,
+                    1.7,
+                );
             }
             let checked = match action {
                 Button::ShowJumps => self.visibility.jumps,
-                Button::ShowNotes => self.visibility.notes,
+                Button::ShowRelationships => self.visibility.relationships,
+                Button::ShowElements => self.visibility.elements,
                 Button::ScaleFlowLabels => self.scale_labels,
                 _ => false,
             };
@@ -260,20 +278,16 @@ mod tests {
     use crate::widgets::host_canvas_geometry::status_bar_rect;
 
     #[test]
-    fn narrow_canvas_keeps_zoom_and_timeline_without_overlapping_controls() {
+    fn narrow_canvas_keeps_zoom_without_overlapping_controls() {
         let state = EditorState::new();
         let bar = StatusBar::for_editor(&state);
         let width = fitted_width(&state, 180.);
-        assert_eq!(width, STATUS_BAR_WIDTH + TIMELINE_SECTION_W);
+        assert_eq!(width, STATUS_BAR_WIDTH);
         let rect = Rect::xywh(0., 150., width, STATUS_BAR_HEIGHT);
         let (_, _, plus) = bar.glyph_x(rect);
         assert_eq!(
             bar.control_at(rect, Point2D::new(plus + 7., 166.)),
             Some(Button::ZoomIn)
-        );
-        assert_eq!(
-            bar.control_at(rect, Point2D::new(StatusBar::timeline_x(rect) + 7., 166.)),
-            Some(Button::Timeline)
         );
         assert!(bar.connection_hint(rect, centers(rect)[0]).is_none());
     }
@@ -308,19 +322,28 @@ mod tests {
             state.editor_ui.connection_visibility(),
             ConnectionVisibility {
                 jumps: false,
-                notes: true
+                relationships: true,
+                elements: true
             }
         );
         click(&mut state, item(1));
         assert_eq!(
             state.editor_ui.connection_visibility(),
-            ConnectionVisibility::NONE
+            ConnectionVisibility {
+                elements: true,
+                ..ConnectionVisibility::NONE
+            }
         );
         click(&mut state, item(2));
+        assert_eq!(
+            state.editor_ui.connection_visibility(),
+            ConnectionVisibility::NONE
+        );
+        click(&mut state, item(3));
         assert!(state.editor_ui.scale_flow_labels);
         assert!(state.editor_ui.prototype.menu_open);
         assert!(!state.editor_ui.prototype_connections_visible());
-        click(&mut state, item(3));
+        click(&mut state, item(4));
         assert_eq!(
             state.editor_ui.connection_visibility(),
             ConnectionVisibility::ALL
@@ -328,9 +351,9 @@ mod tests {
         assert!(!state.editor_ui.prototype.menu_open);
         click(&mut state, arrow);
         assert!(state.editor_ui.scale_flow_labels);
-        click(&mut state, item(2));
+        click(&mut state, item(3));
         assert!(!state.editor_ui.scale_flow_labels);
-        click(&mut state, item(4));
+        click(&mut state, item(5));
         assert!(!state.editor_ui.prototype_connections_visible());
         click(&mut state, arrow);
         click(&mut state, Point2D::new(20., 20.));

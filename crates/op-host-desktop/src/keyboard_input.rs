@@ -124,6 +124,20 @@ impl DesktopApp {
             {
                 consumed = self.host.apply_delete();
             }
+            Key::Named(NamedKey::Enter)
+                if self.shift_modifier
+                    && !self.zoom_modifier
+                    && self
+                        .host
+                        .editor_state()
+                        .ui
+                        .layer_rename
+                        .as_ref()
+                        .and_then(|draft| draft.note.as_ref())
+                        .is_some_and(|note| note.editing_description) =>
+            {
+                consumed = self.host.apply_input_paste("\n");
+            }
             Key::Named(NamedKey::Delete) if !self.zoom_modifier && !settings_focused => {
                 consumed = self.host.apply_delete();
             }
@@ -428,6 +442,9 @@ impl DesktopApp {
                     "p" => self.host.apply_set_tool(op_editor_core::Tool::Pen),
                     "y" => self.host.apply_set_tool(op_editor_core::Tool::Polygon),
                     "h" => self.host.apply_set_tool(op_editor_core::Tool::Hand),
+                    "c" if self.shift_modifier => {
+                        self.host.apply_toggle_comments_hidden();
+                    }
                     "c" => {
                         self.host.apply_toggle_comment_mode();
                     }

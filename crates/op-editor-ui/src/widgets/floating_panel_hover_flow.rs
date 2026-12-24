@@ -218,29 +218,29 @@ pub fn press_status_bar(
             StatusBarPressOutcome::Handled
         }
         StatusBarButton::ShowJumps
-        | StatusBarButton::ShowNotes
+        | StatusBarButton::ShowRelationships
+        | StatusBarButton::ShowElements
         | StatusBarButton::ShowAll
         | StatusBarButton::HideAll => {
             use op_editor_core::prototype::ConnectionVisibility;
             let mut visibility = state.editor_ui.connection_visibility();
             match btn {
                 StatusBarButton::ShowJumps => visibility.jumps = !visibility.jumps,
-                StatusBarButton::ShowNotes => visibility.notes = !visibility.notes,
+                StatusBarButton::ShowRelationships => {
+                    visibility.relationships = !visibility.relationships
+                }
+                StatusBarButton::ShowElements => visibility.elements = !visibility.elements,
                 StatusBarButton::ShowAll => visibility = ConnectionVisibility::ALL,
                 _ => visibility = ConnectionVisibility::NONE,
             }
             state.editor_ui.set_connection_visibility(visibility);
             state.editor_ui.prototype.menu_open =
-                matches!(btn, StatusBarButton::ShowJumps | StatusBarButton::ShowNotes);
+                !matches!(btn, StatusBarButton::ShowAll | StatusBarButton::HideAll);
             StatusBarPressOutcome::Handled
         }
         StatusBarButton::Search => StatusBarPressOutcome::ZoomToFit,
         StatusBarButton::ZoomOut => StatusBarPressOutcome::ZoomOut,
         StatusBarButton::ZoomIn => StatusBarPressOutcome::ZoomIn,
-        StatusBarButton::Timeline => {
-            state.toggle_motion_timeline();
-            StatusBarPressOutcome::Handled
-        }
     })
 }
 

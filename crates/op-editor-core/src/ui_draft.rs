@@ -256,16 +256,23 @@ pub struct PathAnchorMenuState {
     /// Index of the right-clicked anchor (or the anchor owning the
     /// right-clicked handle).
     pub anchor_index: usize,
-    /// Menu anchor in viewport coords (the right-click position).
+    /// Visible menu origin in viewport coordinates.
     pub x: f32,
     pub y: f32,
     /// Shared menu interaction state; `hover = None` means no row hovered.
-    pub menu: jian_widgets::components::menu::MenuState,
+    pub menu: crate::editor_ui_state::pickers::ContextMenuState,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteDraft {
+    pub other: jian_core::text_input::TextInputState,
+    pub editing_description: bool,
 }
 
 /// Inline rename in progress on a layer or page row.
 #[derive(Debug, Clone, PartialEq)]
 pub struct LayerRenameState {
+    pub note: Option<NoteDraft>,
     pub target: LayerContextTarget,
     pub input: jian_core::text_input::TextInputState,
 }

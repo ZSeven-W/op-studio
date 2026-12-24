@@ -73,6 +73,13 @@ pub fn apply_toolbar_panel_toggle(state: &mut EditorState, action: ToolbarAction
             op_editor_core::comment_ui::toggle_comment_mode(state);
             Some(true)
         }
+        ToolbarAction::ToggleCommentsHidden => {
+            op_editor_core::comment_ui::toggle_comments_hidden(state);
+            Some(true)
+        }
+        ToolbarAction::ToggleMotionTimeline => {
+            Some(crate::widgets::motion_timeline_flow::toggle(state))
+        }
         ToolbarAction::Create3d | ToolbarAction::Undo | ToolbarAction::Redo => None,
     }
 }

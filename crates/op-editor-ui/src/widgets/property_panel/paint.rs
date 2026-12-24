@@ -8,6 +8,7 @@
 use super::{action_wash_rect, PropertyPanel, PropertyPanelAction};
 use crate::widgets::button::paint_button_feedback_wash;
 use crate::widgets::property_panel_sections as sections;
+use crate::widgets::property_panel_video::VideoSection;
 use crate::widgets::{LayoutBox, LayoutCx, PaintCx, Widget, WidgetId};
 use crate::{Point2D, Rect};
 
@@ -268,7 +269,26 @@ impl Widget for PropertyPanel {
                 w,
             );
         }
-        if caps.image && self.snapshot.video.is_some() {
+        let video = VideoSection::of(&self.snapshot, self.density_scale > 1.0);
+        if caps.image && video == Some(VideoSection::Timeline) {
+            y = crate::widgets::property_panel_video::paint_timeline_section(
+                cx,
+                &self.theme,
+                self.locale,
+                x,
+                y,
+                w,
+            );
+        } else if caps.image && video == Some(VideoSection::PosterOnly) {
+            y = crate::widgets::property_panel_video::paint_poster_note(
+                cx,
+                &self.theme,
+                self.locale,
+                x,
+                y,
+                w,
+            );
+        } else if caps.image && video.is_some() {
             y = crate::widgets::property_panel_video::paint_video_section(
                 cx,
                 &self.theme,
@@ -392,16 +412,14 @@ impl Widget for PropertyPanel {
         }
         self.paint_action_feedback(cx, rect);
         // Effects "+" add-menu overlay.
-        if self.effect_add_picker_open {
-            if let Some(add_rect) = self.effect_add_button_rect(scrolled) {
-                crate::widgets::property_panel_effects::paint_effect_add_menu(
-                    cx,
-                    &self.theme,
-                    &self.labels,
-                    add_rect,
-                    self.effect_add_menu_hover,
-                );
-            }
+        if let Some(menu) = self.effect_add_menu_rect_logical(rect) {
+            crate::widgets::property_panel_effects::paint_effect_add_menu(
+                cx,
+                &self.theme,
+                &self.labels,
+                menu,
+                self.effect_add_menu_hover,
+            );
         }
         // Interactions section's dropdown menu.
         if caps.interactions && self.interaction_menu_open {

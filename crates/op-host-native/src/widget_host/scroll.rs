@@ -171,6 +171,17 @@ impl WidgetHostNative {
         if self.try_scroll_agent_model_menu(x, y, delta_y, viewport_width, viewport_height) {
             return true;
         }
+        if op_editor_ui::widgets::canvas_prototype_connections::wheel(
+            &mut self.editor_state,
+            &self.layout_scene,
+            op_editor_ui::Point2D::new(viewport_width, viewport_height),
+            op_editor_ui::Point2D::new(x, y),
+            delta_y,
+            self.now_ms,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if self.try_scroll_agent_preset_menu(x, y, delta_y, viewport_width, viewport_height) {
             return true;
         }
@@ -330,6 +341,14 @@ impl WidgetHostNative {
         viewport_height: f32,
         zoom_intent: bool,
     ) -> bool {
+        if op_editor_ui::widgets::menu_bounds::wheel(
+            &mut self.editor_state,
+            op_editor_ui::Point2D::new(x, y),
+            delta_y,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if self
             .hover_canvas_menu(op_editor_ui::Point2D::new(x, y), delta_y)
             .is_some()
@@ -374,6 +393,9 @@ impl WidgetHostNative {
             return true;
         }
         if self.try_scroll_html_import_diagnostics(x, y, delta_y, viewport_width, viewport_height) {
+            return true;
+        }
+        if self.try_scroll_comment_popover(x, y, delta_y) {
             return true;
         }
         if self.try_scroll_settings_font_picker(x, y, delta_y, viewport_width, viewport_height) {
