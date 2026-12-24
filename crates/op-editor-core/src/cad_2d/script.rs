@@ -19,6 +19,9 @@ pub struct CadProgram {
 
 fn shape_data(shape: &Shape) -> Value {
     match shape {
+        Shape::Chain { edges, closed } => {
+            json!({"type":"polyline","segments":edges.iter().map(|&e|shape_data(&Shape::Curve(e))).collect::<Vec<_>>(),"closed":closed})
+        }
         Shape::Curve(Entity::Line { start, end }) => {
             json!({"type":"line","start":start.to_array(),"end":end.to_array()})
         }

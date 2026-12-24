@@ -115,6 +115,12 @@ fn serialize_sync_document(doc: &op_editor_core::PenDocument) -> SyncDocumentJso
     }
 }
 
+/// Use the same bounded serializer as the periodic push. The source DXF
+/// byte count does not predict the size of the expanded document.
+pub(crate) fn exceeds_sync_limit(doc: &op_editor_core::PenDocument) -> bool {
+    matches!(serialize_sync_document(doc), SyncDocumentJson::Oversize)
+}
+
 /// Shared sync state: the gate deciding pull/push eligibility, the wire-level
 /// client (version/hash bookkeeping), and the push single-flight latch. Built
 /// once in `mount_ck` and handed to both this module's ticks and the
@@ -692,12 +698,9 @@ mod tests {
     #[test]
     fn capped_serializer_stops_oversized_documents_at_the_limit() {
         let mut doc = minimal_document();
+        assert!(!exceeds_sync_limit(&doc));
         doc.name = Some("x".repeat(SYNC_MAX_BODY_BYTES));
-
-        assert!(matches!(
-            serialize_sync_document(&doc),
-            SyncDocumentJson::Oversize
-        ));
+        assert!(exceeds_sync_limit(&doc));
     }
 
     #[test]

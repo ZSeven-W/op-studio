@@ -66,6 +66,7 @@ impl Contour {
             return Err(Issue::Size);
         }
         let points = match shape {
+            Shape::Chain { closed: true, .. } => return Err(Issue::CurvedPath),
             Shape::Curve(Entity::Rectangle { .. }) => vec![
                 low,
                 Point::new(high.x, low.y),

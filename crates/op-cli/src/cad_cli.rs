@@ -177,7 +177,12 @@ pub(super) fn convert(
         }
     };
     save(output, &bytes)?;
-    Ok(serde_json::json!({"file":output,"geometry":plot.graphics.len(),"text":plot.labels.len(),"warnings":plot.warnings}).to_string())
+    let [geometry, text, dimensions] = plot.object_counts();
+    Ok(
+        serde_json::json!({"file":output,"geometry":geometry,"text":text,"dimensions":dimensions,
+        "skipped":plot.skipped,"sourceUnitMm":plot.source_unit_mm,"warnings":plot.warnings})
+        .to_string(),
+    )
 }
 
 fn save(output: &str, bytes: &[u8]) -> Result<(), CliError> {

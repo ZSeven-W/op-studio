@@ -22,6 +22,12 @@ fn replace(p: &Pick, shape: Shape, copy: bool) -> Change {
 }
 
 fn corner_changes(a: &Pick, b: &Pick, size: f64, round: bool) -> Result<Vec<Change>> {
+    if [a, b]
+        .iter()
+        .any(|p| matches!(p.object.shape, Shape::Chain { .. }))
+    {
+        return Err(INVALID);
+    }
     let corner = modify::corner(a, b, size, round)?;
     let mut changes = vec![];
     let mut add = |pick: &Pick, other: Option<&Pick>, e: Entity| -> Result<()> {

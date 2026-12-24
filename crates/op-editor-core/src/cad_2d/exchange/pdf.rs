@@ -37,11 +37,13 @@ impl Projection {
             .as_vec2()
             .to_array()
     }
-    fn curve(&self, out: &mut Content, e: Entity) {
+    fn curve(&self, out: &mut Content, e: Entity, first: bool) {
         let arc = match e {
             Entity::Line { start, end } => {
                 let [x, y] = self.project(start);
-                out.move_to(x, y);
+                if first {
+                    out.move_to(x, y);
+                }
                 let [x, y] = self.project(end);
                 out.line_to(x, y);
                 return;
@@ -56,7 +58,9 @@ impl Projection {
             Entity::Rectangle { .. } => unreachable!(),
         };
         let [x, y] = self.project(arc.at(0.));
-        out.move_to(x, y);
+        if first {
+            out.move_to(x, y);
+        }
         let count = (arc.sweep.abs() / std::f64::consts::FRAC_PI_8)
             .ceil()
             .max(1.) as usize;
@@ -80,7 +84,15 @@ impl Projection {
                 let [u, v] = self.project(a.max(*b));
                 out.rect(x, y, u - x, v - y);
             }
-            Shape::Curve(e) => self.curve(out, *e),
+            Shape::Curve(e) => self.curve(out, *e, true),
+            Shape::Chain { edges, closed } => {
+                for (i, &edge) in edges.iter().enumerate() {
+                    self.curve(out, edge, i == 0);
+                }
+                if *closed {
+                    out.close_path();
+                }
+            }
             Shape::Polyline { points, closed } => {
                 for (i, p) in points.iter().enumerate() {
                     let [x, y] = self.project(*p);
@@ -103,6 +115,16 @@ impl Projection {
         label: &Label,
         face: Option<&Face<'_>>,
     ) -> Result<(), String> {
+        if label.text.contains('\n') {
+            let mut line = label.clone();
+            for text in label.text.split('\n') {
+                line.text = text.to_owned();
+                self.label(out, &line, face)?;
+                line.at -=
+                    Point::from_angle(label.rotation.to_radians()).perp() * (label.height * 1.2);
+            }
+            return Ok(());
+        }
         let [x, y] = self.project(label.at);
         let size = (label.height * self.factor) as f32;
         let [c, s] = Point::from_angle(label.rotation.to_radians())

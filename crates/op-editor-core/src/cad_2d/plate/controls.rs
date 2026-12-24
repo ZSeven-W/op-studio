@@ -181,6 +181,7 @@ impl CadSession {
                             obj.shape,
                             Shape::Curve(Entity::Rectangle { .. } | Entity::Circle { .. })
                                 | Shape::Polyline { closed: true, .. }
+                                | Shape::Chain { closed: true, .. }
                         )
                     {
                         panel.picks.push(obj.id)

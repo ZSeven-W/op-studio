@@ -107,18 +107,19 @@ window button to specify two opposite corners in model space. Full plots
 that exceed the 10 mm paper margins at the chosen scale are rejected.
 Print at actual size with no printer scaling.
 
-The DXF reader accepts UTF-8 text model space up to 32 MiB. It recognizes
-planar LINE, CIRCLE, ARC, LWPOLYLINE, straight or bulged 2D POLYLINE,
-single-line TEXT and basic layers. A bulged segment becomes a circular arc.
-The reader converts declared lengths to mm. Unitless drawings assume mm
-with a warning. Unsupported records, non-planar and paper-space entities
-are skipped with counts. Unknown units and invalid geometry fail the import.
+The DXF reader accepts UTF-8 text model space up to 32 MiB. Open a DXF
+to see counts, units, conversions and skipped records. Use the arrows to
+page through the report. Press Escape to dismiss it and F2 to reopen it
+from the file sheet. The report lasts for the current CAD session.
 
-Both writers use visible geometry. The DXF writer produces AC1021 in mm.
-It flattens groups and dimensions into geometry and text. Fill shading
-is included in PDF. DXF preserves the outlines only. Preserve the original
-.op file for links, hidden content, blocks and fill settings. These tools
-do not implement DWG, external references, custom fonts or DXF layouts.
+Blocks expand into editable objects. Signed circular segments stay in one
+polyline. Linear and aligned dimensions can follow identifiable points.
+Check the [DXF compatibility notes and sample drawings](CAD_DXF.md) before
+using a drawing for fabrication.
+
+Both writers use visible geometry. DXF writes AC1021 in mm and preserves
+outlines. PDF includes fill shading. Keep the original DXF and the .op file
+for links, hidden content, blocks and fill settings.
 In PDF, Unicode titles outside the Latin repertoire use vector outlines
 from the bundled Noto Sans SC face.
 

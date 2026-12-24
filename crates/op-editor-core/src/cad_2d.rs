@@ -13,6 +13,7 @@ use jian_ops_schema::{
 use serde::{Deserialize, Serialize};
 
 mod arc;
+mod chain;
 mod plate;
 pub use plate::{PartInput, PartMode, PartPanel, Plate, PlateEdit, PlateIssue, PlateMesh};
 mod script;
@@ -103,11 +104,15 @@ impl Entity {
         let at = plane.to_canvas(DVec2::new(low.x, high.y));
         let size = (high - low) * plane.units_per_mm;
         let end = (at + size).as_vec2();
-        if !end.is_finite()
-            || !at.as_vec2().is_finite()
-            || !size.as_vec2().is_finite()
-            || (high.x > low.x && end.x <= at.x as f32)
-            || (high.y > low.y && end.y <= at.y as f32)
+        // Axis-aligned lines from other editors can have a tiny residual
+        // on the perpendicular axis. Keep both f64 endpoints when at least
+        // one axis survives conversion to canvas precision.
+        let collapsed = if matches!(self, Self::Line { .. }) {
+            end.cmple(at.as_vec2()).all()
+        } else {
+            (high.x > low.x && end.x <= at.x as f32) || (high.y > low.y && end.y <= at.y as f32)
+        };
+        if !end.is_finite() || !at.as_vec2().is_finite() || !size.as_vec2().is_finite() || collapsed
         {
             return Err("a feature is too small for this drawing's canvas extent".into());
         }

@@ -6,11 +6,14 @@ pub fn drain(host: &mut WidgetHostNative) -> bool {
     let Some(action) = host.editor_state_mut().cad_file_action() else {
         return false;
     };
-    let message = match execute(host, action) {
-        Ok(warnings) => warnings.into_iter().next(),
-        Err(e) => Some(e),
-    };
-    host.editor_state_mut().cad_file_notice(message);
+    match execute(host, action) {
+        Ok(_) if action == FileAction::Import => {}
+        Err(e) if action == FileAction::Import => host.editor_state_mut().cad_import_error(e),
+        Ok(warnings) => host
+            .editor_state_mut()
+            .cad_file_notice(warnings.into_iter().next()),
+        Err(e) => host.editor_state_mut().cad_file_notice(Some(e)),
+    }
     host.mark_editor_state_dirty();
     true
 }
@@ -34,7 +37,8 @@ fn execute(host: &mut WidgetHostNative, action: FileAction) -> Result<Vec<String
         if path.metadata().map_err(|e| e.to_string())?.len() > Plot::DXF_LIMIT as u64 {
             return Err("DXF exceeds 32 MiB".into());
         }
-        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+        let text = String::from_utf8(bytes).map_err(|_| "DXF requires UTF-8")?;
         return host.import_cad_dxf(&text);
     }
     if matches!(action, FileAction::Cut | FileAction::Stl) {

@@ -5,7 +5,9 @@ use std::{
     fmt::{Display, Write},
 };
 
+mod dimensions;
 struct Writer {
+    owner: Option<u32>,
     raw: String,
     handle: u32,
 }
@@ -29,6 +31,9 @@ impl Writer {
         self.handle += 1;
         self.put(0, kind);
         self.put(5, format!("{:X}", self.handle));
+        if let Some(owner) = self.owner {
+            self.put(330, format!("{owner:X}"));
+        }
     }
     fn table(&mut self, kind: &str, n: usize) {
         self.put(0, "TABLE");
@@ -60,8 +65,72 @@ impl Writer {
         self.put(8, layer);
         self.style(style)
     }
+    fn text(&mut self, t: &super::Label) {
+        let mtext = t.mtext || t.text.contains('\n') || t.text.chars().count() > 250;
+        self.header(
+            if mtext { "MTEXT" } else { "TEXT" },
+            &t.layer,
+            &Style {
+                color: t.color.clone(),
+                ..Style::default()
+            },
+        );
+        if mtext {
+            self.put(100, "AcDbMText");
+            let dir = Point::from_angle(t.rotation.to_radians());
+            self.point(10, t.at + dir.perp() * t.height);
+            self.put(30, 0);
+            self.number(40, t.height);
+            self.put(71, 1);
+            self.point(11, dir);
+            let mut raw = String::new();
+            for c in t.text.chars() {
+                match c {
+                    '\n' => raw.push_str("\\P"),
+                    '\\' | '{' | '}' => {
+                        raw.push('\\');
+                        raw.push(c);
+                    }
+                    c if c.is_control() => raw.push(' '),
+                    c => raw.push(c),
+                }
+            }
+            let mut rest = raw.as_str();
+            while rest.len() > 250 {
+                let split = rest.floor_char_boundary(250);
+                self.put(3, &rest[..split]);
+                rest = &rest[split..];
+            }
+            self.put(1, rest);
+        } else {
+            self.put(100, "AcDbText");
+            self.point(10, t.at);
+            self.put(30, 0);
+            self.number(40, t.height);
+            self.put(1, t.text.replace(char::is_control, " "));
+            self.number(50, t.rotation);
+            self.put(100, "AcDbText");
+        }
+    }
+
     fn shape(&mut self, s: &Shape, layer: &str, style: &Style) {
         match s {
+            Shape::Chain { edges, closed } => {
+                self.header("LWPOLYLINE", layer, style);
+                self.put(100, "AcDbPolyline");
+                self.put(90, edges.len() + usize::from(!closed));
+                self.put(70, u8::from(*closed));
+                for (i, &edge) in edges.iter().enumerate() {
+                    let (a, b) = super::super::chain::ends(edge).expect("validated by plot bounds");
+                    self.point(10, a);
+                    if let Entity::Arc(arc) = edge {
+                        self.number(42, (arc.sweep * 0.25).tan())
+                    }
+                    if !closed && i + 1 == edges.len() {
+                        self.point(10, b);
+                    }
+                }
+            }
             Shape::Curve(Entity::Line { start, end }) => {
                 self.header("LINE", layer, style);
                 self.put(100, "AcDbLine");
@@ -152,6 +221,7 @@ impl Plot {
         let mut w = Writer {
             raw: String::new(),
             handle: 32,
+            owner: None,
         };
         w.start("HEADER");
         for (key, code, value) in [
@@ -217,30 +287,25 @@ impl Plot {
             w.put(370, (style.width * 100.).round() as u32);
         }
         w.put(0, "ENDTAB");
+        w.dimension_records(self);
         w.put(0, "ENDSEC");
+        w.dimension_blocks(self);
         w.start("ENTITIES");
-        for g in &self.graphics {
-            w.shape(&g.shape, &g.layer, &g.style)
-        }
-        for t in &self.labels {
-            if t.text.trim().is_empty() {
+        let (strokes, labels) = self.dimension_items();
+        for (i, g) in self.graphics.iter().enumerate() {
+            if strokes.contains(&i) {
                 continue;
             }
-            w.header(
-                "TEXT",
-                &t.layer,
-                &Style {
-                    color: t.color.clone(),
-                    ..Style::default()
-                },
-            );
-            w.put(100, "AcDbText");
-            w.point(10, t.at);
-            w.put(30, 0);
-            w.number(40, t.height);
-            w.put(1, t.text.replace(char::is_control, " "));
-            w.number(50, t.rotation);
-            w.put(100, "AcDbText");
+            w.shape(&g.shape, &g.layer, &g.style)
+        }
+        for (i, t) in self.labels.iter().enumerate() {
+            if labels.contains(&i) || t.text.trim().is_empty() {
+                continue;
+            }
+            w.text(t);
+        }
+        for (i, d) in self.dimensions.iter().enumerate() {
+            w.dimension(self, i, d)?;
         }
         w.put(0, "ENDSEC");
         w.put(0, "EOF");

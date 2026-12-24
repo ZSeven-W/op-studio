@@ -18,6 +18,7 @@ mod tests;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PlateIssue {
+    CurvedPath,
     Open,
     SelfCross,
     Outside,
@@ -32,6 +33,7 @@ impl PlateIssue {
     pub fn key(self) -> &'static str {
         match self {
             Self::Open => "cad.partOpen",
+            Self::CurvedPath => "cad.partCurved",
             Self::SelfCross => "cad.partCross",
             Self::Outside => "cad.partOutside",
             Self::Overlap => "cad.partOverlap",
@@ -43,6 +45,7 @@ impl PlateIssue {
     }
     pub fn message(self) -> &'static str {
         match self {
+            Self::CurvedPath => "plate contours cannot contain bulged polyline segments",
             Self::Open => "use a circle, rectangle or closed straight polyline",
             Self::SelfCross => "self-intersecting or overlapping contour",
             Self::Outside => "opening touches or crosses the exterior",

@@ -10,6 +10,8 @@ pub struct Annotation {
     pub label: Point,
     pub text: String,
     pub value: f64,
+    pub(crate) spec: Option<super::linear::Linear>,
+    pub(crate) layer: String,
 }
 
 fn number(n: f64) -> String {
@@ -29,7 +31,7 @@ pub(super) fn inspect(shape: &Shape, picked: Entity) -> String {
             number(radius * 2.),
             number(std::f64::consts::PI * radius * radius)
         ),
-        Entity::Arc(a) => format!(
+        Entity::Arc(a) if !matches!(shape, Shape::Chain { .. }) => format!(
             "R {} mm  ·  {}°  ·  {} mm",
             number(a.radius),
             number(a.sweep.to_degrees().abs()),
@@ -42,11 +44,17 @@ pub(super) fn inspect(shape: &Shape, picked: Entity) -> String {
                 if let Entity::Line { start, end } = e {
                     perimeter += start.distance(end);
                     twice_area += start.perp_dot(end)
+                } else if let Entity::Arc(a) = e {
+                    perimeter += a.sweep.abs() * a.radius;
+                    twice_area +=
+                        a.at(0.).perp_dot(a.at(1.)) + a.radius.powi(2) * (a.sweep - a.sweep.sin());
                 }
             }
             if matches!(
                 shape,
-                Shape::Polyline { closed: true, .. } | Shape::Curve(Entity::Rectangle { .. })
+                Shape::Polyline { closed: true, .. }
+                    | Shape::Chain { closed: true, .. }
+                    | Shape::Curve(Entity::Rectangle { .. })
             ) {
                 format!(
                     "{} mm  ·  {} mm²",
@@ -89,7 +97,18 @@ impl Annotation {
             .fold(point.distance(self.label), f64::min)
     }
 
-    fn linear(&mut self, a: Point, b: Point, axis: Point, placement: Point) -> Option<()> {
+    pub(super) fn customize(&mut self, template: Option<&str>) {
+        if let Some(pattern) = template {
+            self.text = pattern.replacen("<>", &self.text, 1);
+        }
+    }
+    pub(super) fn linear(
+        &mut self,
+        a: Point,
+        b: Point,
+        axis: Point,
+        placement: Point,
+    ) -> Option<()> {
         let normal = axis.perp();
         let p = a + normal * (placement - a).dot(normal);
         let q = b + normal * (placement - b).dot(normal);
@@ -181,9 +200,21 @@ impl Definition {
                 let (b, second) = geo.resolve(self.sources.get(1)?)?;
                 let v = b - a;
                 match self.kind {
-                    Horizontal => out.linear(a, b, Point::X, place)?,
-                    Vertical => out.linear(a, b, Point::Y, place)?,
-                    Aligned => out.linear(a, b, v.try_normalize()?, place)?,
+                    Horizontal | Vertical | Aligned => {
+                        let spec = super::linear::Linear {
+                            a,
+                            b,
+                            placement: place,
+                            angle: match self.kind {
+                                Aligned => None,
+                                Vertical => Some(std::f64::consts::FRAC_PI_2),
+                                _ => Some(self.format.angle.unwrap_or(0.)),
+                            },
+                            template: self.format.template.clone(),
+                        };
+                        out = spec.draw()?;
+                        out.spec = Some(spec);
+                    }
                     Angular => {
                         let origin = vertex(first?, second?)?;
                         let u = (a - origin).try_normalize()?;

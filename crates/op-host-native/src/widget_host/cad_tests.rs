@@ -411,3 +411,42 @@ fn cad_preview_uses_stable_picks_for_measurement_and_two_way_selection() {
     click(&mut h, edge);
     assert_eq!(h.editor_state().selection.anchor, p.cuts[2].id);
 }
+
+#[test]
+fn cad_dxf_report_pages_can_be_reopened_without_editing_the_import() {
+    let mut host = Host::new();
+    enter_mode(&mut host);
+    let unknown = (0..16)
+        .map(|i| format!("0\nFOREIGN{i}\n"))
+        .collect::<String>();
+    let dxf = format!(
+        "0\nSECTION\n2\nENTITIES\n0\nCIRCLE\n10\n1\n20\n2\n40\n3\n{unknown}0\nENDSEC\n0\nEOF\n"
+    );
+    let warnings = host.import_cad_dxf(&dxf).unwrap();
+    let revision = host.editor_state().document_revision();
+    let output = &host.editor_state().cad.as_ref().unwrap().output;
+    assert_eq!(output.report_page, Some(0));
+    let report = output.report.as_ref().unwrap();
+    assert_eq!(report.details.len(), warnings.len());
+    assert_eq!(report.skipped, 16);
+    assert_eq!(report.objects, Some([1, 0, 0]));
+    for key in ["ArrowRight", "ArrowRight", "ArrowRight"] {
+        assert!(host.apply_cad_key(key));
+    }
+    assert_eq!(
+        host.editor_state().cad.as_ref().unwrap().output.report_page,
+        Some(2)
+    );
+    assert!(host.apply_cad_key("Escape"));
+    assert!(host.apply_cad_key("F2"));
+    let (x, y, w, _) = canvas_region(host.editor_state(), W, H);
+    click(&mut host, P::new(x + w * 0.5, y + 300.));
+    assert_eq!(
+        host.editor_state().cad.as_ref().unwrap().output.report_page,
+        Some(0)
+    );
+    assert!(host.apply_cad_key("Enter"));
+    assert_eq!(host.editor_state().document_revision(), revision);
+    assert_eq!(geometry(&host).len(), 1);
+    assert!(host.apply_undo());
+}

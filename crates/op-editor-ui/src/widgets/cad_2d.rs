@@ -343,7 +343,7 @@ fn activate(state: &mut EditorState, action: Button, full: Rect) {
             cad.layer_page = None;
         }
         Button::Files => {
-            let open = !cad.output.open;
+            let open = !cad.output.open || cad.output.report_page.is_some();
             cad.cancel();
             cad.output.open = open;
         }
@@ -448,6 +448,11 @@ pub fn key(host: &mut impl HostInteractionSurface, key: &str) -> bool {
     let Some(cad) = &mut state.cad else {
         return false;
     };
+    if cad.output.open && cad.output.report_page.is_some() && key != "F2" {
+        files::report_key(cad, &Panel::layout(full), key);
+        host.host_mark_dirty();
+        return true;
+    }
     if let Some((action, _, _)) = COMMANDS
         .iter()
         .find(|(_, _, s)| s.eq_ignore_ascii_case(key))

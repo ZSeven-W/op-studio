@@ -218,6 +218,22 @@ impl Board {
                         if span.y > 0. { span.y } else { 1. },
                     );
                 let local = |p: Point| (p - low) * scale;
+                if let Some(raw) = base
+                    .explain
+                    .as_deref()
+                    .and_then(|v| v.strip_prefix(super::chain::PREFIX))
+                {
+                    if let Some(edges) =
+                        super::chain::read(raw, anchors, path.closed == Some(true), |p| {
+                            to_mm(local(p))
+                        })
+                    {
+                        for edge in edges {
+                            emit(edge);
+                        }
+                    }
+                    return;
+                }
                 if base.explain.as_deref() == Some("op:cad-arc 1") {
                     if path.closed != Some(true) {
                         if let Some(arc) = Arc::from_path(anchors, |p| to_mm(local(p))) {
@@ -368,7 +384,16 @@ impl Board {
         let mut features = vec![];
         self.read_features(node, &mut features);
         let first = features.first()?;
-        let shape = if features.len() == 1 {
+        let shape = if features.len() > 1
+            && features
+                .iter()
+                .any(|f| matches!(f.geometry, Entity::Arc(_)))
+        {
+            Shape::Chain {
+                edges: features.iter().map(|f| f.geometry).collect(),
+                closed: matches!(node,PenNode::Path(p) if p.closed==Some(true)),
+            }
+        } else if features.len() == 1 {
             Shape::Curve(first.geometry)
         } else {
             let mut points = vec![];

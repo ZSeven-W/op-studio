@@ -104,6 +104,9 @@ fn plot_refuses_silent_rescale_or_nonfinite_settings_and_emits_vector_paths() {
     assert!(bytes.starts_with(b"%PDF-"));
     assert!(!String::from_utf8_lossy(&bytes).contains("/Image"));
     plot.labels.push(Label {
+        hidden: false,
+        locked: false,
+        mtext: false,
         at: Point::ZERO,
         height: 6.,
         text: "平面图".into(),

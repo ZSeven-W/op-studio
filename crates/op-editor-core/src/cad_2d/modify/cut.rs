@@ -58,7 +58,8 @@ fn part(edges: &[Entity], from: f64, to: f64) -> Result<Shape> {
 }
 
 pub(in super::super) fn trim(boundary: &Pick, target: &Pick) -> Result<Vec<Shape>> {
-    if boundary.object.id == target.object.id {
+    if boundary.object.id == target.object.id || matches!(target.object.shape, Shape::Chain { .. })
+    {
         return Err(INVALID);
     }
     let edges = target.object.shape.edges();

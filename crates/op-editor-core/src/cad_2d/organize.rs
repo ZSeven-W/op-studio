@@ -71,6 +71,7 @@ impl Board {
                 object.shape,
                 Shape::Curve(Entity::Circle { .. } | Entity::Rectangle { .. })
                     | Shape::Polyline { closed: true, .. }
+                    | Shape::Chain { closed: true, .. }
             ) {
                 return Err(INVALID);
             }

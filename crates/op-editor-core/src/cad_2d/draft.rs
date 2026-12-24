@@ -144,6 +144,7 @@ impl CadSession {
         self.picks.clear();
         self.menu = false;
         self.output.open = false;
+        self.output.report_page = None;
         self.output.notice = None;
         self.layer_page = None;
         self.block = NodeId::NONE;

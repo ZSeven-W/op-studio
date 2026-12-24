@@ -158,6 +158,7 @@ pub(super) fn offset(pick: &Pick, amount: f64, side: Option<Point>) -> Result<Sh
     };
     let shape = &pick.object.shape;
     let result = match shape {
+        Shape::Chain { .. } => return Err(INVALID),
         Shape::Curve(Entity::Circle { center, radius }) => {
             let delta = signed(side.unwrap_or(pick.at).distance(*center) - radius);
             Shape::Curve(Entity::Circle {

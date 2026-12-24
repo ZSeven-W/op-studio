@@ -1,9 +1,12 @@
 //! Model-space, planar text DXF. Unknown records are counted rather than
 //! accidentally interpreting their coordinates as a supported entity.
+mod blocks;
+mod text;
 use super::{
     dxf::valid_name, Entity, Graphic, Label, Layer, LineType, NodeId, Plot, Point, Shape, Style,
 };
 use crate::cad_2d::Arc;
+use blocks::{Block, Frame};
 use std::{collections::BTreeMap, f64::consts::TAU};
 
 type Result<T> = std::result::Result<T, String>;
@@ -17,7 +20,12 @@ fn number(raw: &str) -> Result<f64> {
         .parse::<f64>()
         .ok()
         .filter(|v| v.is_finite())
-        .ok_or_else(|| format!("invalid DXF number {raw:?}"))
+        .ok_or_else(|| {
+            format!(
+                "invalid DXF number {:?}",
+                raw.chars().take(64).collect::<String>()
+            )
+        })
 }
 fn val(tags: Fields<'_>, code: i16) -> Result<f64> {
     number(get(tags, code).ok_or_else(|| format!("missing DXF group {code}"))?)
@@ -99,9 +107,16 @@ fn polyline(mut vertices: Vec<(Point, f64)>, closed: bool) -> Result<Vec<Shape>>
                 sweep: 4. * bulge.atan(),
             })
         };
-        shapes.push(Shape::Curve(entity));
+        shapes.push(entity);
     }
-    Ok(shapes)
+    Ok(vec![if shapes.len() == 1 {
+        Shape::Curve(shapes[0])
+    } else {
+        Shape::Chain {
+            edges: shapes,
+            closed,
+        }
+    }])
 }
 
 fn until_zero(tags: Fields<'_>, start: usize) -> usize {
@@ -142,11 +157,11 @@ fn length_factor(unit: i32, plot: &mut Plot) -> Result<f64> {
 fn planar(tags: Fields<'_>) -> Result<bool> {
     for &(code, s) in tags {
         let z = match code {
-            30 | 31 | 38 | 210 | 220 => 0.,
+            30..=36 | 38 | 210 | 220 => 0.,
             230 => 1.,
             _ => continue,
         };
-        if number(s)? != z {
+        if number(s)?.abs() != z {
             return Ok(false);
         }
     }
@@ -174,7 +189,14 @@ impl Plot {
                 return Err("oversized DXF value".into());
             }
             if code != 999 {
-                tags.push((code, if code == 1 { value } else { value.trim() }))
+                tags.push((
+                    code,
+                    if matches!(code, 1 | 3) {
+                        value
+                    } else {
+                        value.trim()
+                    },
+                ))
             }
         }
         if tags.last() != Some(&(0, "EOF")) {
@@ -182,14 +204,23 @@ impl Plot {
         }
         let mut plot = Plot::default();
         let mut unit = 0;
+        let mut stray_ends = 0;
+        let mut names = BTreeMap::new();
         let mut entities = None;
+        let mut blocks = None;
         let mut section = "";
         let mut i = 0;
         while i < tags.len() {
             let (code, kind) = tags[i];
             i += 1;
             if code == 9 && kind == "$INSUNITS" && section == "HEADER" {
-                unit = integer(&tags[i..until_zero(&tags, i)], 70, 0)?;
+                unit = tags
+                    .get(i)
+                    .filter(|t| t.0 == 70)
+                    .ok_or("missing DXF units")?
+                    .1
+                    .parse()
+                    .map_err(|_| "invalid DXF units")?;
             }
             if code != 0 {
                 continue;
@@ -205,12 +236,23 @@ impl Plot {
                         .ok_or("missing DXF section name")?
                         .1;
                     if section == "ENTITIES" {
-                        entities = Some((i + 1, 0))
+                        if entities.replace((i + 1, 0)).is_some() {
+                            return Err("duplicate ENTITIES section".into());
+                        }
+                    } else if section == "BLOCKS" && blocks.replace((i + 1, 0)).is_some() {
+                        return Err("duplicate BLOCKS section".into());
                     }
                 }
+                "EOF" if i != tags.len() => return Err("premature DXF end of file".into()),
                 "ENDSEC" => {
+                    if section.is_empty() {
+                        stray_ends += 1;
+                    }
                     if let Some((_, end)) = entities.as_mut().filter(|_| section == "ENTITIES") {
                         *end = i - 1
+                    }
+                    if let Some((_, end)) = blocks.as_mut().filter(|_| section == "BLOCKS") {
+                        *end = i - 1;
                     }
                     section = "";
                 }
@@ -228,55 +270,315 @@ impl Plot {
                         visible: flags & 1 == 0 && integer(t, 62, 7)? >= 0,
                         style: style(t, Style::default())?,
                     };
+                    if names.insert(name.to_ascii_uppercase(), name).is_some() {
+                        return Err("duplicate DXF layer".into());
+                    }
                     plot.layers.insert(name.into(), layer);
                 }
                 _ => {}
             }
         }
+        if stray_ends > 0 {
+            plot.warnings
+                .push(format!("{stray_ends} × Ignored unmatched ENDSEC"));
+        }
         let scale = length_factor(unit, &mut plot)?;
+        plot.source_unit_mm = (unit != 0).then_some(scale);
         let (start, end) = entities
             .filter(|(a, b)| a < b)
             .ok_or("missing or empty ENTITIES section")?;
         if !section.is_empty() {
             return Err("incomplete DXF section".into());
         }
-        plot.read_entities(&tags[start..end], scale)?;
-        plot.bounds()?;
+        let defs = if let Some((a, b)) = blocks {
+            blocks::index(tags.get(a..b).ok_or("invalid BLOCKS range")?)?
+        } else {
+            BTreeMap::new()
+        };
+        let mut decoder = Reader {
+            plot: &mut plot,
+            blocks: defs,
+            names,
+            scale,
+            remaining: 1_500_000,
+            bytes: Self::DXF_LIMIT,
+            stack: vec![],
+            notes: BTreeMap::new(),
+        };
+        decoder.entities(&tags[start..end], &Frame::default())?;
+        for (reason, n) in decoder.notes {
+            plot.warnings.push(format!("{n} × {reason}"));
+        }
+        if let Err(e) = plot.bounds() {
+            return Err(if plot.warnings.is_empty() {
+                e
+            } else {
+                format!("{e}. {}", plot.warnings.join(", "))
+            });
+        }
         Ok(plot)
     }
+}
 
-    fn read_entities(&mut self, tags: Fields<'_>, scale: f64) -> Result<()> {
-        let mut skipped = BTreeMap::new();
-        let mut i = 0;
-        while i < tags.len() {
-            let (0, kind) = tags[i] else {
-                return Err("expected a DXF entity".into());
-            };
-            let end = until_zero(tags, i + 1);
-            let t = &tags[i + 1..end];
-            i = end;
-            if !matches!(
-                kind,
-                "LINE" | "CIRCLE" | "ARC" | "LWPOLYLINE" | "POLYLINE" | "TEXT"
-            ) || integer(t, 67, 0)? != 0
-                || !planar(t)?
-            {
-                *skipped.entry(kind).or_insert(0usize) += 1;
-                continue;
-            }
-            let name = get(t, 8).unwrap_or("0");
-            if !valid_name(name) {
-                return Err("invalid DXF layer".into());
-            }
-            let layer = self.layers.entry(name.into()).or_insert_with(|| Layer {
+// A small file can expand to a large drawing. Charge every visit, including
+// repeated vertices, empty array entries and long strings inside blocks.
+struct Reader<'a> {
+    plot: &'a mut Plot,
+    blocks: BTreeMap<String, Block<'a>>,
+    scale: f64,
+    remaining: usize,
+    bytes: usize,
+    stack: Vec<String>,
+    names: BTreeMap<String, &'a str>,
+    notes: BTreeMap<String, usize>,
+}
+
+impl<'a> Reader<'a> {
+    fn charge(&mut self, n: usize) -> Result<()> {
+        self.remaining = self
+            .remaining
+            .checked_sub(n)
+            .ok_or("DXF expansion limit exceeded")?;
+        Ok(())
+    }
+    fn note(&mut self, reason: &str) {
+        if reason.starts_with("Skipped ") {
+            self.plot.skipped += 1;
+        }
+        let key = if self.notes.len() < 128 || self.notes.contains_key(reason) {
+            reason
+        } else {
+            "Other unsupported records"
+        };
+        *self.notes.entry(key.to_owned()).or_default() += 1;
+    }
+
+    fn frame(&mut self, kind: &str, t: Fields<'a>, parent: &Frame<'a>) -> Result<Frame<'a>> {
+        let mut name = get(t, 8).unwrap_or("0");
+        if name == "0" {
+            name = parent.layer;
+        }
+        if !valid_name(name) {
+            return Err("invalid DXF layer".into());
+        }
+        // DXF layer references are case insensitive. Reuse the declared
+        // spelling so a different case cannot bypass visibility or a lock.
+        name = *self.names.entry(name.to_ascii_uppercase()).or_insert(name);
+        if get(t, 420).is_none() && matches!(integer(t, 62, 256)?.unsigned_abs(), 10..=255) {
+            self.note("Indexed color approximated");
+        }
+        let layer = self
+            .plot
+            .layers
+            .entry(name.into())
+            .or_insert_with(|| Layer {
                 id: NodeId::NONE,
                 name: name.into(),
                 style: Style::default(),
                 visible: true,
                 locked: false,
             });
-            let style = style(t, layer.style.clone())?;
+        let mut pen = style(t, layer.style.clone())?;
+        if get(t, 420).is_none() && integer(t, 62, 256)? == 0 {
+            pen.color.clone_from(&parent.style.color);
+        }
+        if integer(t, 370, -1)? == -2 {
+            pen.width = parent.style.width;
+        }
+        if get(t, 6).is_some_and(|v| v.eq_ignore_ascii_case("BYBLOCK")) {
+            pen.line_type = parent.style.line_type;
+        }
+        let mut matrix = parent.matrix;
+        if opt(t, 230, 1.)? < 0.
+            && matches!(
+                kind,
+                "INSERT"
+                    | "LWPOLYLINE"
+                    | "POLYLINE"
+                    | "CIRCLE"
+                    | "ARC"
+                    | "TEXT"
+                    | "ATTRIB"
+                    | "ATTDEF"
+                    | "SOLID"
+            )
+        {
+            matrix *= glam::DAffine2::from_scale(Point::new(-1., 1.));
+        }
+        Ok(Frame {
+            matrix,
+            layer: name,
+            style: pen,
+            locked: parent.locked || (kind == "INSERT" && layer.locked),
+            invisible: parent.invisible
+                || (kind == "INSERT" && !layer.visible)
+                || integer(t, 60, 0)? != 0,
+            annotation: parent.annotation,
+        })
+    }
+
+    fn group_end(&mut self, tags: Fields<'a>, mut i: usize, kind: &str) -> Result<(usize, usize)> {
+        while tags.get(i) == Some(&(0, kind)) {
+            let next = until_zero(tags, i + 1);
+            self.charge(next - i)?;
+            i = next;
+        }
+        if tags.get(i) != Some(&(0, "SEQEND")) {
+            return Err(format!("unterminated {kind} sequence"));
+        }
+        Ok((i, until_zero(tags, i + 1)))
+    }
+
+    fn entities(&mut self, tags: Fields<'a>, parent: &Frame<'a>) -> Result<()> {
+        let mut i = 0;
+        let scale = self.scale;
+        while i < tags.len() {
+            let (0, kind) = tags[i] else {
+                return Err("expected a DXF entity".into());
+            };
+            let end = until_zero(tags, i + 1);
+            self.charge(end - i + 6)?;
+            let t = &tags[i + 1..end];
+            i = end;
+            let mut nested = &tags[0..0];
+            if kind == "POLYLINE"
+                || kind == "INSERT"
+                    && (integer(t, 66, 0)? != 0 || tags.get(i) == Some(&(0, "ATTRIB")))
+            {
+                let (stop, next) = self.group_end(
+                    tags,
+                    i,
+                    if kind == "POLYLINE" {
+                        "VERTEX"
+                    } else {
+                        "ATTRIB"
+                    },
+                )?;
+                nested = &tags[i..stop];
+                i = next;
+            }
+            if kind.len() > 64 || !kind.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                self.note("Skipped unrecognized entity");
+                continue;
+            }
+            if integer(t, 67, 0)? != 0 {
+                self.note(&format!("Skipped {kind} (paper space)"));
+                continue;
+            }
+            if !matches!(
+                kind,
+                "LINE"
+                    | "CIRCLE"
+                    | "ARC"
+                    | "LWPOLYLINE"
+                    | "POLYLINE"
+                    | "TEXT"
+                    | "MTEXT"
+                    | "INSERT"
+                    | "ATTRIB"
+                    | "ATTDEF"
+                    | "DIMENSION"
+                    | "SOLID"
+                    | "TRACE"
+                    | "3DFACE"
+            ) {
+                if !parent.annotation || kind != "POINT" {
+                    self.note(&format!("Skipped {kind}"));
+                }
+                continue;
+            }
+            if !planar(t)? {
+                self.note(&format!("Skipped {kind} (non-planar)"));
+                continue;
+            }
+            if kind == "ATTDEF" && integer(t, 70, 0)? & 2 == 0 {
+                if self.stack.is_empty() {
+                    self.note("Skipped standalone ATTDEF template")
+                }
+                continue;
+            }
+            if matches!(kind, "ATTDEF" | "ATTRIB") && integer(t, 70, 0)? & 1 != 0 {
+                self.note("Skipped invisible attribute");
+                continue;
+            }
+            let frame = self.frame(kind, t, parent)?;
+            let name = frame.layer;
+            if frame.invisible || self.plot.layers.get(name).is_some_and(|l| !l.visible) {
+                self.note("Hidden content excluded from visible exports");
+            }
+            if opt(t, 39, 0.)? != 0. {
+                self.note("Thickness projected onto XY");
+            }
+            if matches!(kind, "LWPOLYLINE" | "POLYLINE")
+                && t.iter()
+                    .any(|&(code, v)| matches!(code, 40 | 41 | 43) && number(v) != Ok(0.))
+            {
+                self.note("Polyline width reduced to stroke");
+            }
+            self.bytes = self
+                .bytes
+                .checked_sub(name.len())
+                .ok_or("expanded DXF too large")?;
+            let mut solid = false;
             let shapes = match kind {
+                "INSERT" => {
+                    self.insert(t, nested, &frame)?;
+                    continue;
+                }
+                "DIMENSION" => {
+                    if !self.dimension(t, &frame)? {
+                        self.picture(t, &frame)?;
+                    }
+                    continue;
+                }
+                "TEXT" | "MTEXT" | "ATTRIB" | "ATTDEF" => {
+                    self.text(t, kind, &frame)?;
+                    continue;
+                }
+                "SOLID" | "TRACE" | "3DFACE" => {
+                    solid = kind != "3DFACE";
+                    self.note("Face converted to closed outline");
+                    let mut p = vec![
+                        point(t, 10, scale)?,
+                        point(t, 11, scale)?,
+                        point(t, 12, scale)?,
+                    ];
+                    if get(t, 13).is_some() {
+                        let q = point(t, 13, scale)?;
+                        if q != p[2] {
+                            p.insert(if solid { 2 } else { 3 }, q);
+                        }
+                    }
+                    p.dedup();
+                    if p.len() < 3 {
+                        self.note("Skipped degenerate face");
+                        continue;
+                    }
+                    vec![Shape::Polyline {
+                        points: p,
+                        closed: true,
+                    }]
+                }
+                "POLYLINE" => {
+                    let mut vertices = vec![];
+                    let flags = integer(t, 70, 0)?;
+                    let mut supported = flags & 0b01111110 == 0;
+                    let mut pos = 0;
+                    while pos < nested.len() {
+                        let next = until_zero(nested, pos + 1);
+                        let v = &nested[pos + 1..next];
+                        supported &= planar(v)? && integer(v, 70, 0)? & 224 == 0;
+                        if supported {
+                            vertices.push((point(v, 10, scale)?, opt(v, 42, 0.)?));
+                        }
+                        pos = next;
+                    }
+                    if !supported {
+                        self.note("Skipped POLYLINE (3D or fitted)");
+                        continue;
+                    }
+                    polyline(vertices, flags & 1 != 0)?
+                }
                 "LINE" => vec![Shape::Curve(Entity::Line {
                     start: point(t, 10, scale)?,
                     end: point(t, 11, scale)?,
@@ -316,59 +618,23 @@ impl Plot {
                     }
                     polyline(vertices, integer(t, 70, 0)? & 1 != 0)?
                 }
-                "POLYLINE" => {
-                    let flags = integer(t, 70, 0)?;
-                    let mut supported = flags & 0b01111110 == 0;
-                    let mut vertices = vec![];
-                    while tags.get(i) == Some(&(0, "VERTEX")) {
-                        let end = until_zero(tags, i + 1);
-                        let v = &tags[i + 1..end];
-                        supported &= planar(v)?;
-                        if supported {
-                            vertices.push((point(v, 10, scale)?, opt(v, 42, 0.)?));
-                        }
-                        i = end;
-                    }
-                    if tags.get(i) != Some(&(0, "SEQEND")) {
-                        return Err("unterminated POLYLINE".into());
-                    }
-                    i = until_zero(tags, i + 1);
-                    if !supported {
-                        *skipped.entry(kind).or_default() += 1;
-                        continue;
-                    }
-                    polyline(vertices, flags & 1 != 0)?
-                }
-                "TEXT" => {
-                    let height = val(t, 40)? * scale;
-                    let text = get(t, 1).ok_or("missing DXF text")?;
-                    if height <= 0. {
-                        return Err("invalid DXF text height".into());
-                    }
-                    self.labels.push(Label {
-                        at: point(t, 10, scale)?,
-                        text: text.into(),
-                        height,
-                        rotation: opt(t, 50, 0.)?,
-                        color: style.color,
-                        layer: name.into(),
-                    });
-                    continue;
-                }
                 _ => unreachable!(),
             };
             for shape in shapes {
+                let Some(shape) = frame.geometry(shape) else {
+                    self.note(&format!("Skipped {kind} (nonuniform curve scale)"));
+                    continue;
+                };
                 shape.bounds()?;
-                self.graphics.push(Graphic {
-                    shape,
+                self.plot.graphics.push(Graphic {
                     layer: name.into(),
-                    style: style.clone(),
-                    fill: None,
+                    shape,
+                    style: frame.style.clone(),
+                    fill: solid.then(|| frame.style.color.clone()),
+                    hidden: frame.invisible,
+                    locked: frame.locked,
                 });
             }
-        }
-        for (kind, count) in skipped {
-            self.warnings.push(format!("Skipped {count} × {kind}"))
         }
         Ok(())
     }

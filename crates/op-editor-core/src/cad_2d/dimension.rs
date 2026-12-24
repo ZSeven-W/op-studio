@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod layout;
+pub(super) mod linear;
 pub use layout::Annotation;
 
 const PREFIX: &str = "op:cad-dim 1 ";
@@ -45,6 +46,8 @@ enum Target {
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Definition {
+    #[serde(default, skip_serializing_if = "linear::Format::empty")]
+    format: linear::Format,
     kind: DimensionKind,
     sources: Vec<Target>,
     placement: [f64; 2],
@@ -259,7 +262,7 @@ impl Board {
             return vec![];
         };
         let mut definitions = vec![];
-        self.walk(root, |board, node, block, _| {
+        self.walk(root, |board, node, block, layer| {
             if block.is_some() || !visible(node) {
                 return;
             }
@@ -273,6 +276,7 @@ impl Board {
                     definition.placement = board.plane.to_mm(position(node)).to_array();
                     definitions.push((
                         NodeId::new(node.id_str()),
+                        layer.to_string(),
                         definition,
                         board.locked || node.base().locked == Some(true),
                     ));
@@ -286,10 +290,11 @@ impl Board {
         let geo = Geometry::new(&objects);
         definitions
             .into_iter()
-            .map(|(id, d, locked)| {
+            .map(|(id, layer, d, locked)| {
                 let mut annotation = d
                     .layout(&geo)
                     .unwrap_or_else(|| Annotation::broken(Point::from_array(d.placement)));
+                annotation.layer = layer;
                 annotation.id = id;
                 annotation.locked = locked;
                 annotation
@@ -317,6 +322,7 @@ impl CadSession {
         let objects = board.objects(state);
         let geo = Geometry::new(&objects);
         let mut d = Definition {
+            format: Default::default(),
             kind,
             sources: self.survey.sources.clone(),
             placement: p.to_array(),
@@ -393,6 +399,7 @@ impl CadSession {
             }
         }
         let d = Definition {
+            format: Default::default(),
             kind,
             origin: sources
                 .first()
