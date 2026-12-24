@@ -22,28 +22,16 @@ const MODES: [(Mode,&str,&str,&str);6]=[
     (Mode::Unlink,"cad.partUnlink","U","M3 3l18 18M10 6l2-2a5.6 5.6 0 0 1 8 8l-2 2M14 18l-2 2a5.6 5.6 0 0 1-8-8l2-2"),
 ];
 
-pub(super) fn prompt(cad: &CadSession) -> (&'static str, &'static str) {
+pub(super) fn prompt(cad: &CadSession) -> &'static str {
     let part = &cad.part;
-    let key = if part.mode == Mode::Define {
-        if part.picks.is_empty() {
-            "cad.partPick"
-        } else {
-            "cad.partCuts"
-        }
-    } else {
-        MODES
-            .iter()
-            .find(|m| m.0 == part.mode)
-            .map_or("cad.part", |m| m.1)
-    };
-    (
-        key,
-        if part.mode == Mode::Unlink {
-            "Enter"
-        } else {
-            "Tab   ·   Enter"
-        },
-    )
+    match part.mode {
+        Mode::Define if part.picks.is_empty() => "cad.partPick",
+        Mode::Define => "cad.partCuts",
+        Mode::Size => "cad.editHint",
+        Mode::Unlink => "cad.unlinkHint",
+        Mode::Hole | Mode::Window => "cad.centerHint",
+        Mode::Grid | Mode::Pattern => "cad.gridHint",
+    }
 }
 
 pub(super) fn region(full: Rect, cad: &CadSession) -> Rect {
@@ -126,6 +114,13 @@ fn entries(cad: &CadSession, r: Rect) -> Vec<Entry> {
                 "W" => "cad.fieldW",
                 "H" => "cad.fieldH",
                 "T" => "cad.fieldT",
+                "Cx" => "cad.cx",
+                "Cy" => "cad.cy",
+                "Ø" => "cad.dia",
+                "Nx" => "cad.cols",
+                "Ny" => "cad.rows",
+                "ΔX" => "cad.marginX",
+                "ΔY" => "cad.marginY",
                 _ => name,
             };
             let rect = cell(12. + i as f32 * (width + 6.), r.size.y - 92., width, 34.);
@@ -143,9 +138,27 @@ fn entries(cad: &CadSession, r: Rect) -> Vec<Entry> {
             Some("Delete"),
         );
     }
-    let x = if remove { 90. } else { 12. };
+    let offer = !remove && m != Mode::Size && m != Mode::Unlink && cad.part.input.is_empty();
+    if offer {
+        add(
+            cell(12., y, 98., 34.),
+            "cad.fillExample",
+            Input::Example,
+            "",
+            None,
+        );
+    }
+    let x = if remove {
+        90.
+    } else if offer {
+        118.
+    } else {
+        12.
+    };
     let title = if m == Mode::Unlink {
         "cad.partUnlink"
+    } else if m == Mode::Define {
+        "cad.makePart"
     } else {
         "common.apply"
     };
@@ -183,7 +196,25 @@ pub(super) fn click(host: &mut impl HostInteractionSurface, full: Rect, p: P) {
     let r = region(full, cad);
     if r.contains(p) {
         if let Some(item) = entries(cad, r).into_iter().find(|e| e.rect.contains(p)) {
-            act(host, item.event);
+            let mut event = item.event;
+            if let Input::Focus(i) = event {
+                if cad.part.mode == Mode::Size && item.rect.size.x >= 72. {
+                    let offset = p.x - item.rect.origin.x;
+                    if offset <= 18. {
+                        event = Input::Step(i, -1);
+                    }
+                    if offset >= item.rect.size.x - 18. {
+                        event = Input::Step(i, 1);
+                    }
+                }
+            }
+            let reframe =
+                matches!(event, Input::Apply) && matches!(cad.part.mode, Mode::Size | Mode::Define);
+            act(host, event);
+            let state = host.host_editor_state_mut();
+            if reframe && state.cad.as_ref().is_some_and(|c| c.error.is_none()) {
+                super::fit(state, full);
+            }
         }
     } else if let Some(board) = cad.board(state) {
         let doc = canvas::canvas_doc_point_unclamped(state, p.x, p.y);
@@ -316,7 +347,20 @@ pub(super) fn paint(
     }
     let r = region(full, cad);
     let tr = |s| translate(&state.editor_ui, s);
-    let plate = b.plate(state);
+    // Share validation with the 3D view instead of checking all contour
+    // pairs again on every pointer movement.
+    let model = cad
+        .view
+        .open
+        .then(|| super::preview::model(state, &b))
+        .flatten();
+    let fallback;
+    let plate = if let Some(m) = &model {
+        Ok(Some(&m.part))
+    } else {
+        fallback = b.plate(state);
+        fallback.as_ref().map(Option::as_ref)
+    };
     highlight(cx, state, full, &b, cad, t);
     chrome::card(cx, r, t);
     let w = r.size.x;
@@ -360,15 +404,7 @@ pub(super) fn paint(
         Err(_) => tr("cad.partMissing").into(),
     };
     label(cx, r.origin + P::new(w * 0.5, 58.), w - 20., &info, primary);
-    let example: &[&str] = match panel.mode {
-        Mode::Define => &["3"],
-        Mode::Size => &["", "", ""],
-        Mode::Hole => &["20", "20", "4"],
-        Mode::Window => &["40", "25", "24", "12"],
-        Mode::Grid => &["2", "2", "6", "6", "3.2"],
-        Mode::Pattern => &["6", "6", "3.2"],
-        Mode::Unlink => &[],
-    };
+    let example: Vec<_> = panel.example().split(',').collect();
     if panel.mode == Mode::Unlink {
         chrome::icon(
             cx,
@@ -396,7 +432,7 @@ pub(super) fn paint(
         let width = rect.size.x;
         if let Input::Focus(i) = entry.event {
             let focused = editing == Some(i);
-            let dim = matches!(entry.title, "cad.fieldW" | "cad.fieldH" | "cad.fieldT");
+            let dim = entry.title.starts_with("cad.");
             let name = if dim { tr(entry.title) } else { entry.title };
             let title = if dim && width >= 70. {
                 let symbol = panel.fields().split(',').nth(i).unwrap_or("");
@@ -439,7 +475,30 @@ pub(super) fn paint(
             };
             cx.backend
                 .stroke_round_rect(rect, 7., edge, if focused { 1.5 } else { 1. });
-            label(cx, center, width - 6., text, color);
+            if panel.mode == Mode::Size && width >= 72. {
+                for (dx, sign) in [(-1., "−"), (1., "+")] {
+                    label(
+                        cx,
+                        center + P::X * (width * 0.5 - 9.) * dx,
+                        16.,
+                        sign,
+                        primary,
+                    );
+                }
+                let compact;
+                let shown = if chrome::measure(cx, text) > width - 32. {
+                    compact = text
+                        .parse::<f64>()
+                        .map(super::paint::number)
+                        .unwrap_or_else(|_| text.to_owned());
+                    &compact
+                } else {
+                    text
+                };
+                label(cx, center, width - 30., shown, color);
+            } else {
+                label(cx, center, width - 6., text, color);
+            }
             continue;
         }
         let active = matches!(entry.event, Input::Mode(m) if m==panel.mode);

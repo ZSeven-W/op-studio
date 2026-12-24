@@ -413,6 +413,15 @@ fn apply_document_response<C: RepaintContext + 'static>(
                                 imported_from,
                             },
                         );
+                        // Only on first mount. Subsequent remote edits must
+                        // preserve a user's camera and explicit exit from CAD.
+                        if !undoable {
+                            host.editor_state_mut().cad_open_part();
+                            if host.editor_state().cad.is_some() {
+                                let (w, h) = inner_ref.viewport_size();
+                                inner_ref.host_mut().fit_content_to_viewport(w, h);
+                            }
+                        }
                         inner_ref.repaint().is_ok()
                     },
                 )

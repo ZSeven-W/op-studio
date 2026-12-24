@@ -633,18 +633,8 @@ mod tests {
         let mut pre_sync = empty_document();
         pre_sync.name = Some("PRE-SYNC".to_string());
         s.ui.pending_pen_history = Some(crate::history::EditorSnapshot {
-            page_groups: Vec::new(),
-            preserved_page_groups: None,
             doc: crate::history_snapshot::SharedDoc::capture(&pre_sync, None),
-            selection: SelectionState::empty(),
-            active_page_index: 0,
-            components: crate::history_snapshot::SharedComponents::default(),
-            app_state_owner: std::collections::BTreeMap::new(),
-            fill_refs: std::collections::HashMap::new(),
-            stroke_refs: std::collections::HashMap::new(),
-            preserve_authored_geometry: false,
-            workspace_directions: None,
-            revision: s.revision,
+            ..s.snapshot_for_history()
         });
         s.ui.pen_in_progress = Some(crate::NodeId::new("n7"));
         s.ui.property_input.set_text("stale");

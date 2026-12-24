@@ -10,8 +10,8 @@ use op_editor_core::{
 };
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-struct Model {
-    part: Plate,
+pub(super) struct Model {
+    pub(super) part: Plate,
     mesh: PlateMesh,
 }
 struct Cached {
@@ -21,7 +21,7 @@ struct Cached {
 }
 thread_local! {static LAST:RefCell<Option<Cached>>=const{RefCell::new(None)};}
 
-fn model(state: &EditorState, b: &Board) -> Option<Rc<Model>> {
+pub(super) fn model(state: &EditorState, b: &Board) -> Option<Rc<Model>> {
     let epoch = state.doc.epoch();
     LAST.with(|slot| {
         if let Some(entry) = slot
@@ -68,8 +68,8 @@ impl Viewport {
         }
         // The composer occupies the lower left corner on small canvases.
         let bottom = if full.size.x - w < 456. { 122. } else { 54. };
-        let h = (0.64 * w + 146.).min(full.size.y - top - bottom);
-        if h < 206. {
+        let h = (0.64 * w + 192.).min(full.size.y - top - bottom);
+        if h < 237. {
             return None;
         }
         let card = Rect::xywh(
@@ -78,7 +78,7 @@ impl Viewport {
             w,
             h,
         );
-        let scene = Rect::xywh(card.origin.x + 8., card.origin.y + 42., w - 16., h - 139.);
+        let scene = Rect::xywh(card.origin.x + 8., card.origin.y + 88., w - 16., h - 185.);
         Some(Self { card, scene })
     }
     fn define(&self) -> Rect {
@@ -91,13 +91,16 @@ impl Viewport {
         )
     }
     fn button(&self, i: usize) -> Rect {
-        let right = self.card.origin.x + self.card.size.x;
-        let step = if self.card.size.x < 315. { 25. } else { 30. };
+        let c = self.card;
+        if i == 5 {
+            return Rect::xywh(c.origin.x + c.size.x - 36., c.origin.y + 7., 28., 28.);
+        }
+        let step = (c.size.x - 16.) / 5.;
         Rect::xywh(
-            right - 6. - (6 - i) as f32 * step,
-            self.card.origin.y + 7.,
+            c.origin.x + 8. + i as f32 * step,
+            c.origin.y + 39.,
             step - 2.,
-            28.,
+            44.,
         )
     }
 }
@@ -114,8 +117,10 @@ fn camera(m: &Model, cad: &CadSession, r: Rect) -> Camera3d {
     let sz = m.part.size();
     let half = Vec3::new(sz.x as f32, sz.y as f32, m.part.thickness as f32) * 0.5;
     let mut dist = 0f32;
-    for i in 0..8 {
-        let p = half * Vec3::from_array([1, 2, 4].map(|bit| if i & bit == 0 { 1. } else { -1. }));
+    // A tilted bounding box wastes much of the card for round and thin parts.
+    // The projected outer wall bounds both faces and every interior cutout.
+    for &xyz in m.mesh.walls[0].1.positions() {
+        let p = Vec3::from_array(xyz);
         let need = p.dot(up).abs().max(p.dot(side).abs() / aspect);
         dist = dist.max(p.dot(direction) + need * 1.14 / tan);
     }
@@ -227,7 +232,7 @@ pub(super) fn click(state: &mut EditorState, full: Rect, p: P) -> bool {
             .board(state)
             .is_some_and(|b| matches!(b.plate(state), Ok(None)))
     {
-        state.cad_part_input(None, op_editor_core::cad_2d::PartInput::Open, 0);
+        super::activate(state, super::Button::Part, full);
     } else if v.scene.contains(p) {
         let Some(m) = cad.board(state).and_then(|b| model(state, &b)) else {
             return true;
@@ -255,6 +260,10 @@ const ICONS: [&str; 6] = [
     chrome::RULER,
     chrome::CLOSE,
 ];
+
+pub(super) fn region(full: Rect, cad: &CadSession) -> Option<Rect> {
+    Viewport::layout(full, cad).map(|v| v.card)
+}
 
 pub(super) fn contains(full: Rect, cad: &CadSession, p: P) -> bool {
     Viewport::layout(full, cad).is_some_and(|v| v.card.contains(p))
@@ -368,7 +377,7 @@ pub(super) fn paint(
     chrome::heading(
         cx,
         card.origin + P::new(start, 21.),
-        v.button(0).origin.x - card.origin.x - start - 2.,
+        v.button(5).origin.x - card.origin.x - start - 2.,
         tr("cad.preview3d"),
         t.foreground,
     );
@@ -387,13 +396,25 @@ pub(super) fn paint(
                 },
             );
         }
-        chrome::icon(
-            cx,
-            r.origin + r.size * 0.5,
-            icon,
-            18.,
-            if selected { primary } else { t.foreground },
-        );
+        let center = r.origin + r.size * 0.5;
+        let ink = if selected { primary } else { t.foreground };
+        if i == 5 {
+            chrome::icon(cx, center, icon, 18., ink);
+        } else {
+            let key = [
+                "cad.left",
+                "cad.right",
+                "cad.angle",
+                if cad.view.pitch == 0. {
+                    "cad.iso"
+                } else {
+                    "cad.top"
+                },
+                "cad.gap",
+            ][i];
+            chrome::icon(cx, center - P::Y * 9., icon, 17., ink);
+            label(cx, center + P::Y * 10., r.size.x, tr(key), ink);
+        }
     }
     let r = v.scene;
     let middle = r.origin + r.size * 0.5;
@@ -443,7 +464,7 @@ pub(super) fn paint(
                 cx,
                 mid,
                 button.size.x - 8.,
-                &format!("{}    F4", tr("cad.part")),
+                tr("cad.makePart"),
                 t.primary_foreground,
             );
         } else if cad.part.open {
@@ -451,7 +472,7 @@ pub(super) fn paint(
                 cx,
                 mid,
                 button.size.x - 8.,
-                tr(super::part::prompt(cad).0),
+                tr(super::part::prompt(cad)),
                 t.muted_foreground,
             );
         }

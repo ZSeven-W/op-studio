@@ -76,6 +76,7 @@ pub struct CadSession {
     pub vertices: Vec<Point>,
     pub(super) picks: Vec<super::modify::Pick>,
     pub menu: bool,
+    pub examples: bool,
     pub output: super::exchange::OutputOptions,
     pub part: super::PartPanel,
     pub view: PartView,
@@ -105,6 +106,7 @@ impl CadSession {
             vertices: Vec::new(),
             picks: vec![],
             menu: false,
+            examples: false,
             output: Default::default(),
             part: Default::default(),
             view: Default::default(),
@@ -143,6 +145,7 @@ impl CadSession {
         self.vertices.clear();
         self.picks.clear();
         self.menu = false;
+        self.examples = false;
         self.output.open = false;
         self.output.report_page = None;
         self.output.notice = None;
@@ -429,6 +432,29 @@ impl EditorState {
         cad.cancel();
         cad.restore_layer(self);
         self.cad = Some(cad);
+    }
+
+    /// Only a standalone part gets an inspector on open. Mixed canvases,
+    /// ordinary drawings and pages with multiple boards retain their tools.
+    pub fn cad_open_part(&mut self) {
+        let [root] = self.active_children() else {
+            return;
+        };
+        if Board::read(root).is_some_and(|b| matches!(b.plate(self), Ok(Some(_)))) {
+            self.cad_start();
+            self.cad_inspect_linked();
+        }
+    }
+
+    pub fn cad_inspect_linked(&mut self) {
+        if self
+            .cad
+            .as_ref()
+            .is_some_and(|s| s.view.open && !s.part.open)
+        {
+            self.chat.focused = false;
+            self.cad_part_input(None, super::PartInput::Open, 0);
+        }
     }
 
     pub fn cad_start(&mut self) {

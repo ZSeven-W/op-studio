@@ -54,6 +54,9 @@ pub struct EditorSnapshot {
     pub selection: SelectionState,
     /// Active page index at snapshot time.
     pub active_page_index: usize,
+    /// Return to a page's drawing camera after undoing a CAD sample.
+    /// Same-page edits must never undo a user's intervening pan or zoom.
+    pub cad_viewport: Option<crate::Viewport>,
     pub page_groups: Vec<crate::page_groups::PageGroup>,
     pub preserved_page_groups: Option<serde_json::Value>,
     /// Runtime component registry mirrored from reusable document nodes
@@ -155,6 +158,7 @@ impl EditorState {
             doc: SharedDoc::capture_live(&self.doc, anchor.map(|snapshot| &snapshot.doc)),
             selection: self.selection.clone(),
             active_page_index: self.ui.active_page_index,
+            cad_viewport: self.cad.as_ref().map(|_| self.viewport),
             page_groups: self.page_groups.clone(),
             preserved_page_groups: self.preserved_page_groups.clone(),
             components: SharedComponents::capture(
@@ -198,6 +202,7 @@ impl EditorState {
 
     /// Materialize and restore all undoable editor state from a snapshot.
     pub(crate) fn restore(&mut self, snapshot: EditorSnapshot) {
+        let changed_page = self.ui.active_page_index != snapshot.active_page_index;
         if let Some(cad) = &mut self.cad {
             cad.cancel();
         }
@@ -209,7 +214,13 @@ impl EditorState {
         self.page_nav.drag = None;
         self.selection = snapshot.selection;
         self.ui.active_page_index = snapshot.active_page_index;
-        if let Some(mut cad) = self.cad.take() {
+        if changed_page {
+            self.cad = None;
+            if let Some(camera) = snapshot.cad_viewport {
+                self.viewport = camera;
+                self.cad_open_part();
+            }
+        } else if let Some(mut cad) = self.cad.take() {
             cad.restore_layer(self);
             self.cad = Some(cad);
         }

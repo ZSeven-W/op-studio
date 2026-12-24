@@ -8,6 +8,7 @@ use op_editor_core::{EditorState, Tool};
 
 mod annotations;
 use super::cad_chrome as chrome;
+mod examples;
 mod files;
 mod layers;
 mod part;
@@ -30,11 +31,12 @@ enum Button {
     Files,
     Part,
     Preview,
+    Examples,
     Fit,
     Exit,
 }
 
-const ITEMS: [(Button, &str, &str); 16] = [
+const ITEMS: [(Button, &str, &str); 17] = [
     (
         Button::Tool(CadTool::Select),
         "toolbar.select",
@@ -85,6 +87,11 @@ const ITEMS: [(Button, &str, &str); 16] = [
     (Button::Layers, "layers.title", chrome::LAYERS),
     (Button::Part, "cad.part", chrome::PART),
     (Button::Preview, "cad.preview3d", chrome::CUBE),
+    (
+        Button::Examples,
+        "cad.examples",
+        "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    ),
     (
         Button::Fit,
         "statusbar.focusContent",
@@ -194,49 +201,47 @@ fn active(state: &EditorState) -> bool {
 
 struct Panel {
     rect: Rect,
-    step: f32,
-    title: f32,
-    columns: usize,
-    gap: f32,
+    wrap: bool,
 }
+
+// Icons and captions share one target. Give longer names more space,
+// and wrap at a group boundary before stealing space from the labels.
+const WIDTHS: [f32; ITEMS.len()] = [
+    52., 48., 64., 52., 48., 66., 58., 56., 56., 88., 70., 56., 78., 86., 72., 48., 46.,
+];
 
 impl Panel {
     fn layout(full: Rect) -> Self {
-        let w = (full.size.x - 80.).clamp(1., 656.);
-        let title = if w >= 600. { 64. } else { 0. };
+        let w = (full.size.x - 80.).clamp(1., 1060.);
         let left = full.origin.x + 64. + ((full.size.x - 80. - w) * 0.5).max(0.);
-        let columns = if w < ITEMS.len() as f32 * 29. + 12. {
-            ITEMS.len().div_ceil(2)
+        let wrap = w < 876.;
+        let height = if wrap {
+            if w < 445. {
+                108.
+            } else {
+                148.
+            }
         } else {
-            ITEMS.len()
+            94.
         };
-        let gap = if w >= 524. { 12. } else { 0. };
-        let rect = Rect::xywh(
-            left,
-            full.origin.y + 12.,
-            w,
-            if columns == ITEMS.len() { 74. } else { 110. },
-        );
         Self {
-            rect,
-            title,
-            columns,
-            gap,
-            step: (w - title - 12. - 3. * gap).max(1.) / columns as f32,
+            rect: Rect::xywh(left, full.origin.y + 12., w, height),
+            wrap,
         }
     }
     fn button(&self, i: usize) -> Rect {
-        let pos = self.rect.origin
-            + P::new(
-                6. + self.title
-                    + (i % self.columns) as f32 * self.step
-                    + self.gap * self.breaks_before(i) as f32,
-                6. + (i / self.columns) as f32 * 36.,
-            );
-        Rect::xywh(pos.x + 1., pos.y, (self.step - 2.).max(1.), 32.)
-    }
-    fn breaks_before(&self, i: usize) -> usize {
-        [6, 10, 15].into_iter().filter(|&b| i >= b).count()
+        let row = self.wrap && i >= 9;
+        let start = if row { 9 } else { 0 };
+        let end = if self.wrap && !row { 9 } else { ITEMS.len() };
+        let span = |n| WIDTHS[start..n].iter().sum::<f32>();
+        let scale = (self.rect.size.x - 12.).max(1.) / span(end);
+        let h = if self.rect.size.x < 445. { 34. } else { 54. };
+        Rect::xywh(
+            self.rect.origin.x + 7. + scale * span(i),
+            self.rect.origin.y + 5. + if row { h } else { 0. },
+            (scale * WIDTHS[i] - 2.).max(1.),
+            h - 2.,
+        )
     }
     fn popover(&self) -> Rect {
         let r = self.rect;
@@ -261,6 +266,41 @@ impl Panel {
             32.,
         )
     }
+    fn actions(&self, cad: &op_editor_core::cad_2d::CadSession) -> Vec<(&'static str, Rect)> {
+        if cad.examples
+            || cad.output.open
+            || cad.menu
+            || cad.layer_page.is_some()
+            || cad.part.open
+            || cad.measurement_readout().is_some()
+            || cad.output.notice.is_some()
+        {
+            return vec![];
+        }
+        let mut actions = vec![];
+        let end = self.rect.origin + self.rect.size;
+        if cad.anchor.is_some()
+            || cad.edit_count() > 0
+            || cad.measure_count() > 0
+            || !cad.input.is_empty()
+            || cad.error.is_some()
+        {
+            actions.push((
+                "common.cancel",
+                Rect::xywh(end.x - 74., end.y - 28., 66., 24.),
+            ));
+        }
+        if !cad.input.is_empty() || (cad.tool == CadTool::Polyline && cad.vertices.len() >= 2) {
+            let key = if cad.input.is_empty() {
+                "cad.finish"
+            } else {
+                "common.apply"
+            };
+            actions.push((key, Rect::xywh(end.x - 148., end.y - 28., 70., 24.)));
+        }
+        actions
+    }
+
     fn hit(&self, p: P) -> Option<usize> {
         (0..ITEMS.len()).find(|i| self.button(*i).contains(p))
     }
@@ -290,7 +330,7 @@ pub(super) fn hint_at(
         };
         return Some((key, panel.button(i), shortcut));
     }
-    if cad.output.open || cad.layer_page.is_some() || cad.menu {
+    if cad.examples || cad.output.open || cad.layer_page.is_some() || cad.menu {
         return None;
     }
     preview::hint_at(full, cad, p).or_else(|| part::hint_at(full, cad, p))
@@ -303,7 +343,11 @@ pub fn drawing_cursor(state: &EditorState, p: P, w: f32, h: f32) -> bool {
     let full = canvas::canvas_rect(state, w, h);
     full.contains(p)
         && !state.cad.as_ref().is_some_and(|s| {
-            s.menu || s.output.open || s.layer_page.is_some() || preview::contains(full, s, p)
+            s.examples
+                || s.menu
+                || s.output.open
+                || s.layer_page.is_some()
+                || preview::contains(full, s, p)
         })
         && !Panel::layout(full).rect.contains(p)
         && !canvas::toolbar_rect_for(state).contains(p)
@@ -328,7 +372,7 @@ pub(super) fn track(state: &mut EditorState, p: P, viewport: P, blocked: bool) -
 
 fn pointer(state: &EditorState, full: Rect) -> Option<Point> {
     let cad = state.cad.as_ref()?;
-    if cad.menu || cad.layer_page.is_some() || cad.output.open {
+    if cad.examples || cad.menu || cad.layer_page.is_some() || cad.output.open {
         return None;
     }
     let p = P::from_array(cad.pointer?);
@@ -336,27 +380,81 @@ fn pointer(state: &EditorState, full: Rect) -> Option<Point> {
         .then(|| canvas::canvas_doc_point_unclamped(state, p.x, p.y).as_dvec2())
 }
 
+pub(super) fn fit_active(state: &mut EditorState, w: f32, h: f32) -> bool {
+    if !active(state) {
+        return false;
+    }
+    fit(state, canvas::canvas_rect(state, w, h));
+    true
+}
+
 fn fit(state: &mut EditorState, full: Rect) {
-    let Some(board) = state.cad.as_ref().and_then(|s| s.board(state)) else {
+    // Keep a readable drawing between the inspectors. On small screens
+    // Part and Preview use the same space, with one visible at a time.
+    if full.size.x < 865. {
+        if let Some(cad) = state.cad.as_mut().filter(|s| s.part.open) {
+            cad.view.open = false;
+        }
+    }
+    let Some(cad) = &state.cad else { return };
+    let Some(board) = cad.board(state) else {
         return;
     };
-    let padding = if full.size.y >= 420. && full.size.x >= 420. {
+    let mut content = Rect {
+        origin: board.at.as_vec2(),
+        size: board.size.as_vec2(),
+    };
+    let mut left = 60.;
+    let mut width = (full.size.x - left).max(1.);
+    let mut top = Panel::layout(full).rect.size.y + 14.;
+    let mut padding = if full.size.y >= 420. && full.size.x >= 420. {
         40.
     } else {
         8.
     };
-    let offset = Panel::layout(full).rect.size.y + 14.;
+    // Frame the dimension lines as well as the solid. On smaller screens
+    // choose the larger of the spaces between and below the inspectors.
+    if cad.part.open || cad.view.open {
+        if let Ok((lo, hi)) = board.plot(state).and_then(|p| p.bounds()) {
+            let origin = board.to_document(Point::new(lo.x, hi.y)).as_vec2();
+            let size = (hi - lo).as_vec2() * board.units_per_mm() as f32;
+            if size.is_finite() && size.min_element() > 0. {
+                content = Rect { origin, size };
+                padding = 36.;
+                let mut end = full.size.x;
+                let mut below = top;
+                if cad.part.open {
+                    let part = part::region(full, cad);
+                    left = part.origin.x - full.origin.x + part.size.x;
+                    below = part.origin.y - full.origin.y + part.size.y;
+                }
+                if let Some(card) = preview::region(full, cad) {
+                    end = card.origin.x - full.origin.x;
+                    below = below.max(card.origin.y - full.origin.y + card.size.y);
+                }
+                width = end - left;
+                let room = full.size.y - below - 110.;
+                if room > 124. && width < 365. && room * size.x / size.y > width - 50. {
+                    top = below;
+                    left = 60.;
+                    width = full.size.x - left;
+                    padding = 18.;
+                } else if width < 150. {
+                    left = 60.;
+                    width = full.size.x - left;
+                }
+            }
+        }
+    }
+    let bottom = if top > full.size.y * 0.5 { 110. } else { 28. };
     state.viewport.fit_to(
-        Rect {
-            origin: board.at.as_vec2(),
-            size: board.size.as_vec2(),
-        },
-        (full.size.x - 60.).max(1.),
-        (full.size.y - offset - 28.).max(1.),
+        content,
+        width.max(1.),
+        (full.size.y - top - bottom).max(1.),
         padding,
     );
-    state.viewport.pan_x += 60.;
-    state.viewport.pan_y += offset;
+    state.viewport.pan_x += left;
+    state.viewport.pan_y += top;
 }
 
 pub(super) fn toggle(host: &mut (impl HostInteractionSurface + ?Sized)) {
@@ -366,6 +464,7 @@ pub(super) fn toggle(host: &mut (impl HostInteractionSurface + ?Sized)) {
         op_editor_core::host_keyboard_transitions::set_active_tool(state, Tool::Select);
         state.chat.focused = false;
         state.cad_start();
+        state.cad_inspect_linked();
         let full = canvas::canvas_rect(state, w, h);
         fit(state, full);
     }
@@ -374,7 +473,14 @@ pub(super) fn toggle(host: &mut (impl HostInteractionSurface + ?Sized)) {
 
 fn activate(state: &mut EditorState, action: Button, full: Rect) {
     let Some(cad) = &mut state.cad else { return };
+    let showing_examples = std::mem::take(&mut cad.examples);
     match action {
+        Button::Examples => {
+            cad.examples = !showing_examples;
+            cad.menu = false;
+            cad.output.open = false;
+            cad.layer_page = None;
+        }
         Button::Tool(tool) => {
             cad.set_tool(tool);
             state.clear_selection();
@@ -408,12 +514,18 @@ fn activate(state: &mut EditorState, action: Button, full: Rect) {
             cad.output.open = false;
             cad.output.report_page = None;
             cad.view.open = !cad.view.open;
+            if cad.view.open && full.size.x < 865. {
+                cad.part.open = false;
+            }
         }
         Button::Snap => cad.snapping = !cad.snapping,
         Button::Ortho => cad.ortho = !cad.ortho,
         Button::Chain => cad.chain = !cad.chain,
         Button::Exit => state.cad = None,
         Button::Fit => fit(state, full),
+    }
+    if matches!(action, Button::Part | Button::Preview) && full.size.x < 865. {
+        fit(state, full);
     }
 }
 
@@ -431,6 +543,18 @@ pub(super) fn press(host: &mut impl HostInteractionSurface, p: P, full: Rect) ->
     let panel = Panel::layout(full);
     if let Some(i) = panel.hit(p) {
         activate(state, ITEMS[i].0, full);
+    } else if let Some((title, _)) = panel
+        .actions(state.cad.as_ref().unwrap())
+        .into_iter()
+        .find(|(_, r)| r.contains(p))
+    {
+        if title == "common.cancel" {
+            state.cad.as_mut().unwrap().cancel();
+        } else {
+            confirm(host, None);
+        }
+    } else if state.cad.as_ref().is_some_and(|s| s.examples) {
+        examples::click(host, full, &panel, p);
     } else if let Some(cad) = state.cad.as_mut().filter(|s| s.output.open) {
         files::click(cad, &panel, p);
     } else if state.cad.as_ref().is_some_and(|s| s.layer_page.is_some()) {
@@ -487,6 +611,13 @@ pub fn key(host: &mut impl HostInteractionSurface, key: &str) -> bool {
         return false;
     }
     let full = canvas::canvas_rect(state, w, h);
+    if let Some(cad) = state.cad.as_mut().filter(|s| s.examples) {
+        if key == "Escape" {
+            cad.examples = false;
+            host.host_mark_dirty();
+        }
+        return true;
+    }
     if part::key(host, key) {
         return true;
     }

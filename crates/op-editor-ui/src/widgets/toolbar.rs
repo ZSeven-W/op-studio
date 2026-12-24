@@ -514,7 +514,11 @@ fn paint_button(
         size: Point2D::new(BUTTON_SIZE, BUTTON_SIZE),
     };
     jian_widgets::components::icon_button::IconButton {
-        icon_paths: icon.paths(),
+        icon_paths: if matches!(icon, Icon::Compass) {
+            &[]
+        } else {
+            icon.paths()
+        },
         hovered,
         pressed,
         active,
@@ -527,6 +531,19 @@ fn paint_button(
         button_rect,
         &crate::widgets::button::tokens_from_theme(theme),
     );
+    if matches!(icon, Icon::Compass) {
+        super::cad_chrome::label(
+            cx,
+            button_rect.origin + button_rect.size * 0.5,
+            BUTTON_SIZE,
+            "CAD",
+            if active {
+                theme.primary_foreground
+            } else {
+                super::cad_chrome::accent(theme)
+            },
+        );
+    }
 }
 
 #[cfg(test)]

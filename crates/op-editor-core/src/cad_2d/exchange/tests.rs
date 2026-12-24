@@ -124,3 +124,15 @@ fn plot_refuses_silent_rescale_or_nonfinite_settings_and_emits_vector_paths() {
         )
         .is_ok());
 }
+
+#[test]
+fn pdf_places_filled_background_behind_front_openings() {
+    let mut plot = sample();
+    plot.graphics.truncate(2);
+    plot.graphics[0].style.color = "#FF0000".into();
+    plot.graphics[1].style.color = "#0000FF".into();
+    plot.graphics[1].fill = Some("#0000FF".into());
+    let bytes = plot.pdf(Page::default(), None).unwrap();
+    let pdf = String::from_utf8_lossy(&bytes);
+    assert!(pdf.find("0 0 1 RG").unwrap() < pdf.find("1 0 0 RG").unwrap());
+}

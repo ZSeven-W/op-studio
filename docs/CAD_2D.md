@@ -4,15 +4,36 @@
 
 ## On the canvas
 
-Click the compass below the cube in the left toolbar. On a blank page the
+Click **CAD** below the cube in the left toolbar. On a blank page the
 first confirmed shape creates a calibrated drawing. Existing CAD frames
 keep their origin and scale. If there are several, select the frame you
 want before entering CAD. A new frame goes alongside existing design work.
 
-To explore a finished drawing, open the [layout](examples/cad-layout.op)
-or [profile](examples/cad-profile.op). For a drawing that drives a solid,
-open the [four-hole panel](examples/linked-panel.op) and try the
-[resize exercise](#check-the-solid).
+Choose **Samples** and click a thumbnail to open an editable copy on a new
+page. Your previous drawing stays on its page. To try the linked preview,
+open the [four-hole plate](examples/linked-panel.op), click **+** by Width,
+then **Apply**. The width changes from 80 to 81 mm and the horizontal
+hole spacing changes from 68 to 69 mm. Use Undo to go back.
+
+| Sample | What to try |
+| --- | --- |
+| [Spur gear](examples/cad-gear.op) | Change the thickness, then tilt the view to see the keyway and web pockets. |
+| [Brake rotor](examples/cad-rotor.op) | Switch to Top and measure between two mounting holes. |
+| [Instrument panel](examples/cad-console.op) | Select the display cutout in 3D and find the corresponding outline. |
+| [Combination wrench](examples/cad-wrench.op) | Inspect the 12-point socket and export the inner and outer profiles. |
+
+These examples demonstrate geometry and file exchange. The tooth profiles
+and radii use straight segments. Verify tolerances, material and loads
+separately before considering manufacture. For 2D drawings, try the
+[layout](examples/cad-layout.op) or [profile](examples/cad-profile.op).
+
+### Drawing by hand
+
+Select a tool by name and click on the drawing. The strip below the tools
+shows the next point to choose. **Finish** ends an open polyline. Click
+its first point to close it. **Cancel** clears the current operation.
+
+Keyboard shortcuts are optional. To try numeric entry, follow these steps.
 
 1. Press **L**, type `0,0` and press Enter. Turn on ortho with **F8**,
    point to the right, type `100`, then press Enter.
@@ -40,7 +61,7 @@ Backspace removes an unconfirmed vertex when the input is empty. When drawing
 a line, move near a perpendicular foot or a tangent point to snap to it.
 **G** shows a visual grid whose spacing adapts to zoom.
 
-Open the sliders menu beside the chain button or use the following shortcuts.
+Open **Edit & dim** or use the following shortcuts.
 Select geometry by its outline. A completed edit takes one undo step.
 
 | Key | Operation | After choosing the object |
@@ -100,7 +121,7 @@ Neither operation writes to the document.
 
 ### Exchange and plotting
 
-Click the folder in the CAD toolbar or press **F2** to open the DXF and
+Click **Files** in the CAD toolbar or press **F2** to open the DXF and
 print sheet. Import creates a separate frame next to existing designs and
 can be undone in one step. Choose A3 or A4,
 orientation and the drawing-to-paper ratio, then save the PDF. Use the
@@ -163,7 +184,7 @@ CIRCLE 74,44 1.6
 DRAWING
 ```
 
-The four circles have a diameter of 3.2 mm. Their centers are 68 mm apart horizontally and 38 mm apart vertically. Use **F4** to link this drawing to a solid. The [standalone stage model](examples/four-hole-panel.op) has the same dimensions and can be used to test the [3D stage ruler](3d-stage.md).
+The four circles have a diameter of 3.2 mm. Their centers are 68 mm apart horizontally and 38 mm apart vertically. Click **Flat part** to link this drawing to a solid. The [standalone stage model](examples/four-hole-panel.op) has the same dimensions and can be used to test the [3D stage ruler](3d-stage.md).
 
 ## Canvas coordinates and limitations
 
@@ -215,18 +236,18 @@ Hidden geometry is excluded. Objects inside blocks are read-only.
 
 ## Flat parts
 
-Click the plate between the layers and cube buttons or press **F4** to
-open the flat part panel. Click one outside contour, then click each
-opening to include it. **A** selects all other editable closed shapes.
-Use it only if all of them should be cut. Enter the thickness and press
-Enter. One calibrated board can contain one linked part. Notes, other
+Click **Flat part** to open the part panel. Click the outside contour
+and each opening, or select all closed contours if every inner shape
+should be cut. When no outer edge has been picked, the largest bounding
+box determines the candidate. Enter the thickness or choose **Use example**,
+then click **Create flat part**. One calibrated board can contain one linked part. Notes, other
 shapes and annotations are independent. Hidden linked contours continue to
 cut material. Locked or hidden members cannot be repositioned by a resize.
 
 Click a value to replace it. Tab advances to the next field. Press Enter
 or click Apply to commit all fields together. In Dimensions, editing only
 the thickness preserves the current width and height at full precision.
-Gray example values in the other modes are placeholders.
+Gray examples stay out of an edit until you choose **Use example**.
 
 For keyboard entry, select a mode and type a comma-separated sequence
 in millimeters. Press Enter to apply it.
@@ -241,7 +262,7 @@ in millimeters. Press Enter to apply it.
 | U | Enter | Unlink the part and keep all drawing objects. |
 
 Click a through cut and use Delete to remove it. Undo restores the
-original reference. Reopen F4 after undo if the panel closes. A centered
+original reference. Click **Flat part** again if the panel closes. A centered
 opening follows the center. Others keep their nearest edge distance per
 axis. Grid points interpolate between edge insets. Moving a point manually
 releases that axis from the pattern on the next resize.
@@ -264,21 +285,21 @@ limits, kerf compensation or tool paths are assumed.
 
 ### Check the solid
 
-1. Open [linked-panel.op](examples/linked-panel.op) and enter CAD.
-   The cube on the CAD toolbar or **F6** toggles the preview. Its controls
-   turn the part left and right, change the tilt, toggle the top view,
-   measure and close.
-2. In top view, enable the ruler and click the centers of the two lower
-   holes from left to right. Expect 68 mm. Pick another pair for a new
+1. Open [linked-panel.op](examples/linked-panel.op). A standalone linked
+   plate opens in CAD. **Flat part** and **3D preview** toggle the panels.
+   On narrow canvases, switch between the two panels to leave room for
+   the drawing. The optional shortcuts are **F4** and **F6** inside CAD.
+2. In **3D preview**, click **Top**, then **Measure**. Click the two lower
+   hole centers from left to right. Expect 68 mm. Pick another pair for a new
    measurement. For noncircular openings the reference is the center of
    the opening's bounding box. Selection is shared with the drawing.
-3. Press **F4**, then **S**. Type `100,50,3` and press Enter. The horizontal
+3. In **Flat part**, set Width to `100` and click **Apply**. The horizontal
    spacing becomes 88 mm. The vertical spacing stays at 38 mm. The holes
    keep their 6 mm center insets. Undo and check the original dimensions.
    Duplicating a whole frame gives the copy its own references.
 4. Try the [L-shaped bracket](examples/linked-bracket.op) to inspect a
    window. To test an array on a new board, draw a rectangle from `-20,-5`
-   to `120,75`, use F4 to pick the outline and enter thickness `2`.
+   to `120,75`, click **Flat part**, pick the outline and enter thickness `2`.
    Press **G** in the part panel and enter `14,8,5,5,5` for 112 holes.
 
 The preview mesh is rebuilt from the linked geometry. Only the drawing
@@ -289,7 +310,7 @@ If an outside edit breaks a profile, repair it before exporting.
 
 ### Export contours or a mesh
 
-With the part open, **F2** offers a cut DXF and a binary STL alongside the
+With the part open, **Files** offers a cut DXF and a binary STL alongside the
 ordinary drawing exports. The cut file contains only linked closed contours,
 with `CUT_INNER` before `CUT_OUTER`. It excludes dimensions, text, fills and
 construction geometry. Use millimeters when importing the STL. Inspect

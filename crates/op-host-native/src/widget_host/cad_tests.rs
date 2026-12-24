@@ -2,7 +2,7 @@
 use super::WidgetHostNative as Host;
 use op_editor_core::{
     cad_2d::{CadTool, DraftError, Entity, Point},
-    Tool,
+    PenNodeExt, Tool,
 };
 use op_editor_ui::{
     widgets::{
@@ -279,9 +279,9 @@ fn cad_layer_ui_and_ime_keep_native_text_and_dashes() {
     let (x, y, w, _) = canvas_region(host.editor_state(), W, H);
     let left = x + w * 0.5 + 24. - 244.;
     assert!(host.apply_cad_key("y"));
-    click(&mut host, P::new(left + 60., y + 114.));
+    click(&mut host, P::new(left + 60., y + 134.));
     assert!(host.editor_state().cad.as_ref().unwrap().layer.is_real());
-    click(&mut host, P::new(left + 332., y + 186.));
+    click(&mut host, P::new(left + 332., y + 206.));
     assert!(host.apply_cad_key("Escape"));
     input(&mut host, "0,0");
     input(&mut host, "45,0");
@@ -391,7 +391,7 @@ fn cad_preview_uses_stable_picks_for_measurement_and_two_way_selection() {
     let before = h.editor_state().revision;
     let rect = canvas_region(h.editor_state(), W, H);
     // Top view, then the ruler. The right rail must stay put after a pick.
-    for pos in [[1345., 162.], [1375., 162.], [1112., 377.], [1374., 377.]] {
+    for pos in [[1313., 224.], [1383., 224.], [1112., 443.], [1374., 443.]] {
         click(&mut h, P::from_array(pos));
         assert_eq!(canvas_region(h.editor_state(), W, H), rect);
     }
@@ -441,7 +441,7 @@ fn cad_dxf_report_pages_can_be_reopened_without_editing_the_import() {
     assert!(host.apply_cad_key("F2"));
     let (x, y, w, _) = canvas_region(host.editor_state(), W, H);
     // The report is a full-width footer below the plot controls.
-    click(&mut host, P::new(x + w * 0.5, y + 370.));
+    click(&mut host, P::new(x + w * 0.5, y + 390.));
     assert_eq!(
         host.editor_state().cad.as_ref().unwrap().output.report_page,
         Some(0)
@@ -457,22 +457,22 @@ fn cad_toolbar_opens_files_layers_and_preview_without_drawing() {
     let mut h = Host::new();
     enter_mode(&mut h);
     let before = h.editor_state().revision;
-    click(&mut h, P::new(987., 74.));
+    click(&mut h, P::new(965., 82.));
     assert!(h.editor_state().cad.as_ref().unwrap().output.open);
-    click(&mut h, P::new(700., 321.));
-    click(&mut h, P::new(868., 321.));
-    click(&mut h, P::new(1000., 321.));
+    click(&mut h, P::new(700., 341.));
+    click(&mut h, P::new(868., 341.));
+    click(&mut h, P::new(1000., 341.));
     let page = h.editor_state().cad.as_ref().unwrap().output.page;
     assert_eq!(page.paper_mm, [297., 420.]);
     assert_eq!(page.scale, 0.5);
-    click(&mut h, P::new(1021., 74.));
+    click(&mut h, P::new(1029., 82.));
     let cad = h.editor_state().cad.as_ref().unwrap();
     assert_eq!(cad.layer_page, Some(0));
     assert!(!cad.output.open);
-    click(&mut h, P::new(1089., 74.));
+    click(&mut h, P::new(1178., 82.));
     let cad = h.editor_state().cad.as_ref().unwrap();
     assert!(cad.view.open && cad.layer_page.is_none());
-    click(&mut h, P::new(1243., 480.));
+    click(&mut h, P::new(1243., 546.));
     let cad = h.editor_state().cad.as_ref().unwrap();
     assert!(cad.part.open);
     assert!(cad.anchor.is_none());
@@ -486,14 +486,14 @@ fn cad_dimension_fields_preserve_untouched_precision_and_support_tab() {
     h.apply_cad_key("r");
     input(&mut h, "0,0");
     input(&mut h, "80.123456,50.98765");
-    click(&mut h, P::new(1055., 74.));
+    click(&mut h, P::new(1096., 82.));
     let edge = screen(&h, Point::new(40., 50.98765));
     click(&mut h, edge);
     input(&mut h, "3");
     let board = op_editor_core::cad_2d::Board::initial(h.editor_state());
     let read = |h: &Host| board.plate(h.editor_state()).unwrap().unwrap();
     let size = read(&h).size();
-    click(&mut h, P::new(515., 395.));
+    click(&mut h, P::new(515., 415.));
     input(&mut h, "4.5");
     assert_eq!(read(&h).thickness, 4.5);
     close(read(&h).size(), size);
@@ -502,7 +502,7 @@ fn cad_dimension_fields_preserve_untouched_precision_and_support_tab() {
         assert!(h.apply_cad_key(key));
     }
     close(read(&h).size(), size);
-    click(&mut h, P::new(435., 440.));
+    click(&mut h, P::new(435., 460.));
     close(read(&h).size(), Point::new(90., 52.));
     assert_eq!(read(&h).thickness, 3.);
     assert!(h.apply_undo());
@@ -522,13 +522,13 @@ fn cad_field_examples_stay_out_of_partial_edits() {
     click(&mut h, edge);
     input(&mut h, "3");
     let before = h.editor_state().revision;
-    click(&mut h, P::new(503., 235.));
-    click(&mut h, P::new(517., 395.));
+    click(&mut h, P::new(503., 255.));
+    click(&mut h, P::new(517., 415.));
     input(&mut h, "5");
     let cad = h.editor_state().cad.as_ref().unwrap();
     assert!(cad.error.is_some());
     assert_eq!(h.editor_state().revision, before);
-    click(&mut h, P::new(358., 395.));
+    click(&mut h, P::new(358., 415.));
     input(&mut h, "20,20");
     let cad = h.editor_state().cad.as_ref().unwrap();
     let part = cad
@@ -540,4 +540,110 @@ fn cad_field_examples_stay_out_of_partial_edits() {
     assert_eq!(part.cuts.len(), 1);
     assert!(cad.error.is_none());
     assert!(cad.part.focus.is_none());
+}
+
+fn linked_part(h: &Host) -> op_editor_core::cad_2d::Plate {
+    let state = h.editor_state();
+    let cad = state.cad.as_ref().unwrap();
+    let board = cad.board(state).unwrap();
+    board.plate(state).unwrap().unwrap()
+}
+
+fn open_sample(h: &mut Host, index: usize) {
+    click(h, P::new(1258., 82.));
+    assert!(h.editor_state().cad.as_ref().unwrap().examples);
+    click(h, P::new(855., 225. + 64. * index as f32));
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert!(cad.part.open && cad.view.open && !cad.examples);
+    assert_eq!(cad.tool, CadTool::Select);
+}
+
+#[test]
+fn cad_samples_are_editable_isolated_pages_with_resolved_links_and_closed_meshes() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    input(&mut h, "0,0");
+    input(&mut h, "42,0");
+    let original = h.editor_state().active_children().to_vec();
+    let mut ids = std::collections::HashSet::new();
+    for (index, cuts) in [4, 13, 70, 32, 2].into_iter().enumerate() {
+        open_sample(&mut h, index);
+        let state = h.editor_state();
+        assert_eq!(state.ui.active_page_index, index + 1);
+        let board = state.cad.as_ref().unwrap().board(state).unwrap();
+        assert!(ids.insert(board.id.clone()));
+        let dims = board.annotations(state);
+        assert!(dims.len() >= 3 && dims.iter().all(|d| !d.failed));
+        let plate = linked_part(&h);
+        assert_eq!(plate.cuts.len(), cuts);
+        assert!(plate.mesh().unwrap().checked_volume().unwrap() > 0.);
+        let revision = state.document_revision();
+        // Stage a one-millimetre thickness change without committing.
+        click(&mut h, P::new(551., 415.));
+        assert_eq!(h.editor_state().document_revision(), revision);
+        click(&mut h, P::new(440., 461.));
+        assert_eq!(linked_part(&h).thickness, plate.thickness + 1.);
+        assert!(h.apply_undo());
+        assert_eq!(linked_part(&h).thickness, plate.thickness);
+    }
+    let before = h.editor_state().viewport;
+    open_sample(&mut h, 0);
+    assert!(h.apply_undo());
+    assert_eq!(h.editor_state().viewport, before);
+    assert_eq!(linked_part(&h).cuts.len(), 2);
+    assert!(h.apply_redo());
+    assert_eq!(linked_part(&h).cuts.len(), 4);
+    assert!(h.editor_state_mut().set_active_page(0));
+    assert_eq!(h.editor_state().active_children(), original);
+    assert!(h.editor_state().cad.is_none());
+}
+
+#[test]
+fn cad_open_part_is_clean_and_width_step_updates_the_hole_spacing_without_keys() {
+    let raw = include_str!("../../../../docs/examples/linked-panel.op");
+    let mut h = Host::new();
+    let doc = jian_ops_schema::load_str(raw).unwrap().value;
+    h.install_open_document(doc.clone(), None, Some("plate.op".into()))
+        .unwrap();
+    h.fit_content_to_viewport(W, H);
+    let cad = h.editor_state().cad.as_ref().unwrap();
+    assert!(cad.view.open && cad.part.open);
+    assert_eq!(*h.editor_state().doc, doc);
+    click(&mut h, P::new(386., 415.));
+    click(&mut h, P::new(440., 461.));
+    let s = h.editor_state();
+    let b = s.cad.as_ref().unwrap().board(s).unwrap();
+    assert_eq!(linked_part(&h).size().x, 81.);
+    assert!(b.annotations(s).iter().any(|d| d.text == "69"));
+    // A second root must not capture a mixed design canvas.
+    let mut mixed = doc;
+    let mut other = mixed.children[0].clone();
+    other.base_mut().id = "unrelated".into();
+    other.children_mut().unwrap().clear();
+    mixed.children.push(other);
+    h.install_open_document(mixed, None, None).unwrap();
+    assert!(h.editor_state().cad.is_none());
+}
+
+#[test]
+fn cad_pointer_only_can_create_a_solid_and_apply_an_explicit_hole_example() {
+    let mut h = Host::new();
+    enter_mode(&mut h);
+    click(&mut h, P::new(472., 82.));
+    for point in [Point::ZERO, Point::new(80., 50.)] {
+        let at = screen(&h, point);
+        click(&mut h, at);
+    }
+    click(&mut h, P::new(1096., 82.));
+    click(&mut h, P::new(412., 254.)); // Select all closed contours.
+    click(&mut h, P::new(352., 408.)); // Explicit thickness example.
+    click(&mut h, P::new(480., 408.));
+    assert_eq!(linked_part(&h).thickness, 3.);
+    click(&mut h, P::new(497., 255.));
+    click(&mut h, P::new(360., 461.));
+    assert_eq!(linked_part(&h).cuts.len(), 0);
+    click(&mut h, P::new(442., 461.));
+    assert_eq!(linked_part(&h).cuts.len(), 1);
+    assert!(h.apply_undo());
+    assert!(linked_part(&h).cuts.is_empty());
 }

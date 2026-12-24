@@ -26,31 +26,25 @@ pub(super) fn number(value: f64) -> String {
     }
 }
 
-fn buttons(cx: &mut PaintCx<'_>, t: &Theme, panel: &Panel, cad: &CadSession) {
+fn buttons(cx: &mut PaintCx<'_>, state: &EditorState, t: &Theme, panel: &Panel, cad: &CadSession) {
     let r = panel.rect;
     chrome::card(cx, r, t);
-    if panel.title > 0. {
-        let badge = Rect::xywh(r.origin.x + 12., r.origin.y + 8., 46., 28.);
-        cx.backend.fill_round_rect(badge, 7., t.primary);
-        label(
-            cx,
-            badge.origin + badge.size * 0.5,
-            42.,
-            "CAD",
-            t.primary_foreground,
+    for i in [6, 9, 12, 15] {
+        if panel.wrap && i == 9 {
+            continue;
+        }
+        let button = panel.button(i);
+        cx.backend.fill_rect(
+            Rect::xywh(
+                (button.origin.x - 1.).round(),
+                button.origin.y + 7.,
+                1.,
+                button.size.y - 14.,
+            ),
+            t.border,
         );
     }
-    if panel.gap > 0. {
-        for i in [0, 6, 10, 15] {
-            if i == 0 && panel.title == 0. {
-                continue;
-            }
-            let x = panel.button(i).origin.x - 7.;
-            cx.backend
-                .fill_rect(Rect::xywh(x.round(), r.origin.y + 12., 1., 20.), t.border);
-        }
-    }
-    for (i, (action, _, icon)) in ITEMS.iter().enumerate() {
+    for (i, (action, key, icon)) in ITEMS.iter().enumerate() {
         let rect = panel.button(i);
         let at = rect.origin + rect.size * 0.5;
         let selected = match action {
@@ -62,6 +56,7 @@ fn buttons(cx: &mut PaintCx<'_>, t: &Theme, panel: &Panel, cad: &CadSession) {
             Button::Part => cad.part.open,
             Button::Preview => cad.view.open,
             Button::Layers => cad.layer_page.is_some(),
+            Button::Examples => cad.examples,
             Button::Grid => cad.grid,
             Button::Menu => {
                 cad.menu || matches!(cad.tool, CadTool::Modify(_) | CadTool::Dimension(_))
@@ -85,7 +80,26 @@ fn buttons(cx: &mut PaintCx<'_>, t: &Theme, panel: &Panel, cad: &CadSession) {
                 },
             );
         }
-        chrome::icon(cx, at, icon, rect.size.x.clamp(1., 19.), color);
+        let caption = match action {
+            Button::Tool(CadTool::Arc) => "cad.shortArc",
+            Button::Tool(CadTool::Polyline) => "cad.shortPath",
+            Button::Snap => "cad.shortSnap",
+            Button::Chain => "cad.shortChain",
+            Button::Menu => "cad.tools",
+            Button::Files => "cad.io",
+            Button::Fit => "cad.fit",
+            Button::Exit => "cad.exit",
+            _ => *key,
+        };
+        let title = translate(&state.editor_ui, caption);
+        if rect.size.y >= 48. {
+            chrome::icon(cx, at - P::Y * 9., icon, 18., color);
+            label(cx, at + P::Y * 11., rect.size.x, title, color);
+        } else if i >= 9 && rect.size.x > 37. {
+            label(cx, at, rect.size.x, title, color);
+        } else {
+            chrome::icon(cx, at, icon, rect.size.x.clamp(1., 19.), color);
+        }
     }
     chrome::rule(cx, r, r.size.y - 31., t);
 }
@@ -209,7 +223,9 @@ fn status(
         return;
     }
     if error.is_none() {
-        let sheet = if cad.output.open {
+        let sheet = if cad.examples {
+            Some(("cad.examplePage", ""))
+        } else if cad.output.open {
             Some((
                 if cad.output.report_page.is_some() {
                     "cad.importReport"
@@ -262,7 +278,7 @@ fn status(
         (CadTool::Rectangle, true) => "cad.corner",
     });
     let data = if !cad.input.is_empty() {
-        format!("{}  ·  Enter", cad.input)
+        cad.input.clone()
     } else if matches!(cad.tool, CadTool::Modify(_) | CadTool::Dimension(_)) {
         COMMANDS
             .iter()
@@ -292,14 +308,38 @@ fn status(
     } else {
         String::from("X, Y    mm")
     };
-    let (prompt, data) = if error.is_none() && cad.part.open {
-        let (mode, shortcut) = super::part::prompt(cad);
-        let data = if cad.part.input.is_empty() {
-            shortcut.to_owned()
-        } else {
-            format!("{}    ·    Enter", cad.part.input)
-        };
-        (translate(ui, mode), data)
+    let mut width = width;
+    for (key, r) in panel.actions(cad) {
+        let cancel = key == "common.cancel";
+        let hover = cad.pointer.is_some_and(|p| r.contains(P::from_array(p)));
+        cx.backend.fill_round_rect(
+            r,
+            5.,
+            if !cancel {
+                t.primary
+            } else if hover {
+                t.button_hover
+            } else {
+                t.muted
+            },
+        );
+        label(
+            cx,
+            r.origin + r.size * 0.5,
+            r.size.x - 6.,
+            translate(ui, key),
+            if cancel {
+                t.foreground
+            } else {
+                t.primary_foreground
+            },
+        );
+        width = r.origin.x - at.x;
+    }
+    let (prompt, data) = if error.is_none() && cad.view.open && cad.view.measure {
+        (translate(ui, "cad.centerGap"), String::new())
+    } else if error.is_none() && cad.part.open {
+        (translate(ui, super::part::prompt(cad)), String::new())
     } else {
         (translate(ui, hint), data)
     };
@@ -526,10 +566,11 @@ pub(in crate::widgets) fn paint(state: &EditorState, cx: &mut PaintCx<'_>, full:
     }
     super::part::paint(cx, state, full, &t, cad);
     super::preview::paint(cx, state, full, &t, cad);
-    buttons(cx, &t, &panel, cad);
+    buttons(cx, state, &t, &panel, cad);
     status(cx, state, &t, &panel, cad, preview, problem);
     menu(cx, state, &t, &panel, cad);
     super::layers::paint(cx, state, &t, &panel, cad);
     super::files::paint(cx, state, &t, &panel, cad);
+    super::examples::paint(cx, state, &t, &panel, cad);
     cx.backend.restore();
 }

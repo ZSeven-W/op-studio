@@ -181,7 +181,9 @@ impl Board {
                 .node(id.as_str(), &self.plane)
                 .map_err(|_| Issue::Size)?;
             super::super::Style::default().apply(&mut node, self.units_per_mm());
-            root.children_mut().ok_or(Issue::Missing)?.push(node);
+            // Earlier siblings are in front. A cut added to a shaded part
+            // must stay visible above the filled outline.
+            root.children_mut().ok_or(Issue::Missing)?.insert(0, node);
             def.cuts.push(Member {
                 id: id.as_str().to_owned(),
                 axes,

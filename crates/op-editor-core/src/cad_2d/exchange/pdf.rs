@@ -261,7 +261,14 @@ impl Plot {
             let [u, v] = projection.project(b);
             out.rect(x, y, u - x, v - y).clip_nonzero().end_path();
         }
-        for g in &self.graphics {
+        // OP nodes are front-to-back, PDF paints over the previous path.
+        // Keep dimension strokes above every fill just like the editor.
+        let (strokes, _) = self.dimension_items();
+        let geometry = (0..self.graphics.len())
+            .rev()
+            .filter(|i| !strokes.contains(i));
+        for i in geometry.chain(strokes.iter().copied()) {
+            let g = &self.graphics[i];
             let [r, gc, b] = rgb(&g.style.color);
             out.set_stroke_rgb(r, gc, b)
                 .set_line_width((g.style.width * PT) as f32);

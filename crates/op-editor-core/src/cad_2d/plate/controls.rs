@@ -34,6 +34,8 @@ pub enum PartInput {
     Open,
     Mode(PartMode),
     Focus(usize),
+    Step(usize, i8),
+    Example,
     Pick(Point),
     All,
     Remove,
@@ -104,6 +106,18 @@ impl PartPanel {
             PartMode::Unlink => "",
         }
     }
+    pub fn example(&self) -> &'static str {
+        match self.mode {
+            PartMode::Define => "3",
+            PartMode::Size => ",,",
+            PartMode::Hole => "20,20,4",
+            PartMode::Window => "40,25,24,12",
+            PartMode::Grid => "2,2,6,6,3.2",
+            PartMode::Pattern => "6,6,3.2",
+            PartMode::Unlink => "",
+        }
+    }
+
     fn reset_fields(&mut self) {
         self.input.clear();
         self.focus = None;
@@ -206,7 +220,12 @@ impl CadSession {
         }
         let panel = &mut self.part;
         let edit = match event {
-            PartInput::Focus(i) => {
+            PartInput::Example if !matches!(panel.mode, PartMode::Size | PartMode::Unlink) => {
+                panel.reset_fields();
+                panel.input = panel.example().to_owned();
+                return Ok(());
+            }
+            PartInput::Focus(i) | PartInput::Step(i, _) => {
                 if panel.mode == PartMode::Size && panel.input.is_empty() {
                     if let Some(plate) = b.plate(state)? {
                         // Preserve full precision for dimensions the user did not edit.
@@ -215,6 +234,16 @@ impl CadSession {
                     }
                 }
                 panel.focus_field(i);
+                if let PartInput::Step(_, by) = event {
+                    let mut values: Vec<_> = panel.input.split(',').map(str::to_owned).collect();
+                    let field = values.get_mut(i).ok_or(DraftError::Invalid)?;
+                    let v = field.parse::<f64>().map_err(|_| DraftError::Invalid)? + f64::from(by);
+                    if v <= 0. || !v.is_finite() {
+                        return Err(Issue::Size.into());
+                    }
+                    *field = v.to_string();
+                    panel.input = values.join(",");
+                }
                 return Ok(());
             }
             PartInput::Mode(mode) => {
@@ -253,21 +282,40 @@ impl CadSession {
                 return Ok(());
             }
             PartInput::All if panel.mode == PartMode::Define => {
-                let first = panel.picks.first().ok_or(Issue::Open)?.clone();
-                panel.picks.truncate(1);
-                for obj in b.objects(state) {
-                    if obj.id != first
-                        && !obj.locked
-                        && matches!(
-                            obj.shape,
-                            Shape::Curve(Entity::Rectangle { .. } | Entity::Circle { .. })
-                                | Shape::Polyline { closed: true, .. }
-                                | Shape::Chain { closed: true, .. }
-                        )
-                    {
-                        panel.picks.push(obj.id)
-                    }
+                let mut closed = b
+                    .objects(state)
+                    .into_iter()
+                    .filter(|obj| {
+                        !obj.locked
+                            && matches!(
+                                obj.shape,
+                                Shape::Curve(Entity::Rectangle { .. } | Entity::Circle { .. })
+                                    | Shape::Polyline { closed: true, .. }
+                                    | Shape::Chain { closed: true, .. }
+                            )
+                    })
+                    .collect::<Vec<_>>();
+                // A containing outline has the largest bounding box. Honour
+                // an explicit first pick and leave final validation to Apply.
+                let outer = if let Some(first) = panel.picks.first() {
+                    closed.iter().position(|o| o.id == *first)
+                } else {
+                    let area = |o: &Object| {
+                        o.shape
+                            .bounds()
+                            .map_or(0., |(lo, hi)| (hi.x - lo.x) * (hi.y - lo.y))
+                    };
+                    closed
+                        .iter()
+                        .enumerate()
+                        .max_by(|a, b| area(a.1).total_cmp(&area(b.1)))
+                        .map(|(i, _)| i)
                 }
+                .ok_or(Issue::Open)?;
+                let first = closed.remove(outer);
+                panel.picks = std::iter::once(first.id)
+                    .chain(closed.into_iter().map(|o| o.id))
+                    .collect();
                 return Ok(());
             }
             PartInput::Remove => PlateEdit::Remove(panel.selected.clone()),
