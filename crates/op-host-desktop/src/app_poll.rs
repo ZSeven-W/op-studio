@@ -198,7 +198,8 @@ impl DesktopApp {
             };
             // Side-panel resize starts on the gutter but must keep receiving
             // cursor moves after the pointer crosses back into the layer rail;
-            // so does a drag of the rail's own Pages / Layers divider.
+            // so do drags of the rail's own Pages / Layers divider and
+            // scrollbars.
             let cursor_changed = if over_layer_panel
                 && !op_editor_ui::widgets::slides_panel_flow::slides_tab_active(
                     self.host.editor_state(),
@@ -206,6 +207,7 @@ impl DesktopApp {
                 && !self.host.layer_drag_in_progress()
                 && !self.host.is_resizing_panel()
                 && !self.host.is_resizing_layer_split()
+                && !self.host.is_dragging_layer_scrollbar()
                 && !overlay_open
             {
                 self.host

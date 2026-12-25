@@ -388,6 +388,7 @@ impl EditorUiState {
         self.chat_style_chip_hover_since_ms = None;
         self.hovered_layer_id = None;
         self.hovered_page_index = None;
+        self.layer_scrollbar.hover = None;
         self.last_layer_click = None;
         self.last_canvas_click = None;
         self.last_variable_name_click = None;
