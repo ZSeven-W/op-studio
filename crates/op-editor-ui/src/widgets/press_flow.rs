@@ -15,6 +15,7 @@ use op_editor_core::{editor_ui_state::EditorUiState, EditorState, ExportQuickRow
 use crate::widgets::export_quick_menu::{ExportQuickMenu, ExportQuickMenuHit};
 use crate::widgets::layer_context_menu::LayerContextAction;
 use crate::widgets::layer_panel::LayerPanel;
+use crate::widgets::layer_scrollbar_flow;
 use crate::widgets::layer_split_flow;
 use crate::widgets::property_panel_fill;
 use crate::widgets::{
@@ -470,11 +471,12 @@ pub fn apply_shared_top_bar_hit(
 // ─── LayerPanel click ──────────────────────────────────────────────────
 
 /// Peek a primary press on the LayerPanel before the click dispatch runs.
-/// The Pages / Layers divider wins over the rows and starts a split drag
-/// (returns `true`: the host repaints and consumes the press; a
-/// double-click there restores the default split instead). A press on
-/// a layer row instead seeds `layer_drag` with a reorder candidate that a
-/// move past the drag threshold promotes to a drag-to-reorder.
+/// The Pages / Layers divider, then a scrollbar track, win over the rows
+/// and start a split or thumb drag (returns `true`: the host repaints and
+/// consumes the press; a double-click on the divider restores the default
+/// split instead). A press on a layer row instead seeds `layer_drag` with a
+/// reorder candidate that a move past the drag threshold promotes to a
+/// drag-to-reorder.
 ///
 /// The panel comes first so a host can build it inline
 /// (`&self.layer_panel()`) before lending out its own state fields.
@@ -487,6 +489,9 @@ pub fn layer_panel_press(
     now_ms: u64,
 ) -> bool {
     if layer_split_flow::press(state, panel, rect, point, now_ms) {
+        return true;
+    }
+    if layer_scrollbar_flow::press(state, panel, rect, point) {
         return true;
     }
     if super::page_organizer::begin_drag(panel, rect, point, state) {

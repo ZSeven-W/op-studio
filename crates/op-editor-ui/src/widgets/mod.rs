@@ -52,12 +52,16 @@ mod layer_panel_hit;
 mod layer_panel_label_tests;
 mod layer_panel_metrics;
 mod layer_panel_paint;
+mod layer_panel_scrollbar;
 mod layer_panel_split;
 #[cfg(test)]
 mod layer_panel_tests;
 #[cfg(test)]
 mod layer_panel_touch_tests;
 mod layer_panel_walkers;
+pub mod layer_scrollbar_flow;
+#[cfg(test)]
+mod layer_scrollbar_tests;
 pub mod layer_split_flow;
 #[cfg(test)]
 mod layer_split_tests;
@@ -283,6 +287,7 @@ pub mod pen_press_flow;
 pub mod press_flow;
 pub mod preview_slideshow_flow;
 mod prompt_center_press_flow;
+mod rail_scrollbar;
 mod scene_template_press_flow;
 pub mod scroll_flow;
 pub mod studio_home_flow;

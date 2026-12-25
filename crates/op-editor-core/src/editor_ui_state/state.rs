@@ -183,6 +183,8 @@ pub struct EditorUiState {
     /// Horizontal scroll offset (px, ≥ 0) of the LayerPanel's 图层
     /// tree content. Needed for deeply nested layer trees.
     pub layer_layers_h_scroll: jian_core::scroll::ScrollState,
+    /// LayerPanel Pages / Layers scrollbars: the hovered one and a thumb drag.
+    pub layer_scrollbar: super::layer_scrollbar::LayerScrollbarState,
     /// Top-bar import dropdown (`从 Figma 导入` / `从 HTML 导入`).
     pub import_menu_open: bool,
     /// Shared `Select` scroll / hover state for that dropdown.
@@ -307,8 +309,7 @@ pub struct EditorUiState {
     pub icon_picker_panel_pos: Option<(f32, f32)>,
     /// Live text filter for the native Lucide icon picker.
     pub icon_picker_search: String,
-    /// True after Cmd/Ctrl+A in the icon search box. The next edit
-    /// replaces the whole search query.
+    /// True after Cmd/Ctrl+A in the icon search box. The next edit replaces the whole search query.
     pub icon_picker_select_all: bool,
     /// Remote Iconify search results appended by the desktop host.
     pub icon_picker_remote: crate::icon_picker_state::IconPickerRemoteState,
@@ -687,8 +688,7 @@ pub struct EditorUiState {
     /// rebuilt on load, never serialized, and toggling it never pushes
     /// a history entry.
     pub collapsed_layers: HashSet<NodeId>,
-    /// LayerPanel Pages / Layers divider: chosen Pages height + live drag.
-    /// A chrome preference, not document-derived (kept across documents).
+    /// LayerPanel Pages / Layers divider: chosen Pages height + live drag; kept across documents.
     pub layer_split: LayerSplitState,
     /// Last selection anchor that was expanded and revealed in the layers
     /// panel. Compared each frame to auto-reveal when the user changes the

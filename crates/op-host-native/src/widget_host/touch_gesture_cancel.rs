@@ -144,6 +144,7 @@ impl WidgetHostNative {
         cancelled |= self.text_edit_selection_drag.take().is_some();
         cancelled |= self.panel_resize.take().is_some();
         cancelled |= self.editor_state.editor_ui.layer_split.end_drag();
+        cancelled |= op_editor_ui::widgets::layer_scrollbar_flow::release(&mut self.editor_state);
         cancelled |= self.variables_resize.take().is_some();
         cancelled |= self
             .editor_state

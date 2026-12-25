@@ -1,59 +1,19 @@
-use super::{contains, Color, PaintCx, Point2D, Rect, SlidesPanelLayout, Theme};
-use jian_core::scroll::ScrollState;
+use super::{PaintCx, Point2D, SlidesPanelLayout, Theme};
+use crate::widgets::rail_scrollbar::RailScrollbar;
 use op_editor_core::SlidesPanelState;
 
-const RESIZE_CLEARANCE: f32 = 5.0;
-const TRACK_WIDTH: f32 = 10.0;
-
 impl SlidesPanelLayout {
-    fn scrollbar_track(&self) -> Rect {
-        Rect::xywh(
-            self.list.origin.x + self.list.size.x - RESIZE_CLEARANCE - TRACK_WIDTH,
-            self.list.origin.y,
-            TRACK_WIDTH,
-            self.list.size.y,
-        )
-    }
-
-    fn min_thumb_length(&self) -> f32 {
-        24.0_f32.min(self.list.size.y * 0.5)
-    }
-
-    fn scrollbar_thumb(&self, expanded: bool) -> Option<Rect> {
-        let track = self.scrollbar_track();
-        let thumb = ScrollState {
-            offset: self.offset,
-        }
-        .thumb(
-            track.size.y,
-            self.content_height(),
-            self.list.size.y,
-            self.min_thumb_length(),
-        )?;
-        let width = if expanded { 8.0 } else { 4.0 };
-        Some(Rect::xywh(
-            track.origin.x + track.size.x - width,
-            track.origin.y + thumb.offset,
-            width,
-            thumb.len,
-        ))
+    /// The list's scrollbar (geometry shared with the LayerPanel's lists).
+    fn scrollbar(&self) -> RailScrollbar {
+        RailScrollbar::new(self.list, self.content_height(), self.offset)
     }
 
     pub(super) fn scrollbar_hit(&self, point: Point2D) -> bool {
-        self.max_scroll() > 0.0 && contains(self.scrollbar_track(), point)
+        self.scrollbar().hit(point)
     }
 
     pub(super) fn paint_scrollbar(&self, cx: &mut PaintCx<'_>, theme: &Theme, expanded: bool) {
-        if let Some(thumb) = self.scrollbar_thumb(expanded) {
-            cx.backend.fill_round_rect(
-                thumb,
-                thumb.size.x * 0.5,
-                Color {
-                    a: if expanded { 0.85 } else { 0.5 },
-                    ..theme.muted_foreground
-                },
-            );
-        }
+        self.scrollbar().paint(cx, theme, expanded);
     }
 
     pub(in crate::widgets) fn begin_scrollbar_drag(
@@ -61,15 +21,8 @@ impl SlidesPanelLayout {
         panel: &mut SlidesPanelState,
         pointer_y: f32,
     ) {
-        let Some(thumb) = self.scrollbar_thumb(true) else {
-            return;
-        };
-        let grab = pointer_y - thumb.origin.y;
-        if (0.0..=thumb.size.y).contains(&grab) {
+        if let Some(grab) = self.scrollbar().begin_drag(&mut panel.scroll, pointer_y) {
             panel.scroll_grab_y = grab;
-        } else {
-            panel.scroll_grab_y = thumb.size.y * 0.5;
-            self.drag_scrollbar(panel, pointer_y);
         }
     }
 
@@ -78,16 +31,8 @@ impl SlidesPanelLayout {
         panel: &mut SlidesPanelState,
         pointer_y: f32,
     ) -> bool {
-        let previous = panel.scroll.offset;
-        let track = self.scrollbar_track();
-        panel.scroll.set_from_thumb(
-            pointer_y - track.origin.y - panel.scroll_grab_y,
-            track.size.y,
-            self.content_height(),
-            self.list.size.y,
-            self.min_thumb_length(),
-        );
-        previous != panel.scroll.offset
+        self.scrollbar()
+            .drag(&mut panel.scroll, pointer_y, panel.scroll_grab_y)
     }
 }
 
@@ -98,6 +43,7 @@ mod tests {
     use crate::widgets::slides_panel_flow::{
         cursor_move, press, release, SlidesPress, SlidesRelease,
     };
+    use crate::Rect;
     use op_editor_core::{EditorState, LeftPanelTab, SlidesPanelTarget};
 
     fn layout(count: usize, offset: f32) -> SlidesPanelLayout {
@@ -128,7 +74,7 @@ mod tests {
         let short = layout(2, 0.0);
         let long = layout(1000, 0.0);
         let point = Point2D::new(253.0, 180.0);
-        assert!(short.scrollbar_thumb(false).is_none());
+        assert!(short.scrollbar().thumb(false).is_none());
         assert!(!short.scrollbar_hit(point));
         assert_eq!(long.hit(point), Some(SlidesPanelTarget::Scrollbar));
         assert!(!long.scrollbar_hit(Point2D::new(256.0, point.y)));
@@ -137,9 +83,9 @@ mod tests {
             point.x,
             long.list.origin.y + long.list.size.y + 1.0
         )));
-        assert_eq!(long.scrollbar_thumb(false).unwrap().size.x, 4.0);
+        assert_eq!(long.scrollbar().thumb(false).unwrap().size.x, 4.0);
         assert_eq!(
-            long.scrollbar_thumb(true).unwrap().size,
+            long.scrollbar().thumb(true).unwrap().size,
             Point2D::new(8.0, 24.0)
         );
         assert_eq!(long.thumb_rect(0), short.thumb_rect(0));
@@ -158,7 +104,7 @@ mod tests {
         assert!((offset - first.max_scroll() * 0.5).abs() < 0.01);
         assert_eq!(release(&mut state, &first), SlidesRelease::Cancelled);
         let scrolled = layout(81, offset);
-        let thumb = scrolled.scrollbar_thumb(true).unwrap();
+        let thumb = scrolled.scrollbar().thumb(true).unwrap();
         let grab = Point2D::new(middle.x, thumb.origin.y + 2.0);
         press(&mut state, &scrolled, grab);
         assert_eq!(state.editor_ui.slides_panel.scroll.offset, offset);
@@ -166,7 +112,7 @@ mod tests {
         cursor_move(&mut state, &scrolled, Point2D::new(700.0, grab.y + 30.0));
         let moved = layout(81, state.editor_ui.slides_panel.scroll.offset);
         assert!(
-            (moved.scrollbar_thumb(true).unwrap().origin.y - thumb.origin.y - 30.0).abs() < 0.01
+            (moved.scrollbar().thumb(true).unwrap().origin.y - thumb.origin.y - 30.0).abs() < 0.01
         );
         cursor_move(&mut state, &moved, Point2D::new(700.0, 1100.0));
         assert_eq!(
