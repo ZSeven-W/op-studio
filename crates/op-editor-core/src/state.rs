@@ -61,16 +61,12 @@ pub(crate) struct CommittedPose {
     pub model: Box<crate::model3d::Model3d>,
 }
 
-/// The editor's runtime state — the canonical document plus the
-/// editor-only state layered on top of it.
+/// The canonical document and local editor state.
 #[derive(Debug, Clone)]
 pub struct EditorState {
-    /// The canonical `.op` document — node tree + pages + variables +
-    /// themes. The single source of truth for everything that
-    /// serializes to a file.
+    /// Single source of truth for the serialized `.op` file.
     pub doc: crate::tracked_doc::TrackedDoc,
-    /// Selected node id(s) + anchor. Page-scoped (the active page
-    /// index lives on `ui`).
+    /// Selection and anchor for the active page in `ui`.
     pub selection: SelectionState,
     /// The active canvas tool.
     pub tool: Tool,
@@ -80,6 +76,8 @@ pub struct EditorState {
     pub preserved_page_groups: Option<serde_json::Value>,
     pub page_nav: crate::page_navigation::PageNavigation,
     pub find: Option<crate::document_find::DocumentFind>,
+    /// Active drawing gesture and board binding. Never serialized or shared.
+    pub cad: Option<crate::cad_2d::CadSession>,
     /// Undo / redo stacks.
     pub history: History,
     /// Monotonic document-content revision; editor-only state never bumps it.
@@ -99,6 +97,8 @@ pub struct EditorState {
     /// Instance-write scopes use the delta to identify newly pushed
     /// snapshots even when the 100-entry deque evicts from the front.
     pub(crate) history_push_count: u64,
+    /// Whether the most recent command `apply` pushed onto `history.past`.
+    pub(crate) last_apply_pushed_history: bool,
     pub(crate) committed_pose: Option<std::sync::Arc<CommittedPose>>,
     pub(crate) page_facts: crate::page_facts::PageFactsCache,
     pub(crate) session_ids: crate::session_ids::SessionIds,
@@ -171,6 +171,7 @@ impl EditorState {
             preserved_page_groups: None,
             page_nav: Default::default(),
             find: None,
+            cad: None,
             history: History::new(),
             revision: 0,
             saved_revision: 0,
@@ -178,6 +179,7 @@ impl EditorState {
             document_generation: 0,
             connection_cache: Default::default(),
             history_push_count: 0,
+            last_apply_pushed_history: false,
             committed_pose: None,
             page_facts: Default::default(),
             session_ids: Default::default(),
@@ -212,13 +214,9 @@ impl EditorState {
     /// - `components` rebuilt from the new tree,
     /// - `history` reset — a remote sync is not an undoable local edit, so undo
     ///   must NOT restore the pre-sync document, and
-    /// - `ui` draft state reset — it stashes pre-edit snapshots
-    ///   (`pending_pen_history` / `pending_color_history` /
-    ///   `pending_text_edit_history`) and in-progress edits keyed by old node
-    ///   IDs (`pen_in_progress`, `text_editing`, …). Keeping them would let a
-    ///   sync that lands mid-edit commit a STALE pre-sync snapshot and resurrect
-    ///   the old document via undo, and would point edits at nodes that no
-    ///   longer exist.
+    /// - `ui` draft state reset — it stashes pre-edit snapshots and edits keyed
+    ///   by old node IDs; keeping them would let a mid-edit sync commit a stale
+    ///   snapshot or point undo at nodes that no longer exist.
     ///
     /// Editor chrome (`editor_ui` settings, `chat`, `clipboard`, `ui_kits`,
     /// viewport, tool) is PRESERVED so a sync never wipes the user's settings —
@@ -252,12 +250,14 @@ impl EditorState {
     }
 
     fn install_replacement(&mut self, doc: jian_ops_schema::PenDocument) {
+        self.last_apply_pushed_history = false;
         self.components = ComponentLibrary::from_document(&doc);
         let old_doc = std::mem::replace(&mut self.doc, doc.into()).into_inner();
         jian_ops_schema::image_thumbs::activate_for_document(&self.doc);
         self.selection = SelectionState::empty();
         self.document_generation = self.document_generation.saturating_add(1);
         self.find = None;
+        self.cad = None;
         self.page_groups.clear();
         self.preserved_page_groups = None;
         self.page_nav = Default::default();
@@ -386,7 +386,7 @@ impl Default for EditorState {
 }
 
 /// An empty canonical document — `version` set, no nodes, no pages.
-fn empty_document() -> jian_ops_schema::PenDocument {
+pub(crate) fn empty_document() -> jian_ops_schema::PenDocument {
     jian_ops_schema::PenDocument {
         version: env!("CARGO_PKG_VERSION").to_owned(),
         name: None,
@@ -633,18 +633,8 @@ mod tests {
         let mut pre_sync = empty_document();
         pre_sync.name = Some("PRE-SYNC".to_string());
         s.ui.pending_pen_history = Some(crate::history::EditorSnapshot {
-            page_groups: Vec::new(),
-            preserved_page_groups: None,
             doc: crate::history_snapshot::SharedDoc::capture(&pre_sync, None),
-            selection: SelectionState::empty(),
-            active_page_index: 0,
-            components: crate::history_snapshot::SharedComponents::default(),
-            app_state_owner: std::collections::BTreeMap::new(),
-            fill_refs: std::collections::HashMap::new(),
-            stroke_refs: std::collections::HashMap::new(),
-            preserve_authored_geometry: false,
-            workspace_directions: None,
-            revision: s.revision,
+            ..s.snapshot_for_history()
         });
         s.ui.pen_in_progress = Some(crate::NodeId::new("n7"));
         s.ui.property_input.set_text("stale");

@@ -199,10 +199,11 @@ pub(super) fn open_recent_document<C: RepaintContext + 'static>(inner: &InnerRc<
         b.host_mut().mark_editor_state_dirty();
         let _ = b.repaint();
     });
-    if !crate::live_sync::post_json(
+    if !crate::live_sync::post_json_with_timeout(
         &format!("{base}/api/file/open-recent"),
         &body,
         Some(on_response),
+        crate::live_sync::DAEMON_FETCH_TIMEOUT_MS,
     ) {
         console_warn("open recent request could not start");
     }
@@ -230,6 +231,10 @@ pub(super) fn new_document<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
 /// common daemon path does not also build a pretty canonical download, and
 /// Save As does not build a daemon body it will never send.
 pub(super) fn save_document<C: RepaintContext + 'static>(inner: &InnerRc<C>, daemon_first: bool) {
+    {
+        let mut b = inner.borrow_mut();
+        b.host_mut().commit_pending_edits_for_save();
+    }
     if daemon_first {
         save_to_daemon(inner);
     } else {

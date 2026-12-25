@@ -115,6 +115,12 @@ fn serialize_sync_document(doc: &op_editor_core::PenDocument) -> SyncDocumentJso
     }
 }
 
+/// Use the same bounded serializer as the periodic push. The source DXF
+/// byte count does not predict the size of the expanded document.
+pub(crate) fn exceeds_sync_limit(doc: &op_editor_core::PenDocument) -> bool {
+    matches!(serialize_sync_document(doc), SyncDocumentJson::Oversize)
+}
+
 /// Shared sync state: the gate deciding pull/push eligibility, the wire-level
 /// client (version/hash bookkeeping), and the push single-flight latch. Built
 /// once in `mount_ck` and handed to both this module's ticks and the
@@ -407,6 +413,15 @@ fn apply_document_response<C: RepaintContext + 'static>(
                                 imported_from,
                             },
                         );
+                        // Only on first mount. Subsequent remote edits must
+                        // preserve a user's camera and explicit exit from CAD.
+                        if !undoable {
+                            host.editor_state_mut().cad_open_part();
+                            if host.editor_state().cad.is_some() {
+                                let (w, h) = inner_ref.viewport_size();
+                                inner_ref.host_mut().fit_content_to_viewport(w, h);
+                            }
+                        }
                         inner_ref.repaint().is_ok()
                     },
                 )
@@ -625,10 +640,11 @@ fn push_document_if_changed<C: RepaintContext + 'static>(
         // best-effort (TS catch{} parity) — the next local edit re-flags
         // needs_push and retries.
     });
-    if !live_sync::post_json(
+    if !live_sync::post_json_with_timeout(
         &format!("{base}/api/mcp/document"),
         &body,
         Some(on_response),
+        live_sync::DAEMON_FETCH_TIMEOUT_MS,
     ) {
         sync.borrow_mut().push_busy = false;
     }
@@ -665,7 +681,12 @@ fn push_selection_if_changed<C: RepaintContext + 'static>(
         return;
     };
     *last_selection_key = Some(key);
-    let _ = live_sync::post_json(&format!("{base}/api/mcp/selection"), &body, None);
+    let _ = live_sync::post_json_with_timeout(
+        &format!("{base}/api/mcp/selection"),
+        &body,
+        None,
+        live_sync::DAEMON_FETCH_TIMEOUT_MS,
+    );
 }
 
 #[cfg(test)]
@@ -692,12 +713,9 @@ mod tests {
     #[test]
     fn capped_serializer_stops_oversized_documents_at_the_limit() {
         let mut doc = minimal_document();
+        assert!(!exceeds_sync_limit(&doc));
         doc.name = Some("x".repeat(SYNC_MAX_BODY_BYTES));
-
-        assert!(matches!(
-            serialize_sync_document(&doc),
-            SyncDocumentJson::Oversize
-        ));
+        assert!(exceeds_sync_limit(&doc));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::{
     INITIAL_VIEWPORT_W,
 };
 use op_host_native::WidgetHostNative;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 pub(crate) fn should_show_home(
@@ -149,6 +149,7 @@ impl DesktopApp {
             window: None,
             a11y: None,
             renderer: None,
+            pending_render_context_init: false,
             renderer_selection: op_host_native::RendererSelection::from_env(),
             host,
             viewport_width: INITIAL_VIEWPORT_W,
@@ -395,6 +396,16 @@ impl DesktopApp {
     /// Confirm the adjacent `.op` destination before disturbing any active
     /// import. Cancel therefore leaves the current worker and document intact.
     pub(crate) fn begin_figma_import(&mut self, path: PathBuf) -> bool {
+        self.begin_figma_import_with(path, |app, target| {
+            crate::persistence_replace_guard::confirm_external_open_for_app(app, target)
+        })
+    }
+
+    pub(crate) fn begin_figma_import_with(
+        &mut self,
+        path: PathBuf,
+        confirm_import: impl FnOnce(&mut DesktopApp, &Path) -> ExternalOpen,
+    ) -> bool {
         if !self.host.gate_collaboration_action(
             op_editor_core::CollabGateAction::ReplaceDocument,
             op_editor_core::CollabEditSource::Import,
@@ -411,6 +422,9 @@ impl DesktopApp {
         let Some(output_mode) = figma_import_session::prompt_output_mode(&self.host, &path) else {
             return false;
         };
+        if confirm_import(self, &path) == ExternalOpen::Keep {
+            return false;
+        }
         figma_import_session::cancel(&mut self.host, &mut self.current_figma_import);
         html_import_session::cancel(&mut self.host, &mut self.current_html_import);
         self.current_figma_import = Some(figma_import_session::spawn_approved(
@@ -422,12 +436,26 @@ impl DesktopApp {
         true
     }
 
-    /// Start an HTML/ZIP whole-document import after a current-phase gate.
+    /// Start an HTML/ZIP whole-document import after a current-phase gate and
+    /// the same unsaved-changes + background-save drain guard as File ▸ Open.
     pub(crate) fn begin_html_import(&mut self, path: PathBuf) -> bool {
+        self.begin_html_import_with(path, |app, target| {
+            crate::persistence_replace_guard::confirm_external_open_for_app(app, target)
+        })
+    }
+
+    pub(crate) fn begin_html_import_with(
+        &mut self,
+        path: PathBuf,
+        confirm_import: impl FnOnce(&mut DesktopApp, &Path) -> ExternalOpen,
+    ) -> bool {
         if !self.host.gate_collaboration_action(
             op_editor_core::CollabGateAction::ReplaceDocument,
             op_editor_core::CollabEditSource::Import,
         ) {
+            return false;
+        }
+        if confirm_import(self, &path) == ExternalOpen::Keep {
             return false;
         }
         figma_import_session::cancel(&mut self.host, &mut self.current_figma_import);
@@ -435,6 +463,55 @@ impl DesktopApp {
         self.current_html_import = Some(html_import_session::spawn(&mut self.host, path));
         self.request_redraw(true);
         true
+    }
+
+    /// Run a `FileAction` from a `DesktopApp` caller (menu, shortcut, or canvas
+    /// file menu), draining in-flight background saves before New / Open /
+    /// Open Recent / Save so `confirm_replace` and synchronous saves never race
+    /// an older background writer.
+    pub(crate) fn run_file_action(
+        &mut self,
+        action: op_editor_core::editor_ui_state::FileAction,
+    ) -> op_host_services::doc_io::ActionOutcome {
+        use op_editor_core::editor_ui_state::FileAction;
+        if let FileAction::OpenRecent(index) = action {
+            // Capture the target recent path BEFORE draining background
+            // saves: a finishing Save As moves its own path to the front of
+            // `recent_files`, so resolving `index` after the drain could
+            // open a different file than the one the user chose.
+            let target = self
+                .host
+                .editor_state()
+                .editor_ui
+                .recent_files
+                .get(index)
+                .map(|entry| PathBuf::from(&entry.path));
+            let Some(target) = target else {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            };
+            if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
+            return persistence::open_recent_path(
+                &mut self.host,
+                &mut self.current_path,
+                self.window.as_ref(),
+                &target,
+            );
+        }
+        if matches!(
+            action,
+            FileAction::New | FileAction::Open | FileAction::Save | FileAction::SaveAs
+        ) && !crate::persistence_replace_guard::drain_before_replace_for_app(self)
+        {
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        persistence::run_action(
+            action,
+            &mut self.host,
+            &mut self.current_path,
+            self.window.as_ref(),
+        )
     }
 
     /// Open documents macOS delivered through the open-documents
@@ -463,30 +540,30 @@ impl DesktopApp {
                     );
                     continue;
                 }
-                match self.confirm_external_open(&path) {
-                    ExternalOpen::AlreadyOpen => {
-                        opened = true;
-                        continue;
-                    }
-                    ExternalOpen::Keep => continue,
-                    ExternalOpen::Replace => {}
-                }
                 if is_fig {
-                    // `.fig` → background import. An accepted destination
-                    // marks this batch handled; cancelling the dialog leaves
-                    // the current import untouched and allows the next path.
-                    // `pump` applies accepted imports when the worker finishes.
+                    // `.fig` / HTML / ZIP imports run the unsaved-changes
+                    // guard inside `begin_*_import` (avoiding a double prompt).
                     opened = self.begin_figma_import(path);
                 } else if is_html {
                     opened = self.begin_html_import(path);
-                } else if persistence::open_path(
-                    &mut self.host,
-                    path,
-                    &mut self.current_path,
-                    self.window.as_ref(),
-                ) {
-                    self.mark_document_saved();
-                    opened = true;
+                } else {
+                    match self.confirm_external_open(&path) {
+                        ExternalOpen::AlreadyOpen => {
+                            opened = true;
+                            continue;
+                        }
+                        ExternalOpen::Keep => continue,
+                        ExternalOpen::Replace => {}
+                    }
+                    if persistence::open_path(
+                        &mut self.host,
+                        path,
+                        &mut self.current_path,
+                        self.window.as_ref(),
+                    ) {
+                        self.mark_document_saved();
+                        opened = true;
+                    }
                 }
             }
             opened
@@ -519,42 +596,39 @@ impl DesktopApp {
             if opened {
                 continue;
             }
-            // Same unsaved-changes guard as File ▸ Open: a second launch
-            // must never silently replace a dirty document.
-            match self.confirm_external_open(&path) {
-                ExternalOpen::AlreadyOpen => {
-                    opened = true;
-                    continue;
-                }
-                ExternalOpen::Keep => continue,
-                ExternalOpen::Replace => {}
-            }
             if is_fig {
                 opened = self.begin_figma_import(path);
             } else if is_html {
                 opened = self.begin_html_import(path);
-            } else if persistence::open_path(
-                &mut self.host,
-                path,
-                &mut self.current_path,
-                self.window.as_ref(),
-            ) {
-                self.mark_document_saved();
-                opened = true;
+            } else {
+                // Same unsaved-changes guard as File ▸ Open: a second launch
+                // must never silently replace a dirty document.
+                match self.confirm_external_open(&path) {
+                    ExternalOpen::AlreadyOpen => {
+                        opened = true;
+                        continue;
+                    }
+                    ExternalOpen::Keep => continue,
+                    ExternalOpen::Replace => {}
+                }
+                if persistence::open_path(
+                    &mut self.host,
+                    path,
+                    &mut self.current_path,
+                    self.window.as_ref(),
+                ) {
+                    self.mark_document_saved();
+                    opened = true;
+                }
             }
         }
         opened
     }
 
     /// Unsaved-changes guard for documents handed in from outside the
-    /// window (second launch, Finder double-click).
-    fn confirm_external_open(&mut self, path: &std::path::Path) -> ExternalOpen {
-        crate::persistence_replace_guard::confirm_external_open(
-            &mut self.host,
-            &mut self.current_path,
-            self.window.as_ref(),
-            path,
-        )
+    /// window (drop, second launch, Finder double-click).
+    pub(crate) fn confirm_external_open(&mut self, path: &std::path::Path) -> ExternalOpen {
+        crate::persistence_replace_guard::confirm_external_open_for_app(self, path)
     }
 
     /// Bring the editor window to the foreground — used when a second launch

@@ -134,6 +134,9 @@ pub struct BatchInsertItem {
 /// touching the document so a bad arg never half-mutates it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum EditorCommand {
+    /// Replay on the inspected page and board only. Never replace a board
+    /// with a newly allocated copy as that breaks associative references.
+    CadEdit(Box<crate::cad_2d::CadProgram>),
     /// Set a color variable's value by name. Routes through the active-
     /// theme discipline (`set_variable_color`).
     SetVariableColor {
@@ -533,6 +536,15 @@ pub enum EditorCommand {
     Undo,
     /// Redo the last undone change.
     Redo,
+    /// Undo the last change and drop it instead of pushing it onto the redo
+    /// stack. Intended for rolling back a batch cancelled right after apply
+    /// so `Redo` cannot resurrect canceled work. `expected` carries a token
+    /// captured after that batch committed; when present it is verified
+    /// atomically on the live state right before popping so an intervening
+    /// user edit is never discarded.
+    UndoDiscardingRedo {
+        expected: Option<crate::UndoHistoryToken>,
+    },
     /// Duplicate the selection + select the clone.
     DuplicateSelected {
         offset_px: i32,

@@ -34,11 +34,14 @@ pub(crate) struct RebasePolicy {
     pub merge: Option<FieldMerge>,
 }
 
-pub(crate) type CarriedPending = (
-    Arc<PenDocument>,
-    Option<PendingEdit>,
-    Option<crate::CancelledPendingEdit>,
-);
+pub(crate) struct CarriedPending {
+    pub displayed: Arc<PenDocument>,
+    pub pending: Option<PendingEdit>,
+    pub cancel: Option<crate::CancelledPendingEdit>,
+    /// True when the new confirmed document already contains the edit's
+    /// result (`AlreadySatisfied`) rather than an optimistic rebase.
+    pub already_satisfied: bool,
+}
 
 impl GuestSessionCore {
     pub(crate) fn rebase_policy(&self) -> RebasePolicy {
@@ -214,14 +217,11 @@ impl GuestSessionCore {
                     txn,
                 }))])
             }
-            PendingRebase::AlreadySatisfied { desired } => {
-                self.displayed_document = Some(Arc::new(desired));
-                Ok(vec![GuestEffect::PendingCancelled {
-                    client_op_id: pending.client_op_id,
-                    reason: PendingCancelReason::AlreadySatisfied,
-                    changes: pending.changes,
-                }])
-            }
+            PendingRebase::AlreadySatisfied { .. } => self.stage_pending_rollback(
+                pending.client_op_id,
+                PendingCancelReason::AlreadySatisfied,
+                pending.changes,
+            ),
             PendingRebase::Conflict(reason) => {
                 self.stage_pending_rollback(pending.client_op_id, reason, pending.changes)
             }
@@ -386,6 +386,12 @@ fn property_conflict(
     Ok(PendingCancelReason::StructuralConflict)
 }
 
+/// Re-project an in-flight pending edit onto a newer confirmed document for
+/// optimistic display. The wire `submitted_txn` is NEVER rewritten: the owner
+/// keys its verdict cache by `client_op_id` and rejects a resend carrying a
+/// different `txn` with `ClientOpReuse`. Optimistic `desired_after` / `changes`
+/// carry the rebase, while `submitted_txn` stays byte-identical to what was
+/// sent under this `client_op_id` until the owner's verdict arrives.
 pub(crate) fn carry_pending_over_confirmed(
     pending: &PendingEdit,
     confirmed: &Arc<PenDocument>,
@@ -399,22 +405,38 @@ pub(crate) fn carry_pending_over_confirmed(
             rebased.before = confirmed.clone();
             rebased.desired_after = Arc::new(desired);
             rebased.changes = changes;
-            Ok((rebased.desired_after.clone(), Some(rebased), None))
+            Ok(CarriedPending {
+                displayed: rebased.desired_after.clone(),
+                pending: Some(rebased),
+                cancel: None,
+                already_satisfied: false,
+            })
         }
         PendingRebase::AlreadySatisfied { desired } => {
+            // The authoritative document currently contains these values, but
+            // an owner verdict (or its replay reply) is still in flight. Keep
+            // the pending entry so a covered Commit can still be matched for
+            // the undo index, or a Reject resolves it cleanly via
+            // `retry_stale_pending` / `stage_pending_rollback`.
             let mut rebased = pending.clone();
             rebased.before = confirmed.clone();
             rebased.desired_after = Arc::new(desired);
-            Ok((rebased.desired_after.clone(), Some(rebased), None))
+            Ok(CarriedPending {
+                displayed: rebased.desired_after.clone(),
+                pending: Some(rebased),
+                cancel: None,
+                already_satisfied: true,
+            })
         }
-        PendingRebase::Conflict(reason) => Ok((
-            confirmed.clone(),
-            None,
-            Some(crate::CancelledPendingEdit {
+        PendingRebase::Conflict(reason) => Ok(CarriedPending {
+            displayed: confirmed.clone(),
+            pending: None,
+            cancel: Some(crate::CancelledPendingEdit {
                 client_op_id: pending.client_op_id.clone(),
                 reason,
                 changes: pending.changes.clone(),
             }),
-        )),
+            already_satisfied: false,
+        }),
     }
 }

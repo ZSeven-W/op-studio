@@ -15,6 +15,10 @@ use op_editor_ui::widgets::host_surface_bridge::EditorHostSurfaceExt;
 use op_editor_ui::widgets::host_surface_bridge::ImageCropHostExt;
 
 impl WidgetHost {
+    pub(crate) fn apply_cad_key(&mut self, key: &str) -> bool {
+        !self.input_active() && op_editor_ui::widgets::cad_2d::key(self, key)
+    }
+
     pub(crate) fn document_find_key(&mut self, key: &str, shortcut: bool, shift: bool) -> bool {
         let (w, h) = (self.last_viewport_w, self.last_viewport_h);
         op_editor_ui::widgets::document_find::key(self, key, shortcut, shift, w, h)
@@ -137,6 +141,13 @@ impl WidgetHost {
     }
 
     pub fn apply_backspace(&mut self) -> bool {
+        if self.is_preview_active() {
+            let _ = self.apply_preview_key("Backspace", false);
+            // Preview text widgets may mutate without emitting semantic
+            // events; always report consumed so the browser default (and
+            // canvas node deletion) never runs.
+            return true;
+        }
         if let Some(consumed) = self.home_backspace() {
             return consumed;
         }
@@ -312,6 +323,10 @@ impl WidgetHost {
     /// drafts unless rename / text-edit owns the keyboard. Mirrors
     /// the native shell's `apply_delete`.
     pub fn apply_delete(&mut self) -> bool {
+        if self.is_preview_active() {
+            let _ = self.apply_preview_key("Delete", false);
+            return true;
+        }
         if let Some(consumed) = self.home_delete() {
             return consumed;
         }

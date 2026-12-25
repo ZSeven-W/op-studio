@@ -89,13 +89,15 @@ fn set_active_page_fast_path_sends_apply_without_full_snapshot() {
     let wake_ui: UiWake = Arc::new(|| {});
     let line = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"set_active_page","arguments":{"index":"1"}}}"#;
 
-    let requester = thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui));
+    let requester =
+        thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui, 0));
     let request = req_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("fast path should queue an apply request");
     let UiRequest::Apply {
         tool_name,
         cmd: EditorCommand::SetActivePage { index },
+        expected_epoch,
         ack,
     } = request
     else {
@@ -103,6 +105,7 @@ fn set_active_page_fast_path_sends_apply_without_full_snapshot() {
     };
     assert_eq!(tool_name, "set_active_page");
     assert_eq!(index, 1);
+    assert_eq!(expected_epoch, Some(0));
     ack.send(ApplyAck { applied: true }).expect("ack apply");
 
     let response = requester
@@ -119,7 +122,8 @@ fn list_pages_fast_path_requests_only_page_metadata() {
     let wake_ui: UiWake = Arc::new(|| {});
     let line = r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_pages","arguments":{}}}"#;
 
-    let requester = thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui));
+    let requester =
+        thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui, 0));
     let request = req_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("fast path should request page metadata");
@@ -161,6 +165,9 @@ fn pump_yields_after_ui_request_budget() {
         req_rx,
         stop_tx,
         client_identity: Arc::new(Mutex::new(None)),
+        current_path: Arc::new(Mutex::new(None)),
+        document_epoch: Arc::new(AtomicU64::new(0)),
+        last_host_document_epoch: 0,
         last_mcp_epoch: 0,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
@@ -178,6 +185,7 @@ fn pump_yields_after_ui_request_budget() {
                     pan_y: None,
                     zoom_percent: None,
                 },
+                expected_epoch: None,
                 ack: ack_tx,
             })
             .expect("queue apply request");
@@ -206,6 +214,9 @@ fn pump_fulfills_screenshot_requests_off_the_live_state() {
         req_rx,
         stop_tx,
         client_identity: Arc::new(Mutex::new(None)),
+        current_path: Arc::new(Mutex::new(None)),
+        document_epoch: Arc::new(AtomicU64::new(0)),
+        last_host_document_epoch: 0,
         last_mcp_epoch: 0,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
@@ -254,6 +265,9 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
         req_rx,
         stop_tx,
         client_identity: Arc::new(Mutex::new(None)),
+        current_path: Arc::new(Mutex::new(None)),
+        document_epoch: Arc::new(AtomicU64::new(0)),
+        last_host_document_epoch: 0,
         last_mcp_epoch: 0,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
@@ -267,6 +281,7 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
         .send(UiRequest::Apply {
             tool_name: "clear_selection".to_string(),
             cmd: EditorCommand::ClearSelection,
+            expected_epoch: None,
             ack: selection_ack_tx,
         })
         .expect("queue selection request");
@@ -292,6 +307,7 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
                 target_parent: op_editor_core::NodeId::NONE,
                 page_id: None,
             },
+            expected_epoch: None,
             ack: insert_ack_tx,
         })
         .expect("queue insert request");
@@ -324,6 +340,9 @@ fn pump_flags_document_replaced_only_for_replace_document_requests() {
         req_rx,
         stop_tx,
         client_identity: Arc::new(Mutex::new(None)),
+        current_path: Arc::new(Mutex::new(None)),
+        document_epoch: Arc::new(AtomicU64::new(0)),
+        last_host_document_epoch: 0,
         last_mcp_epoch: 0,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
@@ -424,6 +443,7 @@ fn pump_rejects_mcp_writes_of_a_read_only_member() {
                 target_parent: op_editor_core::NodeId::NONE,
                 page_id: None,
             },
+            expected_epoch: None,
             ack: ack_tx,
         })
         .expect("queue MCP write");
@@ -456,6 +476,7 @@ fn pump_shares_mcp_writes_and_reports_the_ones_a_session_cannot_carry() {
             .send(UiRequest::Apply {
                 tool_name: tool.to_string(),
                 cmd,
+                expected_epoch: None,
                 ack: ack_tx,
             })
             .expect("queue MCP write");
@@ -542,7 +563,7 @@ fn pump_rejects_whole_document_sync_during_active_collaboration() {
 // also touches it lock-free). Each test clears on entry AND exit so
 // it starts and leaves the registry empty regardless of ordering.
 
-fn fresh_mcp_server(req_rx: Receiver<UiRequest>, stop_tx: Sender<()>) -> McpLiveServer {
+pub(super) fn fresh_mcp_server(req_rx: Receiver<UiRequest>, stop_tx: Sender<()>) -> McpLiveServer {
     McpLiveServer {
         port: 0,
         token: "test-token".to_string(),
@@ -550,6 +571,9 @@ fn fresh_mcp_server(req_rx: Receiver<UiRequest>, stop_tx: Sender<()>) -> McpLive
         req_rx,
         stop_tx,
         client_identity: Arc::new(Mutex::new(None)),
+        current_path: Arc::new(Mutex::new(None)),
+        document_epoch: Arc::new(AtomicU64::new(0)),
+        last_host_document_epoch: 0,
         last_mcp_epoch: 0,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
@@ -587,6 +611,7 @@ fn send_batch_design_insert(req_tx: &Sender<UiRequest>, node: PenNode) -> mpsc::
                 parent_id: op_editor_core::NodeId::NONE,
                 page_id: None,
             },
+            expected_epoch: None,
             ack: ack_tx,
         })
         .expect("queue batch_design apply");
@@ -648,6 +673,7 @@ fn batch_design_apply_is_a_noop_when_nothing_new_landed() {
                 parent_id: op_editor_core::NodeId::NONE,
                 page_id: None,
             },
+            expected_epoch: None,
             ack: ack_tx,
         })
         .expect("queue batch_design apply");

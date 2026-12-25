@@ -85,6 +85,11 @@ pub(super) fn apply_copy_overrides(node: &mut PenNode, overrides_json: Option<&s
     else {
         return false;
     };
+    // Overriding `children` would replace the freshly remapped subtree with
+    // caller-supplied ids that can collide with live document nodes.
+    if overrides.contains_key("children") {
+        return false;
+    }
     overrides.remove("id");
 
     let Ok(mut node_value) = serde_json::to_value(&*node) else {
@@ -171,7 +176,9 @@ fn remap_collect(
         node.base_mut().id = new.clone();
         map.push((old, new));
         if let Some(children) = node.existing_children_mut() {
+            let start = map.len();
             remap_collect(children, allocator, taken, map)?;
+            crate::cad_2d::remap_drawing(node, &map[start..]);
         }
     }
     Ok(())

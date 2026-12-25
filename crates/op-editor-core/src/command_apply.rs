@@ -47,12 +47,10 @@ use helpers::{
 };
 
 impl EditorState {
-    /// Apply a command using the caller's document-wide id policy.
-    ///
-    /// Collaboration hosts pass their session-owned namespaced allocator.
-    /// Validation failures remain `Ok(false)`; allocator exhaustion is typed
-    /// so the host can roll back the surrounding local edit transaction.
-    pub fn apply_with_allocator(
+    /// Inner command dispatch behind `apply_with_allocator` (wrapper records
+    /// `last_apply_pushed_history`). Validation failures remain `Ok(false)`;
+    /// allocator exhaustion is typed so the host can roll back the transaction.
+    pub(crate) fn apply_with_allocator_inner(
         &mut self,
         cmd: EditorCommand,
         allocator: &mut dyn IdAllocator,
@@ -60,6 +58,7 @@ impl EditorState {
         let marks_document_dirty = command_marks_document_dirty(&cmd);
         let revision_before = self.revision;
         let changed = match cmd {
+            EditorCommand::CadEdit(program) => program.apply(self, allocator),
             // --- Raw node CRUD -------------------------------------
             EditorCommand::InsertNode {
                 kind,
@@ -721,7 +720,7 @@ impl EditorState {
             }
             EditorCommand::Undo => self.undo(),
             EditorCommand::Redo => self.redo(),
-
+            EditorCommand::UndoDiscardingRedo { expected } => self.undo_discarding_redo(expected),
             // --- Component commands -------------------------------
             EditorCommand::InstantiateComponent { component_id } => self
                 .instantiate_component_with_allocator(&component_id, allocator)?

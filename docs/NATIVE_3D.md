@@ -5,9 +5,12 @@ The editor creates a native stage on the active page. The model is saved inside 
 `.op` file. [Open the pavilion](examples/native-3d.op) for a small example
 combining editable solids with a custom roof.
 
+For flat parts driven by dimensions and openings in a drawing, use the
+[CAD preview](CAD_2D.md#check-the-solid) on the drawing's own frame.
+
 ## Edit the model
 
-The stage toolbar includes Move, Rotate, Scale, Orbit, Pat and Exit. See [skeletal animation](#native-skeletal-animation) for playback, binding, and animated GLB export.
+The stage toolbar includes Move, Rotate, Scale, Orbit, Pat, [Measure distance](#measure-distance) and Exit. See [skeletal animation](#native-skeletal-animation) for playback, binding, and animated GLB export.
 Hover for labels. While editing a stage, the inspector presents only model
 properties. The regular 2D controls return on exit. Open the compact AI
 composer at the lower left to work with an agent.
@@ -38,6 +41,51 @@ composer at the lower left to work with an agent.
   export use the saved camera. Keep the source document for editing.
 - To open a stage directly on desktop, pass `--3d-stage file.op`. A separate
   single-instance port lets it coexist with the regular 2D editor.
+
+## Measure distance
+
+Pause playback and turn off auto-spin. Choose the ruler and click two points.
+The points can lie on different parts, including locked parts. Click again
+to start a new measurement. Hide an obstructing part before measuring behind it.
+
+The first three buttons at the upper left toggle independent snap targets.
+Blue means enabled. A symbol and label preview a target within 10 logical
+pixels of the pointer. After picking the start, hover over a target to preview
+the distance. Turn all three switches off for free surface picking.
+
+- **Vertex** (square) includes the cone tip and corners on custom meshes.
+- **Edge midpoint** (triangle) uses straight feature edges. Rounded boxes
+  use nominal corners and midpoints derived from their size, so the marker
+  may sit slightly outside the rounded surface.
+- **Circle center** (crosshair) includes circular cylinder caps, cone bases,
+  the center of a ring and inferred circular rims on custom meshes. A center
+  can lie in empty space. A stretched elliptical rim has no circle target.
+
+For custom meshes the ruler joins coincident vertices, skips flat diagonals
+and looks for boundaries and creases of at least 20 degrees. It checks
+isolated closed loops of at least 12 samples for planarity and a common
+radius. This can miss irregular meshes or interpret a regular polygon as
+a circle. When projected points nearly coincide, the nearer side takes
+priority. Rotate the view or zoom in to separate them.
+
+The fourth button fits the model for measurement. Toggle it again to
+restore the original magnification. Open the [four-hole panel](examples/four-hole-panel.op)
+and try this view. The panel measures 80 × 50 × 3 mm and the four holes
+have a diameter of 3.2 mm. The expected center spacing on one face is
+68 × 38 mm. This is a mesh fixture. Its local Z coordinates span 0.3
+stage units at a Z scale of 1.
+
+The readout shows the approximate 3D straight-line distance in stage units
+and in millimeters at GLB export scale (100 units = 1 meter). The result
+depends on the mesh and where you clicked. Check the original dimensions
+and scale before using it for fabrication.
+
+Viewers can measure locally. Picking points leaves the selection, document,
+undo history and exports unchanged. Wheel zoom, background orbit and the
+orientation widget keep both points in place. Camera edits still follow the
+usual permissions and undo behavior. Changing tools, editing geometry,
+resuming playback or leaving the stage clears the ruler. Press Escape to
+clear the points first, then Escape again to leave the stage.
 
 ## From references to a native model
 
@@ -79,6 +127,23 @@ Every value below is in the range 0–1. For each material, move the light while
 | `anisotropy` | Stretch of a highlight along the UV tangent |
 
 The GLB writer records active effects using [specular](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_specular), [clearcoat](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_clearcoat), [sheen](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_sheen) and [anisotropy](https://github.com/KhronosGroup/glTF/tree/main/extensions/2.0/Khronos/KHR_materials_anisotropy) extensions. Viewers with limited extension support can use the base metallic and roughness values. Lighting and tone mapping depend on the viewer.
+
+### Orthographic matching
+
+Use `camera_target` to orbit a detail in place. The three world coordinates select the centre shared by the stage, picking, and native export. The camera moves while part transforms and visibility stay unchanged. Omit this field or set it to null to orbit the origin. Coordinates must be finite and in the range −100000 to 100000. Existing documents omit this property.
+
+```sh
+op 3d update NODE '{"view":{"camera_target":[0,77.2,0],"orthographic_height":31,"yaw":30,"pitch":0,"spin":false}}'
+op 3d update NODE '{"view":{"camera_target":null,"orthographic_height":null}}'
+```
+
+Set `orthographic_height` to a positive vertical span in stage units (0.01–100000). At zoom 1 a 362 by 362 stage with height 362 projects one stage unit to one logical pixel regardless of depth. The same parallel projection applies to export, picking and edits. Set the property to null to switch back to perspective. The field is omitted for legacy scenes. Use a build supporting this property to open an orthographic document.
+
+```sh
+op 3d update NODE '{"view":{"orthographic_height":362,"zoom":1,"yaw":30,"pitch":0,"spin":false}}'
+op export --item NODE --format png --output matched.png
+op 3d update NODE '{"view":{"orthographic_height":null}}'
+```
 
 ## Model authoring tools
 
@@ -187,7 +252,7 @@ and `colors` (RGB, 0–255), plus optional `normals`, `visibility` (0–1) and
 it grows from instead of turning dark at the silhouette. One part holds at most
 65,536 vertices. Builds without this encoding cannot open the document.
 The `sc1:` encoding stores a compressed sculpt recipe. The payload is limited
-to 24 MiB, 256 named parts, 65,536 triangles per custom surface and 1,200,000
+to 32 MiB, 256 named parts, 65,536 triangles per custom surface and 1,600,000
 custom triangles per stage. Coordinates span −1000 to 1000.
 Sizes span 1 to 1000. Use the inspector or AI tools to edit solid parts and
 the AI surface input to author arbitrary faces. The current stage is a part
@@ -248,6 +313,7 @@ The tip swings around the hinge pivot.
 
 ### Data and round trip
 
+- Set `rig.preserve_volume` to `true` to blend rigid joints with dual quaternions in the stage. This can retain the thickness of elbows and wrists during large rotations. It defaults to false. A palette with scale, shear or reflection uses affine blending. Animated GLB carries standard linear skin weights, so other viewers can show a different contour during bends.
 - Bone indices start at zero. Store parents before children. Pivots are
   absolute rest coordinates in stage units. All rest axes initially align.
 - A key holds a time in seconds, optional XYZ translation relative to rest,
@@ -272,3 +338,27 @@ The tip swings around the hinge pivot.
   inverse bind matrices, joint and weight attributes, and all animation clips.
   View controls, editor overlays and timer state stay out of the asset.
   Some external viewers require choosing an animation manually.
+
+### Optional measured turntables
+
+For isolated parts, an orthographic studio preview can carry angular samples
+of outgoing light alongside the editable material. The surface prefix is
+`vr1:`, followed by standard Base64 of one zlib stream. Its payload consists
+of the following fields in order.
+
+1. A little-endian u32 length of the raw vc1 payload, followed by three
+   little-endian f32 values for pitch (degrees), light (degrees) and fill.
+2. A complete uncompressed vc1 payload of the stated length.
+3. Twelve blocks at yaw 0 through 330 degrees, increasing by 30. Each block
+   contains one RGBA8 per vc1 vertex in vertex order. RGB is unpremultiplied
+   display color. A represents confidence and never changes mesh opacity.
+
+Use an orthographic view, enable softbox, disable shadows and leave the part
+unrigged or select a clip with only identity keys. The viewport interpolates samples around the yaw seam and reduces
+their influence as the pitch, lamp or fill moves away from calibration.
+Turn off softbox or switch to perspective to examine the underlying material.
+A nonzero X/Z rotation, emission or non-identity animation keys also disable the capture. The
+native GLB exporter intentionally keeps only relightable material data.
+The renderer never needs source images or camera-facing geometry. Older
+builds cannot decode vr1. Rust callers constructing camera and scene literals
+can use `orthographic_height: None` for the original perspective behavior.

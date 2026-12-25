@@ -12,6 +12,22 @@ fn render_surface_not_ready(err: &DesktopSurfaceError) -> bool {
     err.is_surface_not_ready()
 }
 
+/// Minimum delay before retrying an animation deadline that has already
+/// elapsed without a paint consuming it (e.g. a slide-thumbnail debounce or
+/// post-render wake while redraw is suppressed or skipped). Re-arming
+/// `ControlFlow::WaitUntil` with an already-past `Instant` makes winit fire
+/// the timer immediately on every loop turn.
+const EXPIRED_ANIMATION_RETRY_MS: u64 = 16;
+
+fn animation_wake_instant(clock_start: Instant, now: Instant, deadline_ms: u64) -> Instant {
+    let deadline = clock_start + Duration::from_millis(deadline_ms);
+    if deadline > now {
+        deadline
+    } else {
+        now + Duration::from_millis(EXPIRED_ANIMATION_RETRY_MS)
+    }
+}
+
 /// Pop a native error dialog when the graphics render context can't be
 /// built, so a fatal graphics-init failure is visible instead of a
 /// silent flash-exit. This matters most on Windows: the binary is a GUI
@@ -66,14 +82,18 @@ impl DesktopApp {
     /// made casement re-fire it immediately, spinning the loop at
     /// full speed until the next real event.
     pub(super) fn schedule_next_wake(&mut self, event_loop: &ActiveEventLoop) {
+        event_loop.set_control_flow(self.next_wake_control_flow());
+    }
+
+    pub(super) fn next_wake_control_flow(&self) -> ControlFlow {
         if let Some(deadline) = self.collab_runtime.next_presence_deadline() {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
-            return;
+            return ControlFlow::WaitUntil(deadline);
         }
         // Until the first frame actually presents (e.g. macOS CAMetalLayer
         // starts occluded during launch), or while a streaming/drag worker is
         // active, wake at ~30 fps to retry presentation or animate progress.
         if self.last_painted_page.is_none()
+            || self.pending_render_context_init
             || self.current_chat.is_some()
             || self.current_design.is_some()
             || self.current_codegen.is_some()
@@ -82,7 +102,7 @@ impl DesktopApp {
             // Poll the drag position while an image file hovers the window.
             || self.hovered_image_drop
         {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.periodic_wake_instant(33)));
+            ControlFlow::WaitUntil(self.periodic_wake_instant(33))
         } else if self
             .current_figma_import
             .as_ref()
@@ -91,10 +111,13 @@ impl DesktopApp {
             || self.pending_figma_paste.is_some()
             || self.pending_html_paste.is_some()
         {
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.periodic_wake_instant(100)));
+            ControlFlow::WaitUntil(self.periodic_wake_instant(100))
         } else if let Some(deadline_ms) = self.host.next_animation_deadline_ms() {
-            let deadline = self.clock_start + Duration::from_millis(deadline_ms);
-            event_loop.set_control_flow(ControlFlow::WaitUntil(deadline));
+            ControlFlow::WaitUntil(animation_wake_instant(
+                self.clock_start,
+                Instant::now(),
+                deadline_ms,
+            ))
         } else if self.update_probe.is_pending()
             || self.host.auth_flow_active()
             || op_host_services::hosted_models::needs_poll()
@@ -137,13 +160,13 @@ impl DesktopApp {
         {
             // Keep waking ~2 Hz until background probes/jobs land so
             // results are drained even while the app is idle.
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.periodic_wake_instant(500)));
+            ControlFlow::WaitUntil(self.periodic_wake_instant(500))
         } else if self.host.editor_state().editor_ui.git_panel.open {
             // While the Git panel is open, wake every 2 s for the
             // periodic repository re-snapshot.
-            event_loop.set_control_flow(ControlFlow::WaitUntil(self.periodic_wake_instant(2000)));
+            ControlFlow::WaitUntil(self.periodic_wake_instant(2000))
         } else {
-            event_loop.set_control_flow(ControlFlow::Wait);
+            ControlFlow::Wait
         }
     }
 
@@ -160,6 +183,7 @@ impl DesktopApp {
 
     pub(crate) fn resume_time_needs_redraw(&self) -> bool {
         self.last_painted_page.is_none()
+            || self.pending_render_context_init
             || self.current_chat.is_some()
             || self.current_design.is_some()
             || self.current_codegen.is_some()
@@ -187,6 +211,8 @@ impl DesktopApp {
             || self.image_panel.is_pending()
             || self.brand_jobs.is_pending()
             || self.site_imports.is_pending()
+            || self.remote_images.is_pending()
+            || op_editor_ui::widgets::canvas_viewport_image::has_pending_remote_image_requests()
             || self.collab_avatars.is_pending()
             || op_editor_ui::collab_avatar_runtime::has_pending_collab_avatar_requests()
             || self.image_decodes.is_pending()
@@ -219,6 +245,7 @@ impl DesktopApp {
 
     pub(super) fn try_init_render_context(&mut self, event_loop: &ActiveEventLoop) -> bool {
         if self.renderer.is_some() {
+            self.pending_render_context_init = false;
             return true;
         }
         let Some(window) = self.window.as_ref() else {
@@ -234,6 +261,7 @@ impl DesktopApp {
             Ok(renderer) => {
                 self.dpi = renderer.dpi();
                 self.renderer = Some(renderer);
+                self.pending_render_context_init = false;
                 true
             }
             Err(err) if render_surface_not_ready(&err) => {
@@ -259,7 +287,8 @@ impl DesktopApp {
         }
     }
 
-    pub(super) fn defer_render_context_init(&self, event_loop: &ActiveEventLoop) {
+    pub(super) fn defer_render_context_init(&mut self, event_loop: &ActiveEventLoop) {
+        self.pending_render_context_init = true;
         if let Some(window) = self.window.as_ref() {
             let _ = window.request_inner_size(winit::dpi::LogicalSize::new(
                 INITIAL_VIEWPORT_W as f64,
@@ -287,5 +316,60 @@ mod tests {
         assert!(!render_surface_not_ready(&DesktopSurfaceError::WgpuGpu(
             op_host_native::GpuError::SurfaceLost
         )));
+    }
+
+    #[test]
+    fn pending_render_context_init_keeps_timed_redraws_and_wake_armed() {
+        let _guard = crate::agent_indicator_test_lock::LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        op_editor_core::agent_indicators::clear();
+        let mut app = crate::DesktopApp::new(None);
+        app.last_painted_page = Some(app.active_page_paint_identity());
+        app.host.set_now_ms(0);
+        assert!(
+            !app.resume_time_needs_redraw(),
+            "baseline idle document should not need a timed redraw"
+        );
+
+        app.pending_render_context_init = true;
+        assert!(app.resume_time_needs_redraw());
+        app.pending_render_context_init = false;
+        assert!(!app.resume_time_needs_redraw());
+    }
+
+    #[test]
+    fn expired_animation_deadline_wakes_in_the_future_not_immediately() {
+        let clock_start = Instant::now();
+        // Simulate a clock 10 s in, with a slide-thumbnail debounce wake
+        // (`now + 180ms` recorded earlier) that has since expired because
+        // redraw was suppressed and `blit_slide_thumbnails` never settled it.
+        let now = clock_start + Duration::from_millis(10_000);
+        for past_deadline_ms in [9_820, 10_000] {
+            let wake = animation_wake_instant(clock_start, now, past_deadline_ms);
+            assert!(
+                wake > now,
+                "expired deadline {past_deadline_ms} must schedule a future instant"
+            );
+            assert_eq!(
+                wake,
+                now + Duration::from_millis(EXPIRED_ANIMATION_RETRY_MS)
+            );
+        }
+
+        // A genuinely future deadline is preserved exactly.
+        let future = animation_wake_instant(clock_start, now, 10_050);
+        assert_eq!(future, clock_start + Duration::from_millis(10_050));
+
+        // Idle app with no animation deadline schedules plain Wait. Guard
+        // with the global indicator test lock so concurrent reveal/indicator
+        // tests cannot leave a deadline pending during this assertion.
+        let _guard = crate::agent_indicator_test_lock::LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        op_editor_core::agent_indicators::clear();
+        let mut app = crate::DesktopApp::new(None);
+        app.last_painted_page = Some(app.active_page_paint_identity());
+        assert!(matches!(app.next_wake_control_flow(), ControlFlow::Wait));
     }
 }

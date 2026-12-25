@@ -6,8 +6,12 @@ use jian_widgets::scene3d::{Mesh3d, Vec3};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{cell::RefCell, collections::VecDeque, sync::Arc};
 
+#[path = "model_radiance.rs"]
+mod radiance;
+
 #[derive(Clone, Debug)]
 pub struct Surface {
+    radiance: Option<Arc<radiance::Capture>>,
     // The wire format is an immutable JSON string. Validate and quote it
     // once rather than escaping megabytes of base64 on every pose commit.
     packed: Arc<serde_json::value::RawValue>,
@@ -61,6 +65,42 @@ impl Surface {
 
     pub(super) fn encoded_len(&self) -> usize {
         self.packed.get().len()
+    }
+
+    /// Display-space radiance for an orthographic studio turntable.
+    pub fn sampled_radiance(
+        &self,
+        yaw: f32,
+        pitch: f32,
+        light: f32,
+        fill: f32,
+    ) -> Option<Vec<[u8; 4]>> {
+        self.radiance.as_ref()?.sample(yaw, pitch, light, fill)
+    }
+
+    /// Keep the capture resident across camera and transform edits. A fiber
+    /// coat may change vertex count, in which case the base map no longer fits.
+    pub fn viewport_radiance(
+        &self,
+        mesh: &Mesh3d,
+        yaw: f32,
+        pitch: f32,
+        light: f32,
+        fill: f32,
+    ) -> Option<Mesh3d> {
+        let capture = self.radiance.as_ref()?;
+        if mesh.positions().len() != self.mesh.positions().len() {
+            return None;
+        }
+        let (first, fraction, weight) = capture.blend(yaw, pitch, light, fill)?;
+        mesh.clone()
+            .with_radiance_views(
+                capture.bytes.clone(),
+                first,
+                fraction,
+                f32::from(weight) / 255.,
+            )
+            .ok()
     }
 
     pub fn prototype(relief: bool) -> Self {
@@ -120,6 +160,10 @@ impl Surface {
         {
             return Ok(item);
         }
+        if let Some(data) = packed.strip_prefix("vr1:") {
+            let (mesh, capture) = radiance::decode(data)?;
+            return Self::remember(&packed, None, mesh, Some(Arc::new(capture)));
+        }
         if let Some(data) = packed.strip_prefix(painted::PREFIX) {
             let data = STANDARD
                 .decode(data)
@@ -127,7 +171,7 @@ impl Surface {
             let bytes =
                 miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&data, painted::LIMIT)
                     .map_err(|_| "invalid or oversized surface")?;
-            return Self::remember(&packed, None, painted::decode(&bytes)?);
+            return Self::remember(&packed, None, painted::decode(&bytes)?, None);
         }
         // v1 shades store three linear ambient-visibility bytes after each face.
         let sculpt = packed.starts_with("sc1:");
@@ -213,13 +257,14 @@ impl Surface {
         if shaded {
             mesh = mesh.with_occlusion(visibility)?;
         }
-        Self::remember(&packed, controls, mesh)
+        Self::remember(&packed, controls, mesh, None)
     }
 
     fn remember(
         packed: &str,
         sculpt: Option<(bool, f32, f32)>,
         mesh: Mesh3d,
+        radiance: Option<Arc<radiance::Capture>>,
     ) -> Result<Self, &'static str> {
         let item = Self {
             packed: serde_json::value::to_raw_value(packed)
@@ -227,16 +272,20 @@ impl Surface {
                 .into(),
             sculpt,
             mesh,
+            radiance,
         };
         CACHE.with(|c| {
             let mut queue = c.borrow_mut();
-            let mut total = item.mesh.indices().len();
+            let cost = |s: &Self| {
+                s.mesh.indices().len() + s.radiance.as_ref().map_or(0, |r| r.bytes.len() / 16)
+            };
+            let mut total = cost(&item);
             for entry in queue.iter().rev() {
-                total += entry.mesh.indices().len();
+                total += cost(entry);
             }
             while queue.len() >= 256 || total > 3_600_000 {
                 if let Some(old) = queue.pop_front() {
-                    total -= old.mesh.indices().len();
+                    total -= cost(&old);
                 } else {
                     break;
                 }

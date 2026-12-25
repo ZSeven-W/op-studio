@@ -29,8 +29,8 @@
 <br />
 
 <p align="center">
-  <a href="./docs/3d-stage.md">
-    <img src="./screenshot/stage.png" alt="OP Studio · 3D Stage" width="100%" />
+  <a href="https://op.zseven.tech">
+    <img src="./screenshot/op-cover.png" alt="OP Studio — One canvas. UI, Motion &amp; 3D" width="100%" />
   </a>
 </p>
 <p align="center"><a href="./docs/3d-stage.md">3D Stage</a> · <a href="./docs/examples/native-3d.op">native-3d.op</a> · <a href="./docs/NATIVE_3D.md">MCP</a></p>
@@ -46,6 +46,7 @@
 | An interface from a sketch or screenshot | Attach the reference to an agent, then edit layers, components and variables | An `.op` file, assets or [frontend code](#features) |
 | A clickable prototype | Connect a button to a destination screen, enter Preview and follow the flow | A working prototype or an HTML export |
 | A 3D asset | Open the [golden pavilion](./docs/examples/native-3d.op), select the roof and rotate it | A GLB with a named mesh node for each visible part |
+| A dimensioned drawing | Open the [four-hole panel](./docs/examples/linked-panel.op), enter [CAD](./docs/CAD_2D.md) and change its width | A scaled PDF, DXF or a linked flat part with STL export |
 | A motion study | Open [3d-motion.op](./docs/examples/3d-motion.op) and press `M` to scrub the timeline | [Rendered motion](./docs/MOTION_GRAPHICS.md) or a still at the playhead |
 | A presentation | Arrange one slide per screen and present it in the editor | PDF, HTML, PowerPoint or video |
 | An editor in your product | Choose the [viewer SDK or portable editor](#embed) | An embedded `.op` viewer or an editable workspace |
@@ -142,6 +143,12 @@ published release; the source-built outputs always build the checked-out source.
 </details>
 
 ## Build a model in OP Studio
+
+<p align="center">
+  <a href="./docs/3d-stage.md">
+    <img src="./screenshot/stage.png" alt="OP Studio · 3D Stage" width="100%" />
+  </a>
+</p>
 
 Try one edit before starting a new scene.
 

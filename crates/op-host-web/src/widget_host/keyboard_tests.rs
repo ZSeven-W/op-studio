@@ -22,6 +22,40 @@ fn seed_text_edit(host: &mut WidgetHost, content: &str) {
 }
 
 #[test]
+fn model3d_escape_clears_the_first_point_before_exiting_measure_mode() {
+    use op_editor_core::model3d::{Model3d, StageTool};
+    let mut host = WidgetHost::new();
+    host.editor_state = EditorState::starter();
+    host.editor_state
+        .create_model_3d(Model3d::default(), (0., 0.))
+        .unwrap();
+    host.editor_state.editor_ui.stage.tool = StageTool::Measure;
+    let (w, h) = (1440., 900.);
+    host.last_viewport_w = w;
+    host.last_viewport_h = h;
+    let (x, y, width, height) = host.canvas_region(w, h);
+    let (cx, cy) = (x + width * 0.5, y + height * 0.5);
+    assert_eq!(host.resize_cursor_css(cx, cy), "crosshair");
+    assert_ne!(host.resize_cursor_css(cx, y + 34.), "crosshair");
+    assert!(host.apply_cursor_move(cx, cy));
+    assert_eq!(
+        host.editor_state.editor_ui.stage.ruler_pointer,
+        Some([cx, cy])
+    );
+    assert!(host.apply_cursor_move(cx, y + 34.));
+    assert!(host.editor_state.editor_ui.stage.ruler_pointer.is_none());
+    assert!(host.apply_press(cx, cy, w, h));
+    host.apply_release_with_viewport(w, h);
+    assert!(host.editor_state.stage_ruler().is_some());
+    assert!(host.apply_escape());
+    assert!(host.editor_state.stage_ruler().is_none());
+    assert!(host.editor_state.stage_active());
+    assert!(host.apply_escape());
+    assert!(!host.editor_state.stage_active());
+    assert_ne!(host.resize_cursor_css(cx, cy), "crosshair");
+}
+
+#[test]
 fn apply_key_unhandled_event_reports_no_change() {
     let mut host = WidgetHost::new();
     host.editor_state_dirty = false;
@@ -559,4 +593,112 @@ fn delete_edits_focused_settings_input_and_keeps_nodes() {
         node_count,
         "Delete in a settings field must never remove canvas nodes"
     );
+}
+
+#[test]
+fn cad_pointer_and_numeric_input_share_the_same_board_on_web() {
+    use op_editor_core::cad_2d::{Entity, Point};
+    use op_editor_ui::widgets::ToolbarAction;
+    let mut host = WidgetHost::new();
+    host.editor_state = EditorState::starter();
+    let (w, h) = (1280., 860.);
+    host.last_viewport_w = w;
+    host.last_viewport_h = h;
+    host.dispatch_toolbar_action(ToolbarAction::ToggleCad);
+    let (left, top, _, _) = host.canvas_region(w, h);
+    let view = host.editor_state.viewport;
+    let board = host
+        .editor_state
+        .cad
+        .as_ref()
+        .unwrap()
+        .board(&host.editor_state)
+        .unwrap();
+    let at = |mm| {
+        board.to_document(mm).as_vec2() * view.zoom
+            + Point2D::new(left + view.pan_x, top + view.pan_y)
+    };
+    let start = at(Point::ZERO);
+    assert_eq!(host.resize_cursor_css(start.x, start.y), "crosshair");
+    host.apply_cursor_move(start.x, start.y);
+    host.apply_press(start.x, start.y, w, h);
+    host.apply_release_with_viewport(w, h);
+    let to = at(Point::new(100., 0.));
+    host.apply_cursor_move(to.x, to.y);
+    for key in ["1", "0", "0", "Enter", "c"] {
+        assert!(host.apply_cad_key(key));
+    }
+    let half = at(Point::new(50., 0.)) + Point2D::new(2., 3.);
+    host.apply_cursor_move(half.x, half.y);
+    assert!(host.editor_state.cad.as_ref().unwrap().pointer.is_some());
+    host.apply_press(half.x, half.y, w, h);
+    host.apply_release_with_viewport(w, h);
+    for key in ["1", "0", "Enter"] {
+        assert!(host.apply_cad_key(key));
+    }
+    let board = host
+        .editor_state
+        .cad
+        .as_ref()
+        .unwrap()
+        .board(&host.editor_state)
+        .unwrap();
+    let curves = board.features(&host.editor_state);
+    assert_eq!(curves.len(), 2);
+    let Entity::Circle { center, radius } = curves[1].geometry else {
+        panic!()
+    };
+    assert!((radius - 10.).abs() < 0.001);
+    assert!(center.distance(Point::new(50., 0.)) < 0.001);
+    assert!(host.apply_cad_key("Escape"));
+    assert!(host.editor_state.cad.is_none());
+}
+
+#[test]
+fn backspace_and_delete_in_preview_never_delete_canvas_selection() {
+    let doc = jian_ops_schema::load_str(
+        r#"{"version":"1.0","children":[
+            {"type":"frame","id":"screen","x":0,"y":0,"width":390,"height":844,"children":[
+                {"type":"rectangle","id":"card","x":10,"y":10,"width":100,"height":50},
+                {"type":"text_input","id":"input","x":10,"y":80,"width":200,"height":40,"value":"abc"}
+            ]}
+        ]}"#,
+    )
+    .expect("preview fixture")
+    .value;
+    let mut host = WidgetHost::new();
+    host.editor_state = EditorState::from_document(doc);
+    host.editor_state.set_single_selection(NodeId::new("card"));
+    let session = op_preview_core::PreviewSession::enter(
+        &host.editor_state.doc,
+        (390.0, 844.0),
+        &std::collections::BTreeMap::new(),
+        0,
+        false,
+        false,
+        jian_core::layout::measure::default_backend(),
+        0,
+    )
+    .expect("preview session");
+    host.editor_state.editor_ui.enter_preview();
+    host.preview = Some(session);
+
+    assert!(host.is_preview_active());
+    let before = serde_json::to_value(host.editor_state.active_children()).unwrap();
+    assert!(host.apply_backspace());
+    assert!(host.apply_delete());
+    assert_eq!(
+        serde_json::to_value(host.editor_state.active_children()).unwrap(),
+        before,
+        "underlying canvas subtree must be untouched in preview mode"
+    );
+
+    host.editor_state.editor_ui.exit_preview();
+    assert!(!host.is_preview_active());
+    assert!(host.apply_delete());
+    assert!(op_editor_core::walkers::find_node(
+        host.editor_state.active_children(),
+        &NodeId::new("card")
+    )
+    .is_none());
 }

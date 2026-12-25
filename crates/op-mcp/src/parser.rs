@@ -69,12 +69,26 @@ pub fn parse_tool_call(line: &str) -> Option<ToolCall> {
 /// waiting on it. Returns `None` only when the id field itself is
 /// missing or unreadable.
 pub fn extract_request_id(line: &str) -> Option<RequestId> {
-    let raw = extract_field(line, "id")?;
-    Some(if let Ok(n) = raw.parse::<i64>() {
-        RequestId::Num(n)
-    } else {
-        RequestId::Str(raw.trim_matches('"').to_string())
-    })
+    // Recover a complete top-level `id` even when a later field's body is
+    // truncated mid-write, so `run_stdio_with_applier` can answer with a
+    // correlated `InvalidArgument` error instead of dropping the line.
+    let TopLevelSpan::Present((start, end)) = top_level_value_span_recover(line, "id") else {
+        return None;
+    };
+    let raw = line[start..end].trim();
+    if raw.starts_with('"') {
+        let inner = raw.strip_prefix('"')?.strip_suffix('"')?;
+        return decode_json_string_fragment(inner).map(RequestId::Str);
+    }
+    if let Ok(n) = raw.parse::<i64>() {
+        return Some(RequestId::Num(n));
+    }
+    // Non-integer JSON numbers are kept as a string id; partial tokens such as
+    // `#` or `tru` left by a truncated write are rejected.
+    if serde_json::from_str::<f64>(raw).is_ok() {
+        return Some(RequestId::Str(raw.to_string()));
+    }
+    None
 }
 
 /// Return the body string of the top-level `"params":{...}` object
@@ -83,42 +97,211 @@ pub fn extract_request_id(line: &str) -> Option<RequestId> {
 /// `extract_params_object` but returns the raw body so the MCP path
 /// can re-walk it for `name` / `arguments` fields.
 fn extract_params_body(line: &str) -> Option<String> {
-    let needle = "\"params\"";
-    let start = line.find(needle)? + needle.len();
-    let after_colon = &line[start..];
-    let colon = after_colon.find(':')? + 1;
-    let rest = after_colon[colon..].trim_start();
-    if !rest.starts_with('{') {
+    let TopLevelSpan::Present((start, end)) = top_level_value_span(line, "params") else {
+        return None;
+    };
+    let raw = line[start..end].trim();
+    if !raw.starts_with('{') || !raw.ends_with('}') || raw.len() < 2 {
         return None;
     }
-    let bytes = rest.as_bytes();
-    let mut depth = 0i32;
-    let mut in_str = false;
-    let mut escape = false;
-    for (i, &b) in bytes.iter().enumerate() {
-        if in_str {
-            if escape {
-                escape = false;
-            } else if b == b'\\' {
-                escape = true;
-            } else if b == b'"' {
-                in_str = false;
+    let body = &raw[1..raw.len() - 1];
+    if !matches!(top_level_value_span(body, NEVER_KEY), TopLevelSpan::Missing) {
+        return None;
+    }
+    Some(body.to_string())
+}
+
+/// No raw key slice can contain a control byte (`skip_json_string` rejects
+/// them), so this lookup key never matches a real field and forces a pure
+/// structural validation walk.
+const NEVER_KEY: &str = "\u{1}";
+
+/// Tri-state result of a depth-0 key lookup. `Missing` is only returned when
+/// the surrounding object (or bare object body) is structurally complete;
+/// any truncated/malformed entry, string, or delimiter makes the whole
+/// lookup `Malformed` so callers cannot mistake a broken request for an
+/// omitted argument.
+enum TopLevelSpan {
+    Missing,
+    Present((usize, usize)),
+    Malformed,
+}
+
+/// Locate the byte range `(start, end)` of `key`'s value among the TOP-LEVEL
+/// entries of a JSON object (`text` may be either `{...}` or the bare body
+/// between the braces). Walks every key sequentially (not stopping at the
+/// first match) and skips nested objects, arrays, and string values, so a
+/// nested key cannot shadow the real depth-0 key and trailing truncation is
+/// still reported as `Malformed`.
+fn top_level_value_span(text: &str, key: &str) -> TopLevelSpan {
+    top_level_value_span_impl(text, key, false)
+}
+
+/// Like `top_level_value_span`, but once `key`'s complete value has been
+/// recorded at depth 0, trailing truncation or malformed tail entries return
+/// that recorded span instead of `Malformed`. `key`'s own value must still be
+/// complete, and nested keys can never match because walking only descends
+/// past fully closed values.
+fn top_level_value_span_recover(text: &str, key: &str) -> TopLevelSpan {
+    top_level_value_span_impl(text, key, true)
+}
+
+fn top_level_value_span_impl(text: &str, key: &str, recover_tail: bool) -> TopLevelSpan {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    skip_ws(bytes, &mut i);
+    let wrapped = i < bytes.len() && bytes[i] == b'{';
+    if wrapped {
+        i += 1;
+    }
+    skip_ws(bytes, &mut i);
+    if !wrapped && i >= bytes.len() {
+        return TopLevelSpan::Missing;
+    }
+    if wrapped && i < bytes.len() && bytes[i] == b'}' {
+        i += 1;
+        skip_ws(bytes, &mut i);
+        return if i == bytes.len() {
+            TopLevelSpan::Missing
+        } else {
+            TopLevelSpan::Malformed
+        };
+    }
+
+    let mut found = None;
+    macro_rules! malformed {
+        () => {
+            return match (recover_tail, found) {
+                (true, Some(span)) => TopLevelSpan::Present(span),
+                _ => TopLevelSpan::Malformed,
+            };
+        };
+    }
+    loop {
+        if i >= bytes.len() || bytes[i] != b'"' {
+            malformed!();
+        }
+        let Some(key_end) = skip_json_string(bytes, i) else {
+            malformed!();
+        };
+        let cur_key = &text[i + 1..key_end - 1];
+        i = key_end;
+        skip_ws(bytes, &mut i);
+        if i >= bytes.len() || bytes[i] != b':' {
+            malformed!();
+        }
+        i += 1;
+        skip_ws(bytes, &mut i);
+        if i >= bytes.len() {
+            malformed!();
+        }
+        let val_start = i;
+        let Some(val_end) = skip_json_value(bytes, i) else {
+            malformed!();
+        };
+        if val_end == val_start {
+            malformed!();
+        }
+        if cur_key == key && found.is_none() {
+            found = Some((val_start, val_end));
+        }
+        i = val_end;
+        skip_ws(bytes, &mut i);
+        if i >= bytes.len() {
+            if wrapped {
+                malformed!();
             }
+            break;
+        }
+        if bytes[i] == b',' {
+            i += 1;
+            skip_ws(bytes, &mut i);
             continue;
         }
-        match b {
-            b'"' => in_str = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(rest[1..i].to_string());
+        if wrapped && bytes[i] == b'}' {
+            i += 1;
+            skip_ws(bytes, &mut i);
+            if i != bytes.len() {
+                malformed!();
+            }
+            break;
+        }
+        malformed!();
+    }
+
+    match found {
+        Some(span) => TopLevelSpan::Present(span),
+        None => TopLevelSpan::Missing,
+    }
+}
+
+fn skip_ws(bytes: &[u8], i: &mut usize) {
+    while *i < bytes.len() && bytes[*i].is_ascii_whitespace() {
+        *i += 1;
+    }
+}
+
+/// Advance past a quoted JSON string at `bytes[i] == '"'`, returning the
+/// offset just past its closing quote or `None` when unterminated.
+fn skip_json_string(bytes: &[u8], mut i: usize) -> Option<usize> {
+    i += 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => return Some(i + 1),
+            b'\\' => {
+                i += 2;
+                if i > bytes.len() {
+                    return None;
                 }
             }
-            _ => {}
+            b if b < 0x20 => return None,
+            _ => i += 1,
         }
     }
     None
+}
+
+/// Advance past one JSON value starting at `i` (string, object, array, or
+/// scalar token), returning the byte offset just past it, or `None` if the
+/// value is unterminated or mismatched.
+fn skip_json_value(bytes: &[u8], mut i: usize) -> Option<usize> {
+    match bytes[i] {
+        b'"' => skip_json_string(bytes, i),
+        b'{' | b'[' => {
+            let mut stack = vec![bytes[i]];
+            i += 1;
+            while i < bytes.len() && !stack.is_empty() {
+                match bytes[i] {
+                    b'"' => {
+                        i = skip_json_string(bytes, i)?;
+                        continue;
+                    }
+                    b'{' | b'[' => stack.push(bytes[i]),
+                    b'}' | b']' => {
+                        let open = stack.pop()?;
+                        if (open == b'{') != (bytes[i] == b'}') {
+                            return None;
+                        }
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            if stack.is_empty() {
+                Some(i)
+            } else {
+                None
+            }
+        }
+        _ => {
+            while i < bytes.len()
+                && !matches!(bytes[i], b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+            {
+                i += 1;
+            }
+            Some(i)
+        }
+    }
 }
 
 /// Extract a string field's unquoted body from a JSON object body.
@@ -129,28 +312,14 @@ fn extract_params_body(line: &str) -> Option<String> {
 /// pulling `"name"` / `"description"` out of raw descriptor strings
 /// without adding serde.
 pub(crate) fn extract_string_field(body: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let start = body.find(&needle)? + needle.len();
-    let after = &body[start..];
-    let colon = after.find(':')? + 1;
-    let rest = after[colon..].trim_start();
-    if !rest.starts_with('"') {
+    let TopLevelSpan::Present((start, end)) = top_level_value_span(body, key) else {
+        return None;
+    };
+    let raw = body[start..end].trim();
+    if !raw.starts_with('"') || !raw.ends_with('"') || raw.len() < 2 {
         return None;
     }
-    let bytes = rest.as_bytes();
-    let mut i = 1;
-    let val_start = i;
-    while i < bytes.len() && bytes[i] != b'"' {
-        if bytes[i] == b'\\' {
-            i += 2;
-        } else {
-            i += 1;
-        }
-    }
-    if i >= bytes.len() {
-        return None;
-    }
-    Some(rest[val_start..i].to_string())
+    Some(raw[1..raw.len() - 1].to_string())
 }
 
 /// Tri-state lookup for MCP `arguments` inside a `params` block.
@@ -171,153 +340,23 @@ pub(crate) fn extract_string_field(body: &str, key: &str) -> Option<String> {
 /// `"arguments"`. Both addressed by walking top-level keys
 /// explicitly.
 fn arguments_field(body: &str) -> ParamsResult {
-    let bytes = body.as_bytes();
-    let mut i = 0usize;
-    while i < bytes.len() {
-        // Skip whitespace + commas between keys.
-        while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        if bytes[i] != b'"' {
-            return ParamsResult::Malformed;
-        }
-        // Read the quoted key.
-        i += 1;
-        let key_start = i;
-        while i < bytes.len() && bytes[i] != b'"' {
-            if bytes[i] == b'\\' {
-                i = i.saturating_add(2);
-            } else {
-                i += 1;
-            }
-        }
-        if i >= bytes.len() {
-            return ParamsResult::Malformed;
-        }
-        let key = &body[key_start..i];
-        i += 1; // past closing quote
-                // Whitespace, colon, whitespace.
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() || bytes[i] != b':' {
-            return ParamsResult::Malformed;
-        }
-        i += 1;
-        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            return ParamsResult::Malformed;
-        }
-        let is_args = key == "arguments";
-        match bytes[i] {
-            b'"' => {
-                // String value — read it to the matching quote.
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    if bytes[i] == b'\\' {
-                        i = i.saturating_add(2);
-                    } else {
-                        i += 1;
-                    }
-                }
-                if i >= bytes.len() {
-                    return ParamsResult::Malformed;
-                }
-                i += 1;
-                if is_args {
-                    return ParamsResult::Malformed;
-                }
-            }
-            b'{' => {
-                let val_start = i + 1;
-                let mut depth = 1i32;
-                let mut j = i + 1;
-                let mut in_str = false;
-                let mut escape = false;
-                while j < bytes.len() && depth > 0 {
-                    let c = bytes[j];
-                    if in_str {
-                        if escape {
-                            escape = false;
-                        } else if c == b'\\' {
-                            escape = true;
-                        } else if c == b'"' {
-                            in_str = false;
-                        }
-                    } else if c == b'"' {
-                        in_str = true;
-                    } else if c == b'{' {
-                        depth += 1;
-                    } else if c == b'}' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    j += 1;
-                }
-                if depth != 0 || j >= bytes.len() {
-                    return ParamsResult::Malformed;
-                }
-                if is_args {
-                    return ParamsResult::Body(body[val_start..j].to_string());
-                }
-                i = j + 1;
-            }
-            b'[' => {
-                let mut depth = 1i32;
-                let mut j = i + 1;
-                let mut in_str = false;
-                let mut escape = false;
-                while j < bytes.len() && depth > 0 {
-                    let c = bytes[j];
-                    if in_str {
-                        if escape {
-                            escape = false;
-                        } else if c == b'\\' {
-                            escape = true;
-                        } else if c == b'"' {
-                            in_str = false;
-                        }
-                    } else if c == b'"' {
-                        in_str = true;
-                    } else if c == b'[' {
-                        depth += 1;
-                    } else if c == b']' {
-                        depth -= 1;
-                        if depth == 0 {
-                            break;
-                        }
-                    }
-                    j += 1;
-                }
-                if depth != 0 || j >= bytes.len() {
-                    return ParamsResult::Malformed;
-                }
-                if is_args {
-                    return ParamsResult::Malformed;
-                }
-                i = j + 1;
-            }
-            _ => {
-                // Number / bool / null — read until comma / close.
-                while i < bytes.len()
-                    && !matches!(bytes[i], b',' | b'}' | b' ' | b'\t' | b'\n' | b'\r')
-                {
-                    i += 1;
-                }
-                if is_args {
-                    return ParamsResult::Malformed;
-                }
-            }
-        }
+    let (start, end) = match top_level_value_span(body, "arguments") {
+        TopLevelSpan::Missing => return ParamsResult::Missing,
+        TopLevelSpan::Present(span) => span,
+        TopLevelSpan::Malformed => return ParamsResult::Malformed,
+    };
+    let raw = body[start..end].trim();
+    if !raw.starts_with('{') || !raw.ends_with('}') || raw.len() < 2 {
+        return ParamsResult::Malformed;
     }
-    ParamsResult::Missing
+    let inner = &raw[1..raw.len() - 1];
+    if !matches!(
+        top_level_value_span(inner, NEVER_KEY),
+        TopLevelSpan::Missing
+    ) {
+        return ParamsResult::Malformed;
+    }
+    ParamsResult::Body(inner.to_string())
 }
 
 /// Tri-state result of looking for `"params"` on a legacy JSON-RPC
@@ -337,52 +376,20 @@ enum ParamsResult {
 /// can react to "params present but unparseable" separately from
 /// "params missing".
 fn params_body_if_present(line: &str) -> ParamsResult {
-    let needle = "\"params\"";
-    let Some(found) = line.find(needle) else {
-        return ParamsResult::Missing;
+    let (start, end) = match top_level_value_span(line, "params") {
+        TopLevelSpan::Missing => return ParamsResult::Missing,
+        TopLevelSpan::Present(span) => span,
+        TopLevelSpan::Malformed => return ParamsResult::Malformed,
     };
-    let start = found + needle.len();
-    let after_colon = &line[start..];
-    let Some(colon_off) = after_colon.find(':') else {
-        return ParamsResult::Malformed;
-    };
-    let rest = after_colon[colon_off + 1..].trim_start();
-    if !rest.starts_with('{') {
+    let raw = line[start..end].trim();
+    if !raw.starts_with('{') || !raw.ends_with('}') || raw.len() < 2 {
         return ParamsResult::Malformed;
     }
-    let bytes = rest.as_bytes();
-    let mut depth = 0i32;
-    let mut in_str = false;
-    let mut escape = false;
-    let mut end_byte = 0usize;
-    for (i, &b) in bytes.iter().enumerate() {
-        if in_str {
-            if escape {
-                escape = false;
-            } else if b == b'\\' {
-                escape = true;
-            } else if b == b'"' {
-                in_str = false;
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_str = true,
-            b'{' => depth += 1,
-            b'}' => {
-                depth -= 1;
-                if depth == 0 {
-                    end_byte = i;
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    if depth != 0 {
+    let body = &raw[1..raw.len() - 1];
+    if !matches!(top_level_value_span(body, NEVER_KEY), TopLevelSpan::Missing) {
         return ParamsResult::Malformed;
     }
-    ParamsResult::Body(rest[1..end_byte].to_string())
+    ParamsResult::Body(body.to_string())
 }
 
 /// Parse the body of a JSON object (the content between `{` and `}`)
@@ -391,6 +398,11 @@ fn params_body_if_present(line: &str) -> ParamsResult {
 /// arguments (`variables`, `themes`), so those specific fields are
 /// preserved as compact JSON strings for their tool layer to validate.
 fn parse_flat_object_body(body: &str, tool: &str) -> Option<BTreeMap<String, String>> {
+    // Enforce strict comma/colon/key delimiters (reject `,`, `{,}`, trailing
+    // commas, missing colons) before the value loop below runs.
+    if !matches!(top_level_value_span(body, NEVER_KEY), TopLevelSpan::Missing) {
+        return None;
+    }
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     let bytes = body.as_bytes();
     let mut i = 0usize;
@@ -554,13 +566,12 @@ fn decode_json_string_fragment(raw: &str) -> Option<String> {
 }
 
 fn extract_field<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let needle = format!("\"{}\"", key);
-    let start = line.find(&needle)? + needle.len();
-    let after_colon = &line[start..];
-    let colon = after_colon.find(':')? + 1;
-    let val = after_colon[colon..].trim_start();
-    let val_start = start + colon + (after_colon[colon..].len() - val.len());
-    // Read until next , or }.
-    let end_rel = val.find([',', '}']).unwrap_or(val.len());
-    Some(line[val_start..val_start + end_rel].trim())
+    let TopLevelSpan::Present((start, end)) = top_level_value_span(line, key) else {
+        return None;
+    };
+    Some(line[start..end].trim())
 }
+
+#[cfg(test)]
+#[path = "parser_tests.rs"]
+mod parser_tests;

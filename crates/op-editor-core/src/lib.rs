@@ -26,6 +26,7 @@ pub mod blank_starter;
 pub mod brand_kit;
 pub mod bridge_protocol;
 pub mod button_press_state;
+pub mod cad_2d;
 mod catalog_toml;
 pub mod chat;
 pub mod chat_activity;
@@ -324,6 +325,8 @@ mod tests_mutators;
 #[cfg(test)]
 mod tests_pages;
 #[cfg(test)]
+mod text_edit_dirty_tests;
+#[cfg(test)]
 mod translate_equivalence_tests;
 
 pub use account_state::{
@@ -457,7 +460,7 @@ pub use fills::{
 };
 pub use geometry::{aggregate_bounds, own_bounds, union_aggregate_bounds, DocRect};
 pub use git_button_state::GitButton;
-pub use history::{EditorSnapshot, History, HISTORY_CAP};
+pub use history::{EditorSnapshot, History, UndoHistoryToken, HISTORY_CAP};
 pub use history_snapshot::{SharedComponents, SharedDoc};
 pub use hoist_app_state::{hoist_app_state, UNPLANNED_APP_STATE_IDX};
 pub use hosted_model_catalog::{
