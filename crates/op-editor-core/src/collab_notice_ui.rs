@@ -20,6 +20,7 @@ pub enum CollabRejectUiCode {
 pub enum CollabNoticeKind {
     Connect(CollabConnectErrorUi),
     DisconnectedReadOnly,
+    AuthenticationUnavailable,
     TicketExpired,
     OwnerLeft,
     EpochChanged,
@@ -44,6 +45,7 @@ impl CollabNoticeKind {
         match self {
             Self::Connect(error) => error.i18n_key(),
             Self::DisconnectedReadOnly => "collab.status.disconnectedReadOnly",
+            Self::AuthenticationUnavailable => "collab.error.authenticationUnavailable",
             Self::TicketExpired => "collab.status.ticketExpired",
             Self::OwnerLeft => "collab.status.ownerLeft",
             Self::EpochChanged => "collab.status.epochChanged",

@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "Tiongkok",
         "collab.region.global" => "Global",
         "collab.error.inviteUnavailable" => "Undangan ini tidak tersedia atau telah kedaluwarsa.",
+        "collab.error.authenticationUnavailable" => "Autentikasi kolaborasi tidak tersedia. Coba lagi nanti.",
         "collab.error.relayUnavailable" => "Relay publik untuk sementara tidak tersedia.",
         "collab.error.inviteInvalid" => "Kode undangan tidak valid. Periksa lalu coba lagi.",
         "collab.error.inviteExpired" => "Kode undangan sudah kedaluwarsa. Minta kode baru kepada pemilik.",

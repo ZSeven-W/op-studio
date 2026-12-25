@@ -35,12 +35,14 @@ impl CollabRuntime {
             self.fail_network(host, failure);
             return;
         }
-        let notice = if failure.is_authentication() {
-            CollabNoticeKind::Reject(CollabRejectUiCode::Authentication)
-        } else if failure == CollabRuntimeFailure::ResourceLimit {
-            CollabNoticeKind::Reject(CollabRejectUiCode::ResourceLimit)
-        } else {
-            CollabNoticeKind::Reject(CollabRejectUiCode::Unknown)
+        let notice = match failure {
+            CollabRuntimeFailure::AuthenticationUnavailable => {
+                CollabNoticeKind::AuthenticationUnavailable
+            }
+            CollabRuntimeFailure::TicketRejected => {
+                CollabNoticeKind::Reject(CollabRejectUiCode::Authentication)
+            }
+            _ => CollabNoticeKind::Reject(CollabRejectUiCode::Unknown),
         };
         self.set_notice(host, notice);
         self.push_status(CollabStatusEvent::Failed(failure));
@@ -150,7 +152,7 @@ pub(super) fn disconnect_notice(failure: CollabRuntimeFailure) -> CollabNoticeKi
             CollabNoticeKind::Connect(CollabConnectErrorUi::OwnerNotConfirmed)
         }
         CollabRuntimeFailure::AuthenticationUnavailable => {
-            CollabNoticeKind::Reject(CollabRejectUiCode::Authentication)
+            CollabNoticeKind::AuthenticationUnavailable
         }
         CollabRuntimeFailure::ResourceLimit => {
             CollabNoticeKind::Reject(CollabRejectUiCode::ResourceLimit)

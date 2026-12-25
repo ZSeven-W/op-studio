@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "중국",
         "collab.region.global" => "글로벌",
         "collab.error.inviteUnavailable" => "이 초대를 사용할 수 없거나 만료되었습니다.",
+        "collab.error.authenticationUnavailable" => "공동 작업 인증을 사용할 수 없습니다. 나중에 다시 시도하세요.",
         "collab.error.relayUnavailable" => "공개 릴레이를 일시적으로 사용할 수 없습니다.",
         "collab.error.inviteInvalid" => "초대 코드가 유효하지 않습니다. 확인 후 다시 시도하세요.",
         "collab.error.inviteExpired" => {

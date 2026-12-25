@@ -42,12 +42,6 @@ pub enum CollabRuntimeFailure {
     OwnerIdentityRejected,
 }
 
-impl CollabRuntimeFailure {
-    pub(crate) const fn is_authentication(self) -> bool {
-        matches!(self, Self::AuthenticationUnavailable | Self::TicketRejected)
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("desktop collaboration failed: {failure:?}")]
 pub(crate) struct CollabRuntimeError {

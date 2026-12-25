@@ -65,6 +65,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "collab.region.china" => "จีน",
         "collab.region.global" => "ทั่วโลก",
         "collab.error.inviteUnavailable" => "คำเชิญนี้ใช้ไม่ได้หรือหมดอายุแล้ว",
+        "collab.error.authenticationUnavailable" => "ไม่สามารถยืนยันตัวตนเพื่อทำงานร่วมกันได้ โปรดลองอีกครั้งภายหลัง",
         "collab.error.relayUnavailable" => "รีเลย์สาธารณะไม่พร้อมใช้งานชั่วคราว",
         "collab.error.inviteInvalid" => "รหัสเชิญไม่ถูกต้อง โปรดตรวจสอบแล้วลองใหม่",
         "collab.error.inviteExpired" => "รหัสเชิญหมดอายุแล้ว โปรดขอรหัสใหม่จากเจ้าของ",
