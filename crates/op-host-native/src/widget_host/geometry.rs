@@ -73,6 +73,13 @@ impl WidgetHostNative {
         self.editor_state.editor_ui.layer_split.drag.is_some()
     }
 
+    /// Whether a LayerPanel Pages / Layers scrollbar thumb is being
+    /// dragged. The runner keeps feeding cursor moves over the rail while
+    /// it is.
+    pub fn is_dragging_layer_scrollbar(&self) -> bool {
+        self.editor_state.editor_ui.layer_scrollbar.drag.is_some()
+    }
+
     pub fn chat_resize_hover(
         &self,
         x: f32,
@@ -314,10 +321,10 @@ impl WidgetHostNative {
         }
     }
 
-    /// Update the layer-panel hover id from the current cursor
-    /// position. Returns `true` if the hover state changed.
+    /// Update the layer-panel hover id (or the hovered scrollbar track,
+    /// which wins over the row under it) from the current cursor position.
+    /// Returns `true` if the hover state changed.
     pub fn update_layer_hover(&mut self, x: f32, y: f32, viewport_w: f32, viewport_h: f32) -> bool {
-        use op_editor_ui::widgets::LayerPanelHit;
         let sidebar_open = self.editor_state.editor_ui.sidebar_open;
         let panel_w = self.editor_state.editor_ui.layer_panel_width;
         let point = Point2D::new(x, y);
@@ -332,38 +339,25 @@ impl WidgetHostNative {
             || self
                 .layer_context_menu_rect()
                 .is_some_and(|rect| rect.contains(point));
-        let (new_layer, new_page) = if sidebar_open
+        let over_rail = sidebar_open
             && !blocked_by_overlay
             && y >= TOP_BAR_HEIGHT
             && x >= 0.0
             && x <= panel_w
-            && !op_editor_ui::widgets::slides_panel_flow::slides_tab_active(&self.editor_state)
-        {
-            let layer_rect = self.layers_content_rect(viewport_w, viewport_h);
-            let panel = self.layer_panel();
-            match panel.hit_test(layer_rect, point) {
-                Some(LayerPanelHit::Layer(id))
-                | Some(LayerPanelHit::ToggleHidden(id))
-                | Some(LayerPanelHit::ToggleLocked(id))
-                | Some(LayerPanelHit::ToggleCollapsed(id)) => (Some(id), None),
-                Some(LayerPanelHit::Page(idx)) | Some(LayerPanelHit::DeletePage(idx)) => {
-                    (None, Some(idx))
-                }
-                _ => (None, None),
-            }
-        } else {
-            (None, None)
-        };
-        // shell-core hit-test returns shell-core `NodeId`s; translate
-        // to op-editor-core ids for storage on `editor_ui`.
-        let new_layer_ec = new_layer.clone();
-        let changed = new_layer_ec != self.editor_state.editor_ui.hovered_layer_id
-            || new_page != self.editor_state.editor_ui.hovered_page_index;
-        if changed {
-            self.editor_state.editor_ui.hovered_layer_id = new_layer_ec;
-            self.editor_state.editor_ui.hovered_page_index = new_page;
-        }
-        changed
+            && !op_editor_ui::widgets::slides_panel_flow::slides_tab_active(&self.editor_state);
+        // The shared resolution maps the hit onto the hovered row (or the
+        // scrollbar track over it); off the rail it clears them.
+        let rail = over_rail.then(|| {
+            (
+                self.layer_panel(),
+                self.layers_content_rect(viewport_w, viewport_h),
+            )
+        });
+        op_editor_ui::widgets::hover_clear_flow::apply_layer_panel_hover(
+            &mut self.editor_state,
+            rail.as_ref()
+                .map(|(panel, layer_rect)| (panel, *layer_rect, point)),
+        )
     }
 
     pub fn cursor_over_layer_panel(

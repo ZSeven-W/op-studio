@@ -23,7 +23,9 @@ use op_editor_core::{NodeId, SelectionState};
 use std::rc::Rc;
 
 use jian_ops_schema::node::PenNode;
-use op_editor_core::editor_ui_state::{EditorUiState, LayerPanelSection, LayerSectionsCollapsed};
+use op_editor_core::editor_ui_state::{
+    EditorUiState, LayerPanelSection, LayerScrollbarState, LayerSectionsCollapsed,
+};
 use op_editor_core::pen_node_ext::PenNodeExt;
 use op_editor_core::EditorState;
 
@@ -109,6 +111,8 @@ pub struct LayerPanel {
     /// Pages height chosen with the divider; whether it is being dragged.
     pub pages_height: Option<f32>,
     pub split_dragging: bool,
+    /// Pages / Layers scrollbars: the hovered one widens, as does a dragged one.
+    pub scrollbars: LayerScrollbarState,
 }
 
 impl LayerPanel {
@@ -222,6 +226,7 @@ impl LayerPanel {
             sections: state.editor_ui.layer_sections_collapsed,
             pages_height: state.editor_ui.layer_split.pages_height,
             split_dragging: state.editor_ui.layer_split.drag.is_some(),
+            scrollbars: state.editor_ui.layer_scrollbar,
         }
     }
 
@@ -314,6 +319,7 @@ impl LayerPanel {
             sections: LayerSectionsCollapsed::default(),
             pages_height: None,
             split_dragging: false,
+            scrollbars: LayerScrollbarState::default(),
         }
     }
 
@@ -722,6 +728,7 @@ impl Widget for LayerPanel {
         }
 
         cx.backend.restore();
+        self.paint_scrollbars(cx, rect, &r);
 
         if let Some((ghost, cursor_y)) = &self.drag_ghost {
             paint_drag_ghost(cx, &self.theme, ghost, *cursor_y, rect, self.metrics);

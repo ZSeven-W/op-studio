@@ -183,6 +183,8 @@ pub struct EditorUiState {
     /// Horizontal scroll offset (px, ≥ 0) of the LayerPanel's 图层
     /// tree content. Needed for deeply nested layer trees.
     pub layer_layers_h_scroll: jian_core::scroll::ScrollState,
+    /// LayerPanel Pages / Layers scrollbars: the hovered one and a thumb drag.
+    pub layer_scrollbar: super::layer_scrollbar::LayerScrollbarState,
     /// Top-bar import dropdown (`从 Figma 导入` / `从 HTML 导入`).
     pub import_menu_open: bool,
     /// Shared `Select` scroll / hover state for that dropdown.
@@ -690,11 +692,9 @@ pub struct EditorUiState {
     pub layer_sections_collapsed: LayerSectionsCollapsed,
     /// LayerPanel Pages / Layers divider: chosen Pages height + live drag; kept across documents.
     pub layer_split: LayerSplitState,
-    /// Last selection anchor that was expanded and revealed in the layers
-    /// panel. Compared each frame to auto-reveal when the user changes the
-    /// selection. Cleared in `clear_document_derived` on document replacement.
-    /// View-only transient state: never serialized, never part of the undo
-    /// snapshot.
+    /// Last selection anchor expanded and revealed in the layers panel, compared each frame to
+    /// auto-reveal a new selection. Cleared in `clear_document_derived` on document replacement.
+    /// View-only transient state: never serialized, never part of the undo snapshot.
     pub last_revealed_layer_anchor: Option<NodeId>,
     /// Last LayerPanel click target + ms; 400 ms re-press → rename.
     pub last_layer_click: Option<(LayerContextTarget, u64)>,

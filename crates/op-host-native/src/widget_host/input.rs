@@ -10,7 +10,8 @@ use super::WidgetHostNative;
 use op_editor_core::codegen::CodeSelection;
 use op_editor_ui::widgets::host_surface_bridge::EditorHostSurfaceExt;
 use op_editor_ui::widgets::{
-    layer_split_flow, motion_timeline_flow, AIChatHit, AIChatPlaceholder, PropertyPanel,
+    layer_scrollbar_flow, layer_split_flow, motion_timeline_flow, AIChatHit, AIChatPlaceholder,
+    PropertyPanel,
 };
 use op_editor_ui::{Point2D, Rect};
 
@@ -581,6 +582,12 @@ impl WidgetHostNative {
         // The LayerPanel divider drag travels back over the rail's rows
         // the same way, so it captures the pointer just as early.
         if layer_split_flow::drag(&mut self.editor_state, point) {
+            self.mark_dirty();
+            return true;
+        }
+        // A LayerPanel Pages / Layers scrollbar drag travels over the rail's
+        // rows the same way, so it captures the pointer just as early.
+        if layer_scrollbar_flow::drag(&mut self.editor_state, point) {
             self.mark_dirty();
             return true;
         }

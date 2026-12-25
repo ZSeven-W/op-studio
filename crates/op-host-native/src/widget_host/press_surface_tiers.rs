@@ -172,8 +172,8 @@ impl WidgetHostNative {
             return Some(true);
         }
         // 3. apply_click — LayerPanel + chat-defocus. Peek the
-        //    LayerPanel first: its Pages / Layers divider, or a
-        //    drag-to-reorder candidate on a layer row.
+        //    LayerPanel first: its Pages / Layers divider, a scrollbar
+        //    thumb drag, or a drag-to-reorder candidate on a layer row.
         if self.layers_panel_visible() && !self.editor_state.editor_ui.touch_chrome() {
             use op_editor_ui::widgets::press_flow;
             if press_flow::layer_panel_press(
@@ -199,3 +199,7 @@ impl WidgetHostNative {
 #[cfg(test)]
 #[path = "layer_split_host_tests.rs"]
 mod layer_split_tests;
+
+#[cfg(test)]
+#[path = "layer_scrollbar_host_tests.rs"]
+mod layer_scrollbar_tests;

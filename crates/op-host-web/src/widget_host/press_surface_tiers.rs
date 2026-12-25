@@ -117,10 +117,10 @@ impl WidgetHost {
             return Some(true);
         }
         // 3. apply_click — LayerPanel + chat-defocus.
-        //    The Pages / Layers divider takes the press first; a press
-        //    on a Layer row pre-seeds a `layer_drag` candidate so a
-        //    subsequent move past the threshold promotes the gesture
-        //    to a drag-to-reorder.
+        //    The Pages / Layers divider, then a scrollbar track, take
+        //    the press first; a press on a Layer row pre-seeds a
+        //    `layer_drag` candidate so a subsequent move past the
+        //    threshold promotes the gesture to a drag-to-reorder.
         if self.editor_state.editor_ui.sidebar_open
             && press_flow::layer_panel_press(
                 &self.layer_panel(),
@@ -167,3 +167,7 @@ impl WidgetHost {
         None
     }
 }
+
+#[cfg(test)]
+#[path = "layer_scrollbar_host_tests.rs"]
+mod layer_scrollbar_tests;

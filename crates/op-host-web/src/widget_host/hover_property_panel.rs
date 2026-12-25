@@ -47,6 +47,7 @@ impl WidgetHost {
             changed |= ui.canvas_hover_node.take().is_some();
             changed |= ui.hovered_layer_id.take().is_some();
             changed |= ui.hovered_page_index.take().is_some();
+            changed |= ui.layer_scrollbar.hover.take().is_some();
             changed |= ui.toolbar_hover.take().is_some();
             changed |= ui.align_toolbar_hover.take().is_some();
             changed |= ui.statusbar_hover.take().is_some();

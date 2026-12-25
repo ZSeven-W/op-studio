@@ -621,6 +621,7 @@ impl EditorUiState {
         self.layer_layers_scroll.offset = 0.0;
         self.layer_pages_h_scroll.offset = 0.0;
         self.layer_layers_h_scroll.offset = 0.0;
+        self.layer_scrollbar = Default::default();
         self.collapsed_layers.clear();
         self.last_revealed_layer_anchor = None;
         self.last_layer_click = None;

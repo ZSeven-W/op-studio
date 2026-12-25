@@ -7,24 +7,33 @@
 
 use op_editor_core::EditorState;
 
-use crate::widgets::{LayerPanel, LayerPanelHit};
+use crate::widgets::{layer_scrollbar_flow, LayerPanel, LayerPanelHit};
 use crate::{Point2D, Rect};
 
-/// Clear hovered layer and page indices. Returns whether anything changed.
+/// Clear hovered layer and page indices and the hovered scrollbar. Returns
+/// whether anything changed.
 pub fn clear_layer_panel_hover(state: &mut EditorState) -> bool {
     let ui = &mut state.editor_ui;
     let cleared_layer = ui.hovered_layer_id.take().is_some();
     let cleared_page = ui.hovered_page_index.take().is_some();
-    cleared_layer || cleared_page
+    let cleared_bar = ui.layer_scrollbar.hover.take().is_some();
+    cleared_layer || cleared_page || cleared_bar
 }
 
-/// Update `hovered_layer_id` and `hovered_page_index` from a [`LayerPanel`]
-/// hit-test result. Returns whether either hover field changed.
+/// Update `hovered_layer_id`, `hovered_page_index` and the hovered
+/// scrollbar from a [`LayerPanel`] hit-test result. A scrollbar track wins
+/// over the row under it, as it does for a press. Returns whether any of
+/// them changed.
 pub fn apply_layer_panel_hover(
     state: &mut EditorState,
     panel: Option<(&LayerPanel, Rect, Point2D)>,
 ) -> bool {
-    let (new_layer, new_page) = match panel.and_then(|(p, rect, pt)| p.hit_test(rect, pt)) {
+    let bar = panel.and_then(|(p, rect, pt)| p.scrollbar_at(rect, pt));
+    let bar_changed = layer_scrollbar_flow::hover(state, bar);
+    let row = panel
+        .filter(|_| bar.is_none())
+        .and_then(|(p, rect, pt)| p.hit_test(rect, pt));
+    let (new_layer, new_page) = match row {
         Some(
             LayerPanelHit::Layer(id)
             | LayerPanelHit::ToggleHidden(id)
@@ -40,7 +49,7 @@ pub fn apply_layer_panel_hover(
         state.editor_ui.hovered_layer_id = new_layer;
         state.editor_ui.hovered_page_index = new_page;
     }
-    changed
+    changed || bar_changed
 }
 
 /// Clear hover feedback below the collaboration popover while preserving the
@@ -56,6 +65,7 @@ pub fn clear_hover_below_collab_panel(
         changed |= ui.canvas_hover_node.take().is_some();
         changed |= ui.hovered_layer_id.take().is_some();
         changed |= ui.hovered_page_index.take().is_some();
+        changed |= ui.layer_scrollbar.hover.take().is_some();
         changed |= ui.file_menu.hover.take().is_some();
         changed |= ui.export_quick_menu_hover.take().is_some();
         changed |= ui.locale_picker.hover.take().is_some();
@@ -107,6 +117,7 @@ pub fn clear_hover_below_chat_panel(state: &mut EditorState, include_topbar: boo
         changed |= ui.canvas_hover_node.take().is_some();
         changed |= ui.hovered_layer_id.take().is_some();
         changed |= ui.hovered_page_index.take().is_some();
+        changed |= ui.layer_scrollbar.hover.take().is_some();
         changed |= ui.toolbar_hover.take().is_some();
         changed |= ui.variables_panel_hover.take().is_some();
         changed |= ui.variables_preset_menu_hover.take().is_some();
@@ -155,6 +166,7 @@ pub fn clear_lower_overlay_hover(
         changed |= ui.canvas_hover_node.take().is_some();
         changed |= ui.hovered_layer_id.take().is_some();
         changed |= ui.hovered_page_index.take().is_some();
+        changed |= ui.layer_scrollbar.hover.take().is_some();
         changed |= ui.file_menu.hover.take().is_some();
         changed |= ui.export_quick_menu_hover.take().is_some();
         changed |= ui.locale_picker.hover.take().is_some();
@@ -213,6 +225,7 @@ pub fn clear_hover_under_dropdown_overlay(
         changed |= ui.canvas_hover_node.take().is_some();
         changed |= ui.hovered_layer_id.take().is_some();
         changed |= ui.hovered_page_index.take().is_some();
+        changed |= ui.layer_scrollbar.hover.take().is_some();
         if !preserve_property_dropdown_hover {
             changed |= ui.fill_type_picker.hover.take().is_some();
             changed |= ui.effect_add_menu_hover.take().is_some();
