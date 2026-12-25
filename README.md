@@ -107,6 +107,12 @@ Or use the install script (macOS / Linux):
 curl -fsSL https://raw.githubusercontent.com/ZSeven-W/op-studio/main/scripts/install-op.sh | bash
 ```
 
+If another tool such as 1Password already provides `op`, set the install name to `opstudio` instead. This leaves the existing `op` untouched:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ZSeven-W/op-studio/main/scripts/install-op.sh | OP_CLI_NAME=opstudio bash
+```
+
 Windows PowerShell:
 
 ```powershell

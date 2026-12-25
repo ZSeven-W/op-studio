@@ -10,6 +10,7 @@
 #   OP_VERSION=X.Y.Z ./install-op.sh        # pin a specific version
 #   OP_PRERELEASE=1 ./install-op.sh         # allow the newest pre-release
 #   INSTALL_DIR=$HOME/.local/bin ./install-op.sh
+#   OP_CLI_NAME=opstudio ./install-op.sh    # keep an existing op command
 #
 # The release workflow stamps DEFAULT_OP_VERSION and DEFAULT_SHA_* in the copy
 # uploaded to GitHub Releases, so the release asset installs that exact tag and
@@ -113,6 +114,11 @@ sha256_file() {
 
 main() {
   local label version asset url tmp expected_sha actual_sha
+  local cli_name="${OP_CLI_NAME:-op}"
+  case "$cli_name" in
+    op|opstudio) ;;
+    *) echo "error: OP_CLI_NAME must be 'op' or 'opstudio'" >&2; exit 1 ;;
+  esac
   label="$(detect_label)"
   version="$(resolve_version)"
   asset="op-cli-${label}.tar.gz"
@@ -144,16 +150,16 @@ main() {
   fi
   chmod +x "$tmp/op"
 
-  echo "==> Installing to ${INSTALL_DIR}/op"
+  echo "==> Installing to ${INSTALL_DIR}/${cli_name}"
   mkdir -p "$INSTALL_DIR" 2>/dev/null || true
   if [ -w "$INSTALL_DIR" ]; then
-    install -m 0755 "$tmp/op" "$INSTALL_DIR/op"
+    install -m 0755 "$tmp/op" "$INSTALL_DIR/$cli_name"
   else
     echo "    (need elevated permissions for ${INSTALL_DIR})"
-    sudo install -m 0755 "$tmp/op" "$INSTALL_DIR/op"
+    sudo install -m 0755 "$tmp/op" "$INSTALL_DIR/$cli_name"
   fi
 
-  echo "==> Done. Run 'op --version' to verify."
+  echo "==> Done. Run '$cli_name --version' to verify."
 }
 
 main "$@"
