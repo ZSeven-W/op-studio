@@ -93,6 +93,7 @@ impl Drop for EnvGuard {
 fn due_requires_a_write_idle_time_and_new_revision() {
     let now = Instant::now();
     let mut auto = AutoFinalize {
+        version: Default::default(),
         last_write_at: None,
         finalized_at_revision: None,
         idle_after: Duration::from_secs(10),
@@ -232,4 +233,109 @@ fn plain_node_edits_do_not_finalize_on_session_end() {
         None,
         "finalize must not run"
     );
+}
+
+#[test]
+fn stale_session_cannot_overwrite_a_successful_edit_or_finalize_over_it() {
+    let path = std::env::temp_dir().join(format!("file-version-{}.op", std::process::id()));
+    std::fs::write(
+        &path,
+        r#"{"version":"1.0","children":[
+        {"type":"rectangle","id":"a","name":"original"},
+        {"type":"rectangle","id":"b","name":"other"}]}"#,
+    )
+    .unwrap();
+    let mut first = AutoFinalize::for_test(Duration::ZERO);
+    let mut second = AutoFinalize::for_test(Duration::ZERO);
+    let mut a = first.version.load(&path).unwrap();
+    let mut b = second.version.load(&path).unwrap();
+    let edit = |s: &mut EditorState, session: &mut AutoFinalize, id: &str| {
+        let line = serde_json::json!({"jsonrpc":"2.0","id":7,"method":"tools/call",
+          "params":{"name":"update_node","arguments":{"nodeId":id,"name":"changed"}}});
+        process_message_with_auto_finalize(
+            s,
+            &path,
+            &line.to_string(),
+            Some(session),
+            McpAccessProfile::UNRESTRICTED,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    assert!(mcp_response_succeeded(&edit(&mut a, &mut first, "a")));
+    let committed = std::fs::read(&path).unwrap();
+    let conflict = edit(&mut b, &mut second, "b");
+    assert!(!mcp_response_succeeded(&conflict));
+    assert!(conflict.contains("changed on disk"));
+    assert_eq!(b.active_children()[1].base().name.as_deref(), Some("other"));
+    second.note_write(Instant::now());
+    run_auto_finalize_and_save(&mut second, &mut b, &path, "idle").unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), committed);
+    assert!(mcp_response_succeeded(&edit(&mut a, &mut first, "b")));
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn secondary_source_saves_guard_the_primary_destination_only() {
+    let dir = std::env::temp_dir().join(format!("mcp-save-copy-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let main = dir.join("main.op");
+    let copy = dir.join("copy.op");
+    let other = dir.join("other.op");
+    let original = r#"{"version":"1.0","children":[{"type":"rectangle","id":"box","name":"old"}]}"#;
+    let newer = original.replace("old", "new");
+    std::fs::write(&main, original).unwrap();
+    std::fs::write(&copy, original).unwrap();
+    let mut session = AutoFinalize::for_test(Duration::ZERO);
+    let mut state = session.version.load(&main).unwrap();
+    std::fs::write(&main, &newer).unwrap();
+    let save = |dest: &Path| {
+        serde_json::json!({
+            "jsonrpc":"2.0","id":42,"method":"tools/call",
+            "params":{"name":"save_document","arguments":{"sourceFilePath":copy,"filePath":dest}}
+        })
+        .to_string()
+    };
+    let mut dispatch = |line: &str| {
+        process_message_with_auto_finalize(
+            &mut state,
+            &main,
+            line,
+            Some(&mut session),
+            McpAccessProfile::UNRESTRICTED,
+        )
+        .unwrap()
+        .unwrap()
+    };
+    let conflict = dispatch(&save(&main));
+    assert!(!mcp_response_succeeded(&conflict), "{conflict}");
+    assert!(conflict.contains("changed on disk"));
+    assert_eq!(std::fs::read(&main).unwrap(), newer.as_bytes());
+    assert!(mcp_response_succeeded(&dispatch(&save(&other))));
+    let copied = load_editor_state(&other).unwrap();
+    assert_eq!(
+        copied.active_children()[0].base().name.as_deref(),
+        Some("old")
+    );
+    assert_eq!(std::fs::read(&main).unwrap(), newer.as_bytes());
+    // A fresh session can import a different source. Subsequent writes must
+    // operate on the imported document, not the pre-copy in-memory snapshot.
+    let mut fresh = AutoFinalize::for_test(Duration::ZERO);
+    let mut current = fresh.version.load(&main).unwrap();
+    let saved = process_message_with_auto_finalize(
+        &mut current,
+        &main,
+        &save(&main),
+        Some(&mut fresh),
+        McpAccessProfile::UNRESTRICTED,
+    )
+    .unwrap()
+    .unwrap();
+    assert!(mcp_response_succeeded(&saved));
+    assert_eq!(
+        current.active_children()[0].base().name.as_deref(),
+        Some("old")
+    );
+    assert!(fresh.version.lock_current(&main).unwrap().is_some());
+    std::fs::remove_dir_all(dir).unwrap();
 }

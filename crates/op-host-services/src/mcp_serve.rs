@@ -69,6 +69,7 @@ use op_mcp::{
 pub(crate) mod auto_finalize;
 pub mod error;
 pub mod file_path;
+mod file_version;
 mod sniff;
 
 pub use error::McpServeError;
@@ -133,14 +134,38 @@ fn process_message_with_auto_finalize(
     mut auto_finalize: Option<&mut auto_finalize::AutoFinalize>,
     profile: tool_profile::McpAccessProfile,
 ) -> Result<Option<String>, McpServeError> {
+    let call = op_mcp::parse_tool_call(line.trim());
+    let lock = if let (Some(session), Some(call)) = (auto_finalize.as_ref(), call.as_ref()) {
+        match session.version.for_request(path, call) {
+            Ok(lock) => lock,
+            Err(error) => {
+                return Ok(Some(op_mcp::tool_response_to_json(
+                    &op_mcp::ToolResponse::Err {
+                        id: call.id.clone(),
+                        code: op_mcp::ToolErrorCode::ToolFailed,
+                        message: error.to_string(),
+                    },
+                )))
+            }
+        }
+    } else {
+        None
+    };
     if let Some(response) = file_path::process_message_for_file_path_arg(Some(path), line, profile)?
     {
+        // A secondary source can still publish to the primary destination.
+        // Keep the destination locked while adopting its newly written contents.
+        if lock.is_some() && mcp_response_succeeded(&response) {
+            if let Some(session) = auto_finalize {
+                *state = session.version.load(path)?;
+                session.note_finalize(state.document_revision());
+            }
+        }
         return Ok(Some(response));
     }
-    let explicit_finalize =
-        op_mcp::parse_tool_call(line.trim()).is_some_and(|call| call.tool == "finalize_design");
-    let annotation_only =
-        op_mcp::parse_tool_call(line.trim()).is_some_and(|call| call.tool == "annotate_image");
+    let tool = call.as_ref().map(|call| call.tool.as_str());
+    let explicit_finalize = tool == Some("finalize_design");
+    let annotation_only = tool == Some("annotate_image");
     let mut applier_failed: Option<String> = None;
     let mut apply_rejected = false;
     // File-backed mode has no live canvas for any tool call to animate —
@@ -181,13 +206,18 @@ fn process_message_with_auto_finalize(
     if let Some(ref msg) = applier_failed {
         eprintln!("openpencil-desktop mcp: {msg}");
     }
-    if explicit_finalize
+    if (lock.is_some() || explicit_finalize)
         && !apply_rejected
         && applier_failed.is_none()
         && response.as_deref().is_some_and(mcp_response_succeeded)
     {
         if let Some(auto_finalize) = auto_finalize {
-            auto_finalize.note_finalize(state.document_revision());
+            if lock.is_some() {
+                auto_finalize.version.committed(path)?;
+            }
+            if explicit_finalize {
+                auto_finalize.note_finalize(state.document_revision());
+            }
         }
     }
     Ok(response)
