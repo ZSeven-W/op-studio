@@ -132,7 +132,8 @@ fn serialize_svg(
     if wraps_root {
         emit_affine_group_start(&mut svg, root_xform);
     }
-    for node in nodes {
+    // Scene children are stored front-to-back (index 0 on top); SVG paints in document order.
+    for node in nodes.iter().rev() {
         emit_node(&mut svg, node);
     }
     if wraps_root {
@@ -356,6 +357,12 @@ fn emit_node(out: &mut String, n: &SceneNode) {
     let composite_painted = composite::emit_visual(out, n);
     if !composite_painted {
         match &n.kind {
+            NodeKind::Rect | NodeKind::Frame if n.image_src.is_some() => {
+                emit_image(out, n);
+                if !defers_rect_stroke && n.stroke.is_some() {
+                    emit_rect_stroke_overlay(out, n);
+                }
+            }
             NodeKind::Rect | NodeKind::Frame if defers_rect_stroke => emit_rect_fill(out, n),
             NodeKind::Rect | NodeKind::Frame => emit_rect(out, n),
             NodeKind::Ellipse => emit_ellipse(out, n),
@@ -380,7 +387,8 @@ fn emit_node(out: &mut String, n: &SceneNode) {
     if clips_children {
         let _ = write!(out, r#"<g clip-path="url(#clip-{})">"#, svg_id(&n.id));
     }
-    for child in n.visible_children() {
+    // Scene children are stored front-to-back (index 0 on top); SVG paints back-to-front.
+    for child in n.visible_children().iter().rev() {
         emit_node(out, child);
     }
     if clips_children {

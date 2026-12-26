@@ -18,9 +18,13 @@ const source = resolve(process.argv[2] || join(here, '../../crates/op-host-web/p
 const out = resolve(process.argv[3] || join(here, 'dist'));
 const host = join(out, 'web'),
   qwen = join(out, 'qwen'),
-  assets = join(qwen, 'assets');
+  assets = join(qwen, 'assets'),
+  studio = join(out, 'studio'),
+  studioWeb = join(studio, 'web'),
+  studioAssets = join(studioWeb, 'assets');
 const plugin = join(out, 'workbuddy');
-for (const dir of [host, qwen, assets, plugin]) mkdirSync(dir, { recursive: true });
+for (const dir of [host, qwen, assets, studio, studioWeb, studioAssets, plugin])
+  mkdirSync(dir, { recursive: true });
 const icon = read(join(here, '../op-qwenwork/plugins/openpencil/assets/icon.png'));
 const fontPath = join(source, 'assets/fonts');
 const resources = [
@@ -41,6 +45,7 @@ const data = resources.map((name, i) => {
   const bytes = i === 0 ? engine : read(join(source, 'assets', name));
   const compressed = gzipSync(bytes, { level: 9 });
   write(join(assets, i + '.gz'), compressed);
+  write(join(studioAssets, i + '.gz'), compressed);
   return compressed.toString('base64');
 });
 for (const file of ['op_host_web.js', 'snippets'])
@@ -57,6 +62,12 @@ for (const file of [
   'framing.js',
   'index.html',
   'style.css',
+  'board-tools.js',
+  'copy-store.js',
+  'web-export.js',
+  'web-studio.js',
+  'studio.html',
+  'studio.css',
 ])
   cpSync(join(here, 'web', file), join(host, file));
 const legal = ['NOTICE.txt', 'OFL-Inter.txt', 'OFL-NotoSansSC.txt']
@@ -120,6 +131,13 @@ cpSync(join(here, 'buddy/application.json'), join(buddy, 'application.json'));
 for (const item of templates) write(join(buddy, item.name + '.op'), JSON.stringify(item.doc));
 write(join(out, 'NOTICE.txt'), notice);
 console.log('Portable HTML:', Buffer.byteLength(page));
+
+// Emit standalone OP Studio Web host bundle for same-origin web hosting (e.g. /studio/).
+write(join(studio, 'index.html'), read(join(host, 'studio.html'), 'utf8'));
+write(join(studioWeb, 'studio.css'), read(join(host, 'studio.css'), 'utf8'));
+write(join(studioWeb, 'studio.js'), bundle('web-studio.js', 'esm'));
+write(join(studioWeb, 'NOTICE.txt'), notice);
+console.log('Web Studio bundle ready:', studio);
 if (existsSync(join(here, 'qwenwork/qwapp.config.mjs'))) {
   cpSync(join(here, 'qwenwork'), qwen, { recursive: true });
   write(join(qwen, 'icon.png'), icon);

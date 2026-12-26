@@ -657,3 +657,44 @@ fn composite_opacity_wraps_gradient_stroke_and_descendants_once() {
     assert!(!body.contains("fill-opacity="), "{body}");
     assert_eq!(body.matches(r#"<g opacity="0.5""#).count(), 1, "{body}");
 }
+
+#[test]
+fn rect_node_with_image_src_emits_svg_image_element() {
+    let mut img_rect = filled_rect(
+        "photo",
+        10.0,
+        20.0,
+        200.0,
+        120.0,
+        Color::rgba_u8(115, 122, 135, 0.22),
+    );
+    img_rect.image_src = Some("data:image/png;base64,AAAA".into());
+    img_rect.corner_radius = 12.0;
+
+    let body = serialize_node_svg(&scene_with(vec![img_rect]), "photo").expect("svg");
+
+    assert!(body.contains(r#"<image id="photo""#), "{body}");
+    assert!(body.contains(r#"href="data:image/png;base64,AAAA""#), "{body}");
+    assert!(body.contains(r#"clip-path="url(#clip-"#), "{body}");
+}
+
+#[test]
+fn svg_emits_children_back_to_front_so_top_layer_paints_last() {
+    let mut board = filled_rect("board", 0.0, 0.0, 400.0, 400.0, Color::WHITE);
+    board.kind = NodeKind::Frame;
+    // Front-most child is index 0 (text); background image is last child.
+    let mut headline = filled_rect("headline", 20.0, 20.0, 200.0, 40.0, Color::BLACK);
+    headline.kind = NodeKind::Text;
+    headline.text = Some("Top Text".into());
+    let mut bg = filled_rect("bg-photo", 0.0, 0.0, 400.0, 400.0, Color::BLACK);
+    bg.image_src = Some("data:image/png;base64,BBBB".into());
+    board.children = vec![headline, bg];
+
+    let body = serialize_node_svg(&scene_with(vec![board]), "board").expect("svg");
+    let bg_pos = body.find(r#"id="bg-photo""#).expect("bg image");
+    let text_pos = body.find(r#"id="headline""#).expect("headline text");
+    assert!(
+        bg_pos < text_pos,
+        "background child must appear before front-most text in SVG: {body}"
+    );
+}
