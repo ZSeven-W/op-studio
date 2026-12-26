@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN" data-web-studio="true">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <title>OP Studio Web · 在线编辑独立副本</title>
+    <link rel="stylesheet" href="./web/studio.css" />
+  </head>
+  <body>
+    <header class="ws-header">
+      <div class="ws-brand">
+        <a class="ws-home" href="/community" title="返回 OP Studio 社区">
+          <img id="logo" alt="OP Studio" width="24" height="24" />
+          <strong>OP Studio Web</strong>
+        </a>
+        <span class="ws-sep" aria-hidden="true">/</span>
+        <span id="copy-title" class="ws-title" title="当前独立副本名称">正在载入…</span>
+        <span id="copy-state" class="ws-badge" role="status">载入中</span>
+      </div>
+
+      <div class="ws-controls">
+        <label class="ws-board-wrap" aria-label="当前聚焦画板">
+          <span class="ws-board-label">画板</span>
+          <select id="board-select" disabled></select>
+        </label>
+        <button id="btn-fit-board" type="button" title="聚焦当前画板" disabled>聚焦画板</button>
+        <button id="btn-quick-edit" type="button" aria-expanded="false" disabled>图文编辑</button>
+        <button id="btn-save-copy" type="button" class="ws-btn-primary" disabled>保存副本</button>
+        <button id="btn-copies" type="button" disabled>我的副本</button>
+        <button id="btn-export" type="button" disabled>导出</button>
+      </div>
+    </header>
+
+    <div id="source-banner" class="ws-source-banner" hidden>
+      <div class="ws-source-meta">
+        <span id="source-tag" class="ws-source-tag">独立副本</span>
+        <span id="source-text"></span>
+      </div>
+      <div class="ws-source-links">
+        <a id="source-origin-link" target="_blank" rel="noopener noreferrer" hidden>查看原稿</a>
+        <button id="btn-copy-attribution" type="button" hidden>复制署名</button>
+      </div>
+    </div>
+
+    <main class="ws-main">
+      <div class="ws-stage">
+        <canvas id="op" aria-label="OP Studio Web 可编辑画布"></canvas>
+
+        <section id="boot" class="ws-overlay" aria-live="polite">
+          <strong>OP Studio Web</strong>
+          <progress id="boot-progress"></progress>
+          <span id="phase">正在启动 OP Studio Web 引擎…</span>
+          <div id="boot-actions" class="ws-overlay-actions" hidden>
+            <a id="boot-back-link" class="ws-link-btn" href="/community">返回社区</a>
+            <button id="boot-new-btn" type="button">新建空白副本</button>
+          </div>
+        </section>
+      </div>
+
+      <aside id="quick-drawer" class="ws-drawer" aria-label="当前画板图文编辑" hidden>
+        <div class="ws-drawer-head">
+          <div>
+            <h2>当前画板图文编辑</h2>
+            <p id="drawer-board-name" class="ws-muted"></p>
+          </div>
+          <button id="btn-close-drawer" type="button" aria-label="关闭图文编辑">×</button>
+        </div>
+
+        <div class="ws-drawer-body">
+          <section class="ws-section">
+            <h3>图片图层（换图）</h3>
+            <div id="image-layers-list" class="ws-layer-list"></div>
+          </section>
+
+          <section class="ws-section">
+            <h3>文字图层（改文案 / 字号）</h3>
+            <div id="text-layers-list" class="ws-layer-list"></div>
+          </section>
+
+          <p class="ws-tip">
+            此处修改直接写入同一个 OP Studio 画布引擎，支持撤销；也可以直接在画布上拖拽与双击编辑。
+          </p>
+        </div>
+      </aside>
+    </main>
+
+    <input type="file" id="open-op-input" accept=".op,.json" hidden />
+    <input type="file" id="replace-image-input" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+
+    <aside id="notice" class="ws-notice" role="status" aria-live="polite" hidden></aside>
+
+    <dialog id="copies-dialog" class="ws-dialog" aria-labelledby="copies-dialog-title">
+      <div class="ws-dialog-head">
+        <h2 id="copies-dialog-title">我的本地副本</h2>
+        <button type="button" data-close-dialog aria-label="关闭">×</button>
+      </div>
+      <p class="ws-muted">
+        副本仅保存在当前浏览器本地（IndexedDB），不会覆盖社区原稿，也不会自动上传或发帖。
+      </p>
+      <div class="ws-dialog-actions-row">
+        <button id="btn-new-copy" type="button">新建空白副本</button>
+        <button id="btn-open-local-op" type="button">打开本地 .op</button>
+      </div>
+      <div id="copies-list" class="ws-copies-list"></div>
+    </dialog>
+
+    <dialog id="export-dialog" class="ws-dialog" aria-labelledby="export-dialog-title">
+      <div class="ws-dialog-head">
+        <h2 id="export-dialog-title">导出当前副本</h2>
+        <button type="button" data-close-dialog aria-label="关闭">×</button>
+      </div>
+      <p id="export-target-summary" class="ws-muted"></p>
+      <div class="ws-export-grid">
+        <button id="btn-export-png" type="button" class="ws-btn-primary">
+          <strong>导出当前画板 PNG</strong>
+          <span>按当前聚焦画板尺寸渲染高清图片</span>
+        </button>
+        <button id="btn-export-svg" type="button">
+          <strong>导出当前画板 SVG</strong>
+          <span>矢量可缩放格式，内嵌当前替换后的图片</span>
+        </button>
+        <button id="btn-export-op" type="button">
+          <strong>下载 .op 源文件（桌面端回退）</strong>
+          <span>保留全部画板与图层，可在 OP Studio 桌面端继续编辑，或手动提交到社区</span>
+        </button>
+      </div>
+      <p id="export-attribution-note" class="ws-attribution-note" hidden></p>
+    </dialog>
+
+    <script type="module" src="./web/studio.js"></script>
+  </body>
+</html>

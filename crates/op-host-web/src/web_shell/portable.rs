@@ -9,7 +9,7 @@ use wasm_bindgen::prelude::*;
 use super::{inner::ShellInner, mount};
 use crate::{
     document_json::{parse_document_json, with_borrowed_parsed_document},
-    file_actions::{serialize_save_payload, SavePayloadTarget},
+    file_actions::{export_svg_document, serialize_save_payload, SavePayloadTarget},
     repaint_ctx::RepaintContext,
 };
 
@@ -190,4 +190,122 @@ impl PortableCanvas {
         b.repaint();
         Ok(())
     }
+
+    /// Select a top-level artboard by its authored name and frame it in the viewport.
+    pub fn select_board_by_name(&self, name: &str) -> Result<String, JsValue> {
+        use op_editor_core::{command::EditorCommand, node_id::NodeId};
+        let target = name.trim();
+        if target.is_empty() {
+            return Err(JsValue::from_str("Board name is required"));
+        }
+        let mut b = self.inner.try_borrow_mut().map_err(|_| busy())?;
+        let (w, h) = b.viewport_size();
+        let found = {
+            let state = b.host.editor_state();
+            find_board_by_name(&state.doc, name)
+                .or_else(|| find_board_by_name(&state.doc, target))
+        };
+        let Some((page_index, node_id, matched_name)) = found else {
+            return Err(JsValue::from_str(&format!("Board not found: {name}")));
+        };
+        {
+            let state = b.host.editor_state_mut();
+            let _ = state.set_active_page(page_index);
+            if w < 768.0 {
+                // Keep mobile viewports focused on the artboard instead of letting the
+                // desktop layers/inspector rails crowd out a 390px canvas.
+                state.editor_ui.sidebar_open = false;
+                state.apply(EditorCommand::SetSelectionSet { node_ids: vec![] });
+            } else {
+                state.apply(EditorCommand::SetSelectionSet {
+                    node_ids: vec![NodeId::new(node_id.clone())],
+                });
+            }
+            b.host.mark_editor_state_dirty();
+        }
+        b.host.fit_node_to_viewport(&node_id, w, h);
+        b.repaint();
+        Ok(serde_json::json!({
+            "id": node_id,
+            "name": matched_name,
+            "pageIndex": page_index,
+        })
+        .to_string())
+    }
+
+    /// Select a node on a specific page and frame it inside the viewport.
+    pub fn select_node_and_fit(&self, page: usize, node_id: &str) -> Result<bool, JsValue> {
+        use op_editor_core::{command::EditorCommand, node_id::NodeId};
+        let mut b = self.inner.try_borrow_mut().map_err(|_| busy())?;
+        let (w, h) = b.viewport_size();
+        {
+            let state = b.host.editor_state_mut();
+            let _ = state.set_active_page(page);
+            if w < 768.0 {
+                state.editor_ui.sidebar_open = false;
+                state.apply(EditorCommand::SetSelectionSet { node_ids: vec![] });
+            } else {
+                state.apply(EditorCommand::SetSelectionSet {
+                    node_ids: vec![NodeId::new(node_id.to_string())],
+                });
+            }
+            b.host.mark_editor_state_dirty();
+        }
+        let fitted = b.host.fit_node_to_viewport(node_id, w, h);
+        b.repaint();
+        Ok(fitted)
+    }
+
+    /// Dismiss the missing-fonts modal so standalone web hosts render cleanly with bundled fallbacks.
+    pub fn dismiss_missing_fonts(&self) -> Result<(), JsValue> {
+        let mut b = self.inner.try_borrow_mut().map_err(|_| busy())?;
+        let state = b.host.editor_state_mut();
+        state.editor_ui.missing_fonts_pending_detect = false;
+        state.editor_ui.missing_fonts_prompt = None;
+        b.host.mark_editor_state_dirty();
+        b.repaint();
+        Ok(())
+    }
+
+    /// Export either a specific node (e.g. focused artboard) or the current selection/page as SVG.
+    pub fn export_svg(&self, node_id: Option<String>) -> Result<String, JsValue> {
+        let b = self.inner.try_borrow().map_err(|_| busy())?;
+        let state = b.host.editor_state();
+        if let Some(id) = node_id.filter(|s| !s.trim().is_empty()) {
+            let scene = op_pen_loader::editor_state_to_active_page_export_layout_scene(state);
+            op_editor_ui::svg_export::serialize_node_svg(&scene, id.trim())
+                .map_err(|e| JsValue::from_str(&e.to_string()))
+        } else {
+            export_svg_document(state).map_err(|e| JsValue::from_str(&e.to_string()))
+        }
+    }
+}
+
+fn find_board_by_name(
+    doc: &jian_ops_schema::document::PenDocument,
+    target: &str,
+) -> Option<(usize, String, String)> {
+    use op_editor_core::pen_node_ext::PenNodeExt;
+    let target_trimmed = target.trim();
+    let check_slice = |nodes: &[jian_ops_schema::node::PenNode], page_index: usize| {
+        for node in nodes {
+            let base = node.base();
+            if let Some(name) = base.name.as_deref() {
+                if name == target || name.trim() == target_trimmed {
+                    return Some((page_index, base.id.clone(), name.to_string()));
+                }
+            }
+        }
+        None
+    };
+    if let Some(pages) = doc.pages.as_ref() {
+        for (page_index, page) in pages.iter().enumerate() {
+            if let Some(hit) = check_slice(&page.children, page_index) {
+                return Some(hit);
+            }
+        }
+    } else if let Some(hit) = check_slice(&doc.children, 0) {
+        return Some(hit);
+    }
+    None
 }

@@ -3,12 +3,27 @@
 use op_editor_core::Viewport;
 use op_editor_ui::widgets::{
     host_canvas_geometry::{canvas_rect, TOOLBAR_INSET_X},
+    host_overlay_geometry,
     host_surface_bridge::EditorHostSurface,
     missing_fonts_notice, TOOLBAR_WIDTH,
 };
 use op_editor_ui::Rect;
 
 impl super::WidgetHost {
+    pub(crate) fn fit_node_to_viewport(
+        &mut self,
+        node_id: &str,
+        viewport_w: f32,
+        viewport_h: f32,
+    ) -> bool {
+        self.host_refresh_layout_scene();
+        let (state, scene) = self.host_state_and_scene_mut();
+        let moved =
+            host_overlay_geometry::zoom_to_fit_node(state, scene, node_id, viewport_w, viewport_h);
+        self.host_mark_dirty();
+        moved
+    }
+
     pub(crate) fn fit_embedded_panel(
         &mut self,
         w: f32,
