@@ -19,8 +19,10 @@ use serde_json::Value;
 /// catalog. Hosts that provide a screened HTTP client wrap their client setup
 /// and [`execute_builtin_model_discovery`] in the same deadline.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
-const MAX_BODY_BYTES: usize = 1024 * 1024;
-const MAX_MODELS: usize = 512;
+/// Router catalogs list hundreds of models with pricing and capability
+/// metadata per row, so the bounds leave room for a multi-megabyte body.
+const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_MODELS: usize = 2048;
 const MAX_MODEL_TEXT_BYTES: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -265,6 +267,11 @@ fn official_discovery_url(
             ("/step_plan/v1/models", None, ResponseShape::Generic)
         }
         BuiltinAgentPresetKey::Nvidia => ("/v1/models", None, ResponseShape::Generic),
+        BuiltinAgentPresetKey::TrustedRouter => (
+            "/v1/models",
+            Some("output_modalities=text"),
+            ResponseShape::Generic,
+        ),
         BuiltinAgentPresetKey::Custom => return Ok((append_models(url)?, ResponseShape::Generic)),
     };
     url.set_path(path);
@@ -540,6 +547,10 @@ mod tests {
                 BuiltinAgentPresetKey::Nvidia,
                 "https://integrate.api.nvidia.com/v1/models",
             ),
+            (
+                BuiltinAgentPresetKey::TrustedRouter,
+                "https://api.trustedrouter.com/v1/models?output_modalities=text",
+            ),
         ];
         for (preset, expected) in cases {
             let request = discovery_request(&config(preset)).unwrap();
@@ -621,6 +632,55 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn trustedrouter_catalog_uses_the_same_origin_for_both_api_formats() {
+        let mut provider = config(BuiltinAgentPresetKey::TrustedRouter);
+        provider.kind = BuiltinAgentKind::Anthropic;
+        provider.base_url = "https://api.trustedrouter.com".into();
+        let request = discovery_request(&provider).unwrap();
+        assert_eq!(
+            request.url.as_str(),
+            "https://api.trustedrouter.com/v1/models?output_modalities=text"
+        );
+        assert!(request.headers.contains_key(AUTHORIZATION));
+    }
+
+    #[test]
+    fn generic_parser_keeps_every_model_of_a_large_router_catalog() {
+        let rows: Vec<Value> = (0..800)
+            .map(|index| {
+                serde_json::json!({
+                    "id": format!("vendor/chat-{index}"),
+                    "name": format!("Chat {index}"),
+                    "description": "x".repeat(2048),
+                    "context_length": 1_000_000,
+                    "architecture": {"input_modalities": ["text"], "output_modalities": ["text"]},
+                    "pricing": {"prompt": "0.000003", "completion": "0.000015"},
+                })
+            })
+            .collect();
+        let body = serde_json::json!({ "data": rows }).to_string();
+        assert!(body.len() > 1024 * 1024 && body.len() <= MAX_BODY_BYTES);
+
+        let catalog = parse_catalog(body.as_bytes(), ResponseShape::Generic).unwrap();
+
+        assert_eq!(catalog.models.len(), 800);
+        assert_eq!(catalog.models[799].id, "vendor/chat-799");
+        assert_eq!(catalog.models[799].display_name, "Chat 799");
+    }
+
+    #[test]
+    fn generic_parser_stops_at_the_model_limit() {
+        let rows: Vec<Value> = (0..=MAX_MODELS)
+            .map(|index| serde_json::json!({ "id": format!("chat-{index}") }))
+            .collect();
+        let body = serde_json::json!({ "data": rows }).to_string();
+
+        let catalog = parse_catalog(body.as_bytes(), ResponseShape::Generic).unwrap();
+
+        assert_eq!(catalog.models.len(), MAX_MODELS);
     }
 
     #[test]
