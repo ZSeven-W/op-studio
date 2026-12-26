@@ -674,7 +674,10 @@ fn rect_node_with_image_src_emits_svg_image_element() {
     let body = serialize_node_svg(&scene_with(vec![img_rect]), "photo").expect("svg");
 
     assert!(body.contains(r#"<image id="photo""#), "{body}");
-    assert!(body.contains(r#"href="data:image/png;base64,AAAA""#), "{body}");
+    assert!(
+        body.contains(r#"href="data:image/png;base64,AAAA""#),
+        "{body}"
+    );
     assert!(body.contains(r#"clip-path="url(#clip-"#), "{body}");
 }
 

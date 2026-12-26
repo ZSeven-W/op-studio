@@ -202,8 +202,7 @@ impl PortableCanvas {
         let (w, h) = b.viewport_size();
         let found = {
             let state = b.host.editor_state();
-            find_board_by_name(&state.doc, name)
-                .or_else(|| find_board_by_name(&state.doc, target))
+            find_board_by_name(&state.doc, name).or_else(|| find_board_by_name(&state.doc, target))
         };
         let Some((page_index, node_id, matched_name)) = found else {
             return Err(JsValue::from_str(&format!("Board not found: {name}")));
