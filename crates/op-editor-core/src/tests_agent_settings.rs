@@ -258,6 +258,35 @@ fn gemini_api_preset_remains_available_after_cli_retirement() {
 }
 
 #[test]
+fn trustedrouter_preset_is_inferred_for_both_api_formats() {
+    let preset = builtin_agent_preset(BuiltinAgentPresetKey::TrustedRouter);
+    assert_eq!(preset.display_name, "TrustedRouter");
+    assert_eq!(preset.key.as_str(), "trustedrouter");
+    assert_eq!(
+        BuiltinAgentPresetKey::from_str("trustedrouter"),
+        Some(BuiltinAgentPresetKey::TrustedRouter)
+    );
+
+    for (kind, base_url) in [
+        (
+            BuiltinAgentKind::OpenAiCompat,
+            "https://api.trustedrouter.com/v1",
+        ),
+        (BuiltinAgentKind::Anthropic, "https://api.trustedrouter.com"),
+    ] {
+        assert_eq!(preset.base_url_for_kind(kind), Some(base_url));
+        let mut s = AgentSettings::default();
+        let id = s.add_builtin_agent_config("Router", "sk-test", preset.model, kind, base_url);
+        let agent = s
+            .builtin_agents
+            .iter()
+            .find(|agent| agent.id == id)
+            .expect("agent added");
+        assert_eq!(agent.preset, BuiltinAgentPresetKey::TrustedRouter);
+    }
+}
+
+#[test]
 fn ark_coding_builtin_agent_infers_ark_coding_preset() {
     let mut s = AgentSettings::default();
 
