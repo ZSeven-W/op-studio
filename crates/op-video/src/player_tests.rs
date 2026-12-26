@@ -58,13 +58,14 @@ fn a_recording_that_cannot_be_decoded_is_reported_once() {
 fn a_film_grows_while_its_owner_keeps_asking() {
     let source = source(include_bytes!("../fixtures/levels.mp4"));
     let (mut player, woken) = player();
-    assert!(player.film(&source).is_none());
-    let mut ready = 0;
+    // The decoder may publish a frame before the first call reads the film.
+    // Its wake is queued either way, so still wait for it and check progress.
+    let mut ready = player.film(&source).map_or(0, |film| film.ready);
     loop {
         woken.recv_timeout(PATIENCE).unwrap();
         // An equal copy of the source is the same recording.
         let film = player.film(&Arc::from(&*source)).unwrap();
-        assert!(film.ready >= ready);
+        assert!(film.ready >= ready && film.ready <= film.count);
         ready = film.ready;
         if ready == film.count {
             break;
