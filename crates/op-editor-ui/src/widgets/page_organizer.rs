@@ -245,6 +245,10 @@ pub fn release(state: &mut EditorState, now: u64) -> Option<LayerPanelClick> {
 }
 
 pub fn reveal(state: &mut EditorState, panel: &LayerPanel, rect: Rect) {
+    // Folded Pages has no row to reveal: keep the target until it unfolds.
+    if panel.sections.pages {
+        return;
+    }
     let regions = panel.regions(rect);
     let mut offset = regions.pages.offset;
     if let Some(target) = state.page_nav.reveal.take() {

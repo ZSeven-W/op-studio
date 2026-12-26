@@ -42,6 +42,18 @@ fn figma_worker_canonical_source_installs_all_pages_eagerly() {
 }
 
 #[test]
+fn app_preferences_preserve_folded_layer_panel_sections() {
+    let mut previous = EditorState::new();
+    previous.editor_ui.layer_sections_collapsed.layers = true;
+    let mut next = EditorState::starter();
+
+    preserve_app_preferences(&previous, &mut next);
+
+    assert!(next.editor_ui.layer_sections_collapsed.layers);
+    assert!(!next.editor_ui.layer_sections_collapsed.pages);
+}
+
+#[test]
 fn app_preferences_preserve_the_layer_panel_split() {
     let mut previous = EditorState::new();
     previous.editor_ui.layer_split.pages_height = Some(180.0);

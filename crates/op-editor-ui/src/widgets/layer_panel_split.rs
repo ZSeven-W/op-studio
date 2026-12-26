@@ -19,9 +19,11 @@ impl LayerPanel {
     }
 
     /// The divider's grab band, or `None` on touch chrome (the touch
-    /// sheets keep their own gestures and have no divider).
+    /// sheets keep their own gestures and have no divider) and while a
+    /// section is folded (the fold sets the heights, so a drag would only
+    /// store a height nothing shows).
     pub(crate) fn split_handle_rect(&self, rect: Rect, r: &LayerRegions) -> Option<Rect> {
-        if self.metrics.touch {
+        if self.metrics.touch || self.sections.pages || self.sections.layers {
             return None;
         }
         let y = self.split_line_y(r);

@@ -115,8 +115,9 @@ impl LayerPanel {
 
     /// Hit test a (rect, point) — returns `Page(idx)` for a page
     /// row, `Layer(node_id)` for a layer row, eye/lock/chevron
-    /// toggles for the trailing icons, or `AddPage` for the `+`
-    /// on the Pages section header.
+    /// toggles for the trailing icons, `AddPage` for the `+` on the
+    /// Pages section header, or `ToggleSection` for the rest of a
+    /// section header.
     pub fn hit_test(&self, rect: Rect, point: Point2D) -> Option<LayerPanelHit> {
         if !(rect).contains(point) {
             return None;
@@ -138,6 +139,9 @@ impl LayerPanel {
                     return Some(hit);
                 }
             }
+        }
+        if let Some(hit) = self.section_header_at(rect, &r, point) {
+            return Some(hit);
         }
         // Bounded Pages / Layers viewports — a row only counts as a
         // hit when the cursor is inside its (clipped) viewport, so a

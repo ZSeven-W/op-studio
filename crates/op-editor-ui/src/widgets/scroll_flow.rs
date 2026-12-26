@@ -414,8 +414,13 @@ pub fn scroll_layer_panel(
         return None;
     }
     let r = panel.regions(rect);
+    let over_layers = point.y >= r.layers_rows_top;
+    // A folded section keeps its offsets for when it unfolds.
+    if (over_layers && panel.sections.layers) || (!over_layers && panel.sections.pages) {
+        return Some(false);
+    }
     let mut changed = false;
-    let (vertical, horizontal, max_v, max_h) = if point.y >= r.layers_rows_top {
+    let (vertical, horizontal, max_v, max_h) = if over_layers {
         (
             &mut state.editor_ui.layer_layers_scroll,
             &mut state.editor_ui.layer_layers_h_scroll,
@@ -457,6 +462,12 @@ pub fn reveal_layer_panel_selection(
     }
     let selected = state.selection.anchor.clone();
     if !selected.is_real() {
+        return false;
+    }
+    // A folded Layers section has no row to reveal. Leave the anchor
+    // unrecorded so the reveal runs once the section unfolds, without
+    // re-walking the tree on every frame meanwhile.
+    if panel.sections.layers {
         return false;
     }
 

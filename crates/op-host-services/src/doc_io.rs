@@ -45,6 +45,8 @@ mod error;
 #[cfg(test)]
 mod hosted_catalog_tests;
 #[cfg(test)]
+mod layer_sections_tests;
+#[cfg(test)]
 mod layer_split_tests;
 mod load;
 mod load_report;
@@ -255,6 +257,8 @@ pub fn set_file_name_display(state: &mut EditorState, path: Option<&std::path::P
 pub fn preserve_app_preferences(previous: &EditorState, next: &mut EditorState) {
     let previous_selected_model = previous.chat.selected_model_entry().cloned();
     next.editor_ui.theme_mode = previous.editor_ui.theme_mode;
+    // LayerPanel section folding is a chrome preference, not the document's.
+    next.editor_ui.layer_sections_collapsed = previous.editor_ui.layer_sections_collapsed;
     // The LayerPanel split is a chrome preference, not the document's.
     next.editor_ui.layer_split.pages_height = previous.editor_ui.layer_split.pages_height;
     next.editor_ui.composer_collapsed = previous.editor_ui.composer_collapsed;
