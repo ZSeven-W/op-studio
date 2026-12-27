@@ -36,6 +36,8 @@ use std::path::PathBuf;
 
 use op_editor_core::EditorState;
 
+#[cfg(test)]
+mod app_preferences_tests;
 pub mod atomic_file;
 mod canonical_save;
 mod clean_copy;
@@ -262,6 +264,8 @@ pub fn preserve_app_preferences(previous: &EditorState, next: &mut EditorState) 
     // The LayerPanel split is a chrome preference, not the document's.
     next.editor_ui.layer_split.pages_height = previous.editor_ui.layer_split.pages_height;
     next.editor_ui.composer_collapsed = previous.editor_ui.composer_collapsed;
+    next.editor_ui.pencil_cursor_style = previous.editor_ui.pencil_cursor_style;
+    next.editor_ui.agent_swarm_enabled = previous.editor_ui.agent_swarm_enabled;
     next.editor_ui.account_ui_available = previous.editor_ui.account_ui_available;
     next.editor_ui.account = previous.editor_ui.account.clone();
     next.editor_ui.locale = previous.editor_ui.locale;
@@ -499,28 +503,6 @@ mod tests {
             !next.chat.is_minimized(),
             "an in-flight conversation must not be hidden behind the bar"
         );
-    }
-
-    #[test]
-    fn app_preferences_preserve_prompt_center_store_state() {
-        let mut previous = EditorState::new();
-        previous
-            .editor_ui
-            .prompt_center
-            .install_custom_prompts(Vec::new(), true);
-        previous.editor_ui.prompt_center.add_custom_prompt(
-            "Reusable".into(),
-            "Reusable body".into(),
-            op_editor_core::prompt_center_catalog::PromptCategory::Modify,
-            42,
-        );
-        let mut next = EditorState::new();
-
-        preserve_app_preferences(&previous, &mut next);
-
-        assert_eq!(next.editor_ui.prompt_center.custom_prompts.len(), 1);
-        assert!(next.editor_ui.prompt_center.custom_store_writable);
-        assert!(next.editor_ui.prompt_center.custom_store_dirty);
     }
 
     use super::*;

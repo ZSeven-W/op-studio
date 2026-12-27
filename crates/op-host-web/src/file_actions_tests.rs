@@ -65,6 +65,22 @@ fn app_preferences_preserve_the_layer_panel_split() {
 }
 
 #[test]
+fn app_preferences_preserve_the_pencil_cursor_and_agent_swarm() {
+    let mut previous = EditorState::new();
+    previous.editor_ui.pencil_cursor_style = op_editor_core::PencilCursorStyle::Crayon;
+    previous.editor_ui.agent_swarm_enabled = true;
+    let mut next = EditorState::starter();
+
+    preserve_app_preferences(&previous, &mut next);
+
+    assert_eq!(
+        next.editor_ui.pencil_cursor_style,
+        op_editor_core::PencilCursorStyle::Crayon
+    );
+    assert!(next.editor_ui.agent_swarm_enabled);
+}
+
+#[test]
 fn app_preferences_preserve_runtime_font_availability() {
     let mut previous = EditorState::new();
     previous.editor_ui.font_import_supported = true;
