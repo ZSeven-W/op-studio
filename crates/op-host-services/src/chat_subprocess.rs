@@ -4,9 +4,9 @@
 //!
 //! Codex runs `codex exec [--ephemeral] --json ... -` with an allowlisted
 //! environment and the prompt on stdin. Antigravity and Grok use isolated, fail-closed turns;
-//! DSH runs `dsh --profile headless <prompt>` with its narrow child
-//! environment. Their exact argv and parsers live in the corresponding
-//! `chat_subprocess_*` siblings.
+//! DSH runs `dsh --profile headless` with its narrow child environment and the
+//! prompt on stdin, or in argv for older versions. Their exact argv and parsers
+//! live in the corresponding `chat_subprocess_*` siblings.
 //!
 //! Multi-turn context rides an in-band history digest. Codex parse misses are
 //! skipped; custom binaries fall back to plain text. Every child has stderr
@@ -160,9 +160,9 @@ impl SubprocessProvider {
                 Some("-m"),
                 Vec::new(),
             ),
-            // DeepSeek Harness: one-shot subprocess, prompt as a bare
-            // trailing argv element (its only verified interface), no
-            // model selector. Args / parser / timeout live in the
+            // DeepSeek Harness: one-shot subprocess, no model selector.
+            // `send_inner` moves the prompt to stdin when the installed
+            // version reads it. Args / parser / timeout live in the
             // `chat_subprocess_dsh` sibling (this file sits at the
             // 800-line cap).
             CliName::Dsh => (
@@ -379,11 +379,23 @@ impl SubprocessProvider {
         if let Some(turn) = &isolation {
             turn.append_cli_args(&mut args_with_prompt);
         }
+        let prompt_mode = if cli == Some(CliName::Dsh) {
+            match crate::chat_subprocess_dsh::prompt_mode(&binary, &args_with_prompt, &prompt) {
+                Ok(mode) => mode,
+                Err(message) => {
+                    let stop_reason = StopReason::Aborted;
+                    let turn = [ChatDelta::Error(message), ChatDelta::Done { stop_reason }];
+                    return Box::new(turn.into_iter());
+                }
+            }
+        } else {
+            self.prompt_mode
+        };
         // PromptMode::PositionalArg: append `-- <prompt>` so the CLI
         // picks up the message as a CLI argument (Claude Code mode).
         // PromptMode::Stdin (default): leave argv untouched; the
         // prompt is written to stdin after spawn.
-        match self.prompt_mode {
+        match prompt_mode {
             PromptMode::PositionalArg => {
                 args_with_prompt.push("--".into());
                 args_with_prompt.push(prompt.clone());
@@ -413,7 +425,6 @@ impl SubprocessProvider {
             PromptMode::Stdin => {}
         }
         let args = Arc::new(args_with_prompt);
-        let prompt_mode = self.prompt_mode;
         // Per-CLI child env: Codex uses the TS allowlist so
         // unrelated secrets never reach the CLI; Claude Code + custom
         // binaries keep the scrub-the-dangerous-vars policy.

@@ -216,20 +216,142 @@ fn for_cli_rejects_opencode_and_copilot() {
 
 #[test]
 fn for_cli_dsh_constructs_the_one_shot_headless_bridge() {
-    // Verified dsh interface: `dsh --profile headless "<prompt>"` —
-    // prompt as a bare trailing argv element, no model selector.
+    // Verified dsh interface: `dsh --profile headless "<prompt>"`, no model
+    // selector. The prompt moves to stdin per turn when `dsh` reads it.
     let dsh = canvas_template(CliName::Dsh).expect("dsh wired");
     assert!(dsh.binary.ends_with("dsh"), "binary={}", dsh.binary);
     assert_eq!(dsh.args, ["--profile", "headless"]);
     assert_eq!(dsh.prompt_mode, PromptMode::BareArg);
     assert_eq!(dsh.model_flag, None);
     assert_eq!(dsh.label, "DeepSeek Harness");
-    // No stdin transport: the one-shot CLI gets a closed stdin.
     let turn = dsh.turn_args(&ChatRequest {
         user_message: "hi".into(),
         ..ChatRequest::default()
     });
     assert_eq!(turn, vec!["--profile", "headless"]);
+}
+
+/// Stand-in `dsh` that echoes its prompt and records every task it starts.
+/// On Windows it is a real `.cmd` file, like the shim npm installs.
+struct DshStub {
+    dir: std::path::PathBuf,
+    provider: SubprocessProvider,
+}
+
+impl DshStub {
+    fn new(name: &str, reads_stdin: bool) -> Self {
+        let dir = std::env::temp_dir().join(format!("openpencil-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let mut provider = canvas_template(CliName::Dsh).expect("dsh wired");
+        if cfg!(windows) {
+            let (help, answer) = if reads_stdin {
+                (
+                    "read the task from stdin",
+                    "\"%SystemRoot%\\System32\\find.exe\" /v \"\"",
+                )
+            } else {
+                ("the task text", "echo %3")
+            };
+            let shim = dir.join("dsh.cmd");
+            let script = format!(
+                "@echo off\r\nif [%3]==[--help] goto help\r\necho run>>\"%~dp0runs\"\r\n\
+                 {answer}\r\nexit /b\r\n:help\r\necho {help}\r\n"
+            );
+            std::fs::write(&shim, script).expect("write shim");
+            provider.binary = shim.to_string_lossy().into_owned();
+        } else {
+            let (help, answer) = if reads_stdin {
+                ("read the task from stdin", "cat")
+            } else {
+                (
+                    "the task text",
+                    "printf '%s\\n' \"${3:?a task is required}\"",
+                )
+            };
+            let script = dir.join("dsh");
+            let body = format!(
+                "if [ \"$3\" = --help ]; then echo '{help}'; exit; fi\n\
+                 echo run >> \"${{0%/*}}/runs\"\n{answer}\n"
+            );
+            std::fs::write(&script, body).expect("write script");
+            provider.binary = "/bin/sh".into();
+            provider
+                .args
+                .insert(0, script.to_string_lossy().into_owned());
+        }
+        Self { dir, provider }
+    }
+
+    fn send(&self, prompt: &str) -> Vec<ChatDelta> {
+        let request = ChatRequest {
+            user_message: prompt.into(),
+            ..Default::default()
+        };
+        self.provider.send(request).collect()
+    }
+
+    fn runs(&self) -> usize {
+        std::fs::read_to_string(self.dir.join("runs")).map_or(0, |runs| runs.lines().count())
+    }
+}
+
+impl Drop for DshStub {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn answer_text(deltas: &[ChatDelta]) -> String {
+    deltas
+        .iter()
+        .filter_map(|delta| match delta {
+            ChatDelta::TextDelta(text) => Some(text.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn dsh_prompt_goes_on_stdin_when_the_cli_reads_it() {
+    let dsh = DshStub::new("dsh-stdin", true);
+    let deltas = dsh.send("first line\nsecond \"line\" & more");
+    assert!(
+        answer_text(&deltas).contains("first line\nsecond \"line\" & more"),
+        "got {deltas:?}"
+    );
+    assert_eq!(dsh.runs(), 1);
+}
+
+#[test]
+fn dsh_prompt_stays_in_argv_for_older_versions() {
+    let dsh = DshStub::new("dsh-argv", false);
+    // Only a batch file cannot take a line break, and it sees embedded
+    // quotes doubled.
+    let prompt = if cfg!(windows) {
+        "say \"hi\" & more"
+    } else {
+        "first line\nsecond \"line\" & more"
+    };
+    let deltas = dsh.send(prompt);
+    let answer = answer_text(&deltas).replace("\"\"", "\"");
+    assert!(answer.contains(prompt), "got {deltas:?}");
+    assert_eq!(dsh.runs(), 1);
+}
+
+#[test]
+fn dsh_multi_line_prompt_never_starts_an_older_batch_shim() {
+    let mut dsh = DshStub::new("dsh-batch", false);
+    dsh.provider.binary = dsh.dir.join("dsh.cmd").to_string_lossy().into_owned();
+    let deltas = dsh.send("first line\nsecond \"line\" & more");
+    assert!(
+        matches!(
+            deltas.as_slice(),
+            [ChatDelta::Error(message), ChatDelta::Done { stop_reason: StopReason::Aborted }]
+                if message.contains("npm install -g @deepseek-ai/dsh")
+        ),
+        "got {deltas:?}"
+    );
+    assert_eq!(dsh.runs(), 0);
 }
 
 #[test]
