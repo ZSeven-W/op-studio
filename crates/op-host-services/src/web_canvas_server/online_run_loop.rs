@@ -224,10 +224,13 @@ pub fn run_online_web_canvas(options: ServeWebOptions) -> Result<()> {
         };
         if conn_count.load(Ordering::Acquire) >= limits.max_conns {
             let _ = s.set_write_timeout(Some(IO_TIMEOUT));
-            let _ = crate::mcp_serve::write_mcp_http_response(
+            // No CORS echo: the request was never read, so there is no
+            // origin to vet.
+            let _ = crate::mcp_serve::write_mcp_http_response_with_origin(
                 &mut s,
                 "503 Service Unavailable",
                 r#"{"ok":false,"error":"server busy"}"#,
+                None,
             );
             continue;
         }
@@ -525,7 +528,7 @@ pub(super) fn serve_one_online<S: Read + Write>(
     let identity = match verifier.resolve(&PresentedCredentials::from_request(&req)) {
         Ok(identity) => identity,
         Err(error) => {
-            crate::mcp_serve::write_mcp_http_response(
+            crate::mcp_serve::write_mcp_http_response_with_origin(
                 stream,
                 error.http_status(),
                 &serde_json::json!({
@@ -534,6 +537,7 @@ pub(super) fn serve_one_online<S: Read + Write>(
                     "message": error.to_string(),
                 })
                 .to_string(),
+                cors_origin.as_deref(),
             )?;
             return Ok(false);
         }
@@ -574,7 +578,7 @@ pub(super) fn serve_one_online<S: Read + Write>(
     let lease = match lease {
         Ok(lease) => lease,
         Err(error) => {
-            crate::mcp_serve::write_mcp_http_response(
+            crate::mcp_serve::write_mcp_http_response_with_origin(
                 stream,
                 error.http_status(),
                 &serde_json::json!({
@@ -583,6 +587,7 @@ pub(super) fn serve_one_online<S: Read + Write>(
                     "message": error.to_string(),
                 })
                 .to_string(),
+                cors_origin.as_deref(),
             )?;
             return Ok(false);
         }

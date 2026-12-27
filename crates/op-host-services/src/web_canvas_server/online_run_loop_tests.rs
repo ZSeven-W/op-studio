@@ -758,6 +758,31 @@ fn a_disallowed_origin_gets_no_cors_header_at_all() {
     );
 }
 
+#[test]
+fn a_refusal_before_dispatch_follows_the_same_cors_rule() {
+    // An unknown token fails the identity check; userA fails userB's lease.
+    for (token, status) in [
+        ("tokZ", "HTTP/1.1 401 Unauthorized"),
+        ("tokA", "HTTP/1.1 403 Forbidden"),
+    ] {
+        for (origin, echoed) in [(PUBLIC_ORIGIN, true), ("https://evil.example", false)] {
+            let request = Request {
+                tenant: Some("userB"),
+                ..Request::new("GET", "/api/mcp/version")
+            };
+            let response = serve(
+                &registry(),
+                &verifier(),
+                request.with_bearer(token).with_origin(origin),
+            );
+            assert_eq!(status_line(&response), status, "{response}");
+            let echo = format!("Access-Control-Allow-Origin: {origin}\r\n");
+            assert_eq!(response.contains(&echo), echoed, "{response}");
+            assert!(!response.contains("Allow-Origin: *"), "{response}");
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "online_mcp_tests.rs"]
 mod mcp_profile;
