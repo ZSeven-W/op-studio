@@ -499,17 +499,14 @@ fn well_known_install_paths(name: &str) -> Vec<PathBuf> {
 ///
 /// - **macOS / Linux**: a bare command name resolves via the usual
 ///   PATH execvp lookup. We forward straight to `Command::new`.
-/// - **Windows**: Win32 `CreateProcessW` does **not** honor PATHEXT,
-///   so a bare `claude` only spawns when an exact `claude` (no
-///   extension) is on PATH. npm / bun / Volta / scoop / winget ship
-///   Node-based CLIs as `.cmd` / `.bat` shims; Rust's Windows process
-///   launcher handles fully-resolved batch paths. PowerShell scripts are
+/// - **Windows**: npm / bun / Volta / scoop / winget ship Node-based
+///   CLIs as `.cmd` / `.bat` shims; Rust's Windows process launcher
+///   handles fully-resolved batch paths. PowerShell scripts are
 ///   different, so a resolved `.ps1` is routed through non-interactive
-///   `powershell.exe -File`. Bare names still go through `cmd /c` for
-///   PATHEXT lookup. The binary names we ship from `for_cli` are
-///   hardcoded constants (no user-controlled metacharacters) so this
-///   is safe from shell injection. Users passing a custom binary via
-///   `with_binary` are responsible for not embedding shell payload.
+///   `powershell.exe -File`. A bare name means [`find_binary`] found no
+///   install, so it fails as a normal spawn error. It must not go
+///   through `cmd /c`: `args` can carry the prompt, and cmd.exe would
+///   parse it as shell syntax.
 ///
 /// On every platform stdin / stdout / stderr are piped, and the child
 /// is detached from any controlling terminal (`process_group(0)` on
@@ -523,16 +520,6 @@ pub fn build_command(binary: &str, args: &[String]) -> Command {
         // when OpenPencil launches from a non-console parent (e.g.,
         // double-click on the .exe from Explorer).
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let bare = std::path::Path::new(binary);
-        let has_path_sep = bare
-            .parent()
-            .map(|p| !p.as_os_str().is_empty())
-            .unwrap_or(false);
-        let looks_like_exe = bare
-            .extension()
-            .and_then(|e| e.to_str())
-            .map(|e| e.eq_ignore_ascii_case("exe"))
-            .unwrap_or(false);
         if is_powershell_script(binary) {
             let mut cmd = Command::new("powershell.exe");
             cmd.arg("-NoProfile")
@@ -542,16 +529,9 @@ pub fn build_command(binary: &str, args: &[String]) -> Command {
                 .args(args);
             cmd.creation_flags(CREATE_NO_WINDOW);
             cmd
-        } else if has_path_sep || looks_like_exe {
+        } else {
             let mut cmd = Command::new(binary);
             cmd.args(args);
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            cmd
-        } else {
-            // Route through `cmd /c` so PATHEXT (.exe / .cmd / .bat)
-            // expansion kicks in. /c runs the command and exits.
-            let mut cmd = Command::new("cmd");
-            cmd.arg("/c").arg(binary).args(args);
             cmd.creation_flags(CREATE_NO_WINDOW);
             cmd
         }

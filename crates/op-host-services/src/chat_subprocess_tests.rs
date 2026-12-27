@@ -591,18 +591,9 @@ fn parse_line_malformed_structured_event_is_error() {
 
 #[test]
 fn spawn_failure_surfaces_error_and_done() {
-    // Use a binary path that's guaranteed not to exist on PATH.
-    // Cross-platform expectation:
-    //   - macOS / Linux: `Command::new` returns spawn-time Err
-    //     because execvp fails → `ChatDelta::Error("spawn ...")`
-    //     emitted before EOF.
-    //   - Windows: `build_command` routes through `cmd /c`, which
-    //     successfully spawns. The inner CLI then exits non-zero
-    //     ("not recognized as an internal or external command")
-    //     → `ChatDelta::Error("CLI exited with status N")` from
-    //     the exit-status path.
-    // Either way the bridge must emit at least one Error delta
-    // plus a terminal Done.
+    // Use a binary path that's guaranteed not to exist on PATH. Every
+    // platform must fail at spawn time: an exit-status error instead
+    // would mean a shell ran and parsed the prompt in argv.
     let p =
         SubprocessProvider::with_binary("definitely-not-a-binary-3kf9j2-xyz", Vec::new(), "bogus");
     let deltas: Vec<ChatDelta> = p
@@ -614,8 +605,10 @@ fn spawn_failure_surfaces_error_and_done() {
         })
         .collect();
     assert!(
-        deltas.iter().any(|d| matches!(d, ChatDelta::Error(_))),
-        "expected at least one Error delta, got {:?}",
+        deltas
+            .iter()
+            .any(|d| matches!(d, ChatDelta::Error(message) if message.starts_with("spawn "))),
+        "expected a spawn Error delta, got {:?}",
         deltas
     );
     assert!(
