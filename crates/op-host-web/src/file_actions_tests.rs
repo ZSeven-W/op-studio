@@ -65,6 +65,17 @@ fn app_preferences_preserve_the_layer_panel_split() {
 }
 
 #[test]
+fn app_preferences_preserve_the_collapsed_composer() {
+    let mut previous = EditorState::new();
+    previous.editor_ui.composer_collapsed = true;
+    let mut next = EditorState::starter();
+
+    preserve_app_preferences(&previous, &mut next);
+
+    assert!(next.editor_ui.composer_collapsed);
+}
+
+#[test]
 fn app_preferences_preserve_the_pencil_cursor_and_agent_swarm() {
     let mut previous = EditorState::new();
     previous.editor_ui.pencil_cursor_style = op_editor_core::PencilCursorStyle::Crayon;
