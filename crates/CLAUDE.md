@@ -31,7 +31,13 @@ crates/
                           op-git / op-opmerge / op-pen-loader / op-design-lint / op-config-store /
                           op-process-io / op-acp / op-i18n / op-rpc-transport / op-smoke /
                           op-host-services / op-host-web-server / op-html / op-auth-bridge / op-studio-web-sdk / op-render-export /
-                          op-board-renderer (headless community renderer, `deploy/board-renderer/`)
+                          op-board-renderer (headless community renderer, `deploy/board-renderer/`) /
+                          op-chat-agent (builtin-provider tool loop) / op-builtin-model-discovery / op-image-enrich /
+                          op-preview-core (Play mode runtime) / op-preview-contracts / op-audio / op-motion-export /
+                          op-chrome-extension-core (wasm logic of `packages/op-chrome-extension`) /
+                          op-collab-transport (Noise/TCP + LAN discovery) / op-collab-policy-file / op-collab-smoke /
+                          op-collab-relay-protocol / op-collab-relay-client / op-collab-relay-server /
+                          op-collab-relay-control-plane / op-collab-relay-locator-server / op-collab-relay-locator-hsm
 ```
 
 `op-util` is the workspace's single source for the collaboration namespace/id
