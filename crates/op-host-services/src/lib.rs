@@ -48,6 +48,7 @@ mod chat_subprocess_lifecycle;
 mod chat_subprocess_parse;
 pub mod chat_subprocess_quirks;
 mod chat_subprocess_safety;
+mod chat_subprocess_stdin;
 pub mod chat_system_prompt;
 pub mod cli_model_discovery;
 pub mod cli_modes;

@@ -10,7 +10,7 @@
 //!   subprocess, ONE shot per turn: `dsh --profile headless` prints the
 //!   final answer and exits. The prompt goes on stdin when the installed
 //!   version reads it there (0.1.6 and later), else as one trailing
-//!   argument — see [`prompt_mode`].
+//!   argument — see `chat_subprocess_stdin`.
 //! - Binary `dsh` (npm global `@deepseek-ai/dsh`).
 //! - Requires Node ≥ 22: the GUI process must not hand `dsh` the
 //!   system default node (v20 crashes with `stripTypeScriptTypes`
@@ -32,17 +32,11 @@
 //! (`chat_subprocess_safety::is_guarded_cli`), and a wall-clock turn
 //! budget ([`DSH_TIMEOUT`]).
 
-use std::path::Path;
 use std::time::Duration;
 
-use op_ai::agent_settings_state::AgentProvider;
+use op_ai::chat_provider::ChatDelta;
 #[cfg(test)]
 use op_ai::chat_provider::StopReason;
-use op_ai::chat_provider::{ChatDelta, CliName};
-
-use crate::chat_subprocess::PromptMode;
-use crate::cli_probe_support::{bounded_cli_output, BoundedProbe};
-use crate::provider_probe::install_command;
 
 /// Wall clock for one DeepSeek Harness turn.
 ///
@@ -78,52 +72,6 @@ pub fn dsh_turn_args(prompt: &str) -> Vec<String> {
     let mut args = dsh_args();
     args.push(prompt.to_string());
     args
-}
-
-/// Wall clock for the `--help` check that runs before each turn.
-const HELP_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// Pick how this turn's prompt reaches `dsh`, or return the message to show
-/// instead of starting it.
-///
-/// Asked on every turn rather than cached, so updating `dsh` takes effect
-/// without a restart. It reads the help, not `--version`, because the
-/// headless profile is a separate package that can be newer than `dsh`.
-pub(crate) fn prompt_mode(
-    binary: &str,
-    args: &[String],
-    prompt: &str,
-) -> Result<PromptMode, String> {
-    if reads_stdin(binary, args) {
-        return Ok(PromptMode::Stdin);
-    }
-    // npm installs `dsh` as a `.cmd` shim on Windows, and Rust refuses to
-    // pass a batch file an argument that contains a line break.
-    if is_batch_file(binary) && prompt.contains(['\r', '\n']) {
-        return Err(format!(
-            "DeepSeek Harness did not report stdin support, which multi-line prompts need on \
-             Windows. Update it with `{}`, then try again.",
-            install_command(AgentProvider::DeepSeekHarness)
-        ));
-    }
-    Ok(PromptMode::BareArg)
-}
-
-fn reads_stdin(binary: &str, args: &[String]) -> bool {
-    let mut help_args: Vec<&str> = args.iter().map(String::as_str).collect();
-    help_args.push("--help");
-    match bounded_cli_output(CliName::Dsh, Path::new(binary), &help_args, HELP_TIMEOUT) {
-        BoundedProbe::Completed(output) => {
-            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("stdin")
-        }
-        BoundedProbe::TimedOut { .. } | BoundedProbe::Failed => false,
-    }
-}
-
-fn is_batch_file(binary: &str) -> bool {
-    Path::new(binary)
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"))
 }
 
 /// Parse one `dsh` stdout line. `dsh` is a plain-stdout CLI, so the

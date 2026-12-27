@@ -34,15 +34,12 @@ use crate::chat_subprocess_safety as safety;
 
 pub use crate::chat_subprocess_parse::parse_line;
 
-/// How the user's prompt reaches the CLI. Claude Code's `--print`
-/// mode requires the prompt as a positional argv after `--` and
-/// closes stdin immediately. Codex (`-` prompt arg) reads the
-/// message off piped stdin. Generic `with_binary` callers can
-/// pick either via [`SubprocessProvider::with_binary_mode`].
+/// How the user's prompt reaches the CLI. Claude Code (`--print`)
+/// and Codex (`-` prompt arg) read the message off piped stdin.
+/// Generic `with_binary` callers can pick any mode via
+/// [`SubprocessProvider::with_binary_mode`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PromptMode {
-    /// Append `-- <prompt>` to argv; stdin gets closed (no input).
-    PositionalArg,
     /// Argv is passed verbatim; user_message is written to stdin
     /// followed by EOF.
     Stdin,
@@ -125,7 +122,7 @@ impl SubprocessProvider {
         let (args, prompt_mode, model_flag, tail_args): Template = match cli {
             CliName::ClaudeCode => (
                 safety::claude_code_args(turn_purpose),
-                PromptMode::PositionalArg,
+                PromptMode::Stdin,
                 Some("--model"),
                 Vec::new(),
             ),
@@ -210,8 +207,8 @@ impl SubprocessProvider {
     }
 
     /// Build a subprocess provider with an explicit prompt-routing
-    /// mode. Required for CLIs like Claude Code that want the prompt
-    /// as a positional argv rather than via stdin.
+    /// mode. Required for CLIs that want the prompt in argv or in a
+    /// file rather than via stdin.
     pub fn with_binary_mode(
         binary: impl Into<String>,
         args: Vec<String>,
@@ -379,27 +376,24 @@ impl SubprocessProvider {
         if let Some(turn) = &isolation {
             turn.append_cli_args(&mut args_with_prompt);
         }
-        let prompt_mode = if cli == Some(CliName::Dsh) {
-            match crate::chat_subprocess_dsh::prompt_mode(&binary, &args_with_prompt, &prompt) {
-                Ok(mode) => mode,
-                Err(message) => {
-                    let stop_reason = StopReason::Aborted;
-                    let turn = [ChatDelta::Error(message), ChatDelta::Done { stop_reason }];
-                    return Box::new(turn.into_iter());
-                }
+        let prompt_mode = match crate::chat_subprocess_stdin::prompt_mode(
+            cli,
+            self.prompt_mode,
+            &binary,
+            &mut args_with_prompt,
+            &prompt,
+        ) {
+            Ok(mode) => mode,
+            Err(error) => {
+                let stop_reason = StopReason::Aborted;
+                let error = ChatDelta::Error(error.to_string());
+                let turn = [error, ChatDelta::Done { stop_reason }];
+                return Box::new(turn.into_iter());
             }
-        } else {
-            self.prompt_mode
         };
-        // PromptMode::PositionalArg: append `-- <prompt>` so the CLI
-        // picks up the message as a CLI argument (Claude Code mode).
         // PromptMode::Stdin (default): leave argv untouched; the
         // prompt is written to stdin after spawn.
         match prompt_mode {
-            PromptMode::PositionalArg => {
-                args_with_prompt.push("--".into());
-                args_with_prompt.push(prompt.clone());
-            }
             PromptMode::FlagArg(flag) => {
                 args_with_prompt.push(flag.into());
                 args_with_prompt.push(prompt.clone());
