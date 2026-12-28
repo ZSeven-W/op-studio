@@ -16,8 +16,9 @@
 //! table and the call sites are plain `?`.
 //!
 //! The whole module surface is typed now. The three seams that used to keep
-//! a `String` for `mcp_live.rs`'s sake — [`super::write_mcp_http_response`]
-//! (the permissive-CORS wrapper), [`super::process_tool_message_with_registry`]
+//! a `String` for `mcp_live.rs`'s sake —
+//! [`super::write_mcp_http_response_with_origin`] (the JSON response writer),
+//! [`super::process_tool_message_with_registry`]
 //! (the lightweight-tool dispatch), and `doc_sync`'s document-sync validation
 //! — all report this enum, because `mcp_live` converted to its own
 //! [`crate::mcp_live::McpLiveError`] and absorbs them through

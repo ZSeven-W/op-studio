@@ -15,7 +15,7 @@
 //! 500 handler echoed. Two of them now arrive pre-classified from the shared
 //! layers ([`McpServeError`], [`ExportError`]) through the `From` impls
 //! below, which is what let `mcp_serve`'s three `String` seams
-//! (`write_mcp_http_response`, `process_tool_message_with_registry`,
+//! (`write_mcp_http_response_with_origin`, `process_tool_message_with_registry`,
 //! `doc_sync`'s validation) and `export`'s `From<ExportError> for String`
 //! bridge be deleted — this module was their last stringly consumer.
 
@@ -59,7 +59,7 @@ impl fmt::Display for McpLiveError {
 impl std::error::Error for McpLiveError {}
 
 /// Lets every `mcp_serve` primitive the connection handlers reach for
-/// (`read_http_request`, `write_mcp_http_response`,
+/// (`read_http_request`, `write_mcp_http_response_with_origin`,
 /// `process_message_with_applier`, `process_tool_message_with_registry`,
 /// `parse_document_sync_request`, `file_path::process_message_for_file_path_arg`)
 /// be used with a plain `?`. Both `Display` impls are transparent, so the

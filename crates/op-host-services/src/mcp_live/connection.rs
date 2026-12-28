@@ -51,10 +51,11 @@ pub(super) fn server_loop(
                 if conn_count.load(Ordering::Acquire) >= MAX_LIVE_CONNS {
                     // Shed load rather than spawn unbounded threads.
                     let _ = stream.set_write_timeout(Some(ACCEPT_IDLE_SLEEP));
-                    let _ = crate::mcp_serve::write_mcp_http_response(
+                    let _ = crate::mcp_serve::write_mcp_http_response_with_origin(
                         &mut stream,
                         "503 Service Unavailable",
                         r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"server busy"},"id":null}"#,
+                        None,
                     );
                     continue;
                 }
@@ -95,10 +96,11 @@ pub(super) fn server_loop(
                             &document_epoch,
                         ) {
                             eprintln!("openpencil-desktop mcp: {e}");
-                            let _ = crate::mcp_serve::write_mcp_http_response(
+                            let _ = crate::mcp_serve::write_mcp_http_response_with_origin(
                                 &mut stream,
                                 "500 Internal Server Error",
                                 &error_json(&e.to_string()),
+                                None,
                             );
                         }
                     });
@@ -183,7 +185,14 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         // multi-tenant daemon is a separate request loop with its own
         // per-account auth — so no per-instance token is demanded here. The
         // REST route answers `{ok,error}`, not JSON-RPC.
-        return serve_document_sync(stream, req_tx, wake_ui, stateful_lock, &req.body);
+        return serve_document_sync(
+            stream,
+            req_tx,
+            wake_ui,
+            stateful_lock,
+            &req.body,
+            cors_origin,
+        );
     }
     // Content-free design-token evidence from the Chrome extension. This
     // route queues an asynchronous LLM request only; it never snapshots or
@@ -210,21 +219,31 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
     // `/mcp` (and `/`) serve the full catalog; `/mcp/lean` the six-tool lean
     // one the terminal-integration writer installs when asked to.
     let Some(catalog) = McpToolCatalog::for_http_path(&req.path) else {
-        return write_http(stream, "404 Not Found", r#"{"error":"Not found"}"#);
+        return write_http_with_origin(
+            stream,
+            "404 Not Found",
+            r#"{"error":"Not found"}"#,
+            cors_origin,
+        );
     };
     let profile = McpAccessProfile::UNRESTRICTED.with_catalog(catalog);
     let full_catalog = catalog == McpToolCatalog::Full;
     if req.method != "POST" {
-        return write_http(
+        return write_http_with_origin(
             stream,
             "400 Bad Request",
             r#"{"jsonrpc":"2.0","error":{"code":-32000,"message":"Invalid or missing session ID"},"id":null}"#,
+            cors_origin,
         );
     }
     // Token-authed graceful shutdown: ack, then flag the UI thread to exit
     // the event loop. No pid-kill ⇒ no signal-the-wrong-process race.
     if let Some(id) = crate::mcp_serve::shutdown_request_id(&req.body, token) {
-        write_json_rpc_response(stream, &crate::mcp_serve::shutdown_ok_response(&id))?;
+        write_json_rpc_response(
+            stream,
+            &crate::mcp_serve::shutdown_ok_response(&id),
+            cors_origin,
+        )?;
         quit_flag.store(true, Ordering::Release);
         wake_ui();
         return Ok(());
@@ -246,13 +265,13 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
                     *identity = Some((name, MCP_CLIENT_COLOR.to_string()));
                 }
             }
-            return write_json_rpc_response(stream, &resp);
+            return write_json_rpc_response(stream, &resp, cors_origin);
         }
         crate::mcp_serve::Stateless::Swallow => {
-            return write_json_rpc_response(stream, "");
+            return write_json_rpc_response(stream, "", cors_origin);
         }
         crate::mcp_serve::Stateless::Ping(id) => {
-            return write_json_rpc_response(stream, &live_ping_response(&id, token));
+            return write_json_rpc_response(stream, &live_ping_response(&id, token), cors_origin);
         }
         crate::mcp_serve::Stateless::NeedsState => {}
     }
@@ -285,7 +304,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         &req.body,
         profile,
     )? {
-        return write_json_rpc_response(stream, &response);
+        return write_json_rpc_response(stream, &response, cors_origin);
     }
     // `debug_screenshot` against the LIVE canvas: route through the
     // raster export pipeline on the UI thread instead of the generic
@@ -302,7 +321,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         })
         .flatten()
     {
-        return write_json_rpc_response(stream, &response);
+        return write_json_rpc_response(stream, &response, cors_origin);
     }
     // These tools need either no editor snapshot (`set_active_page`) or only
     // page metadata (`list_pages`). Keep them on the normal MCP
@@ -313,7 +332,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         if let Some(response) =
             process_lightweight_live_tool(&req.body, req_tx, wake_ui, routing_epoch)?
         {
-            return write_json_rpc_response(stream, &response);
+            return write_json_rpc_response(stream, &response, cors_origin);
         }
     }
     let mut state = request_snapshot(req_tx, wake_ui)?;
@@ -341,7 +360,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         },
     )?
     .unwrap_or_default();
-    write_json_rpc_response(stream, &response)
+    write_json_rpc_response(stream, &response, cors_origin)
 }
 
 /// Dispatch live tools whose registry snapshot is independent of the full

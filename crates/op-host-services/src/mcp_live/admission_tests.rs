@@ -5,6 +5,8 @@
 
 use super::super::*;
 use super::*;
+use std::io::{Read, Write};
+use std::net::TcpStream;
 
 const PORT: u16 = 51234;
 const TOKEN: &str = "d34db33f-cafe";
@@ -245,6 +247,83 @@ fn ping_probe_stays_tokenless_for_cli_discovery() {
     let response = drive(&request("/mcp", &headers, ping), &req_tx);
     assert!(response.starts_with("HTTP/1.1 403 Forbidden"), "{response}");
     assert!(!response.contains(TOKEN), "{response}");
+}
+
+/// Every reply past the boundary names the one accepted origin, or no origin
+/// at all for a non-browser client.
+#[test]
+fn served_replies_echo_the_accepted_origin_and_never_a_wildcard() {
+    let (req_tx, _req_rx) = mpsc::channel();
+    let ping = r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#;
+    let initialized = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+    for (method, path, body, status) in [
+        ("POST", "/mcp", ping, "200 OK"),
+        ("POST", "/mcp", initialized, "202 Accepted"),
+        ("GET", "/mcp", "", "400 Bad Request"),
+        ("POST", "/api/mcp/document", "{}", "400 Bad Request"),
+        ("POST", "/unknown", "", "404 Not Found"),
+    ] {
+        let host = format!("Host: 127.0.0.1:{PORT}\r\n");
+        let native = drive(&request_with_method(method, path, &host, body), &req_tx);
+        assert!(
+            native.starts_with(&format!("HTTP/1.1 {status}")),
+            "{native}"
+        );
+        assert!(!native.contains("Access-Control-Allow-Origin"), "{native}");
+
+        let origin = format!("Origin: http://127.0.0.1:{PORT}\r\n");
+        let browser = drive(
+            &request_with_method(method, path, &(host + &origin), body),
+            &req_tx,
+        );
+        assert!(
+            browser.contains(&format!("Access-Control-Allow-{origin}")),
+            "{browser}"
+        );
+    }
+}
+
+fn connect(server: &McpLiveServer) -> TcpStream {
+    let stream = TcpStream::connect(("127.0.0.1", server.port())).expect("connect MCP server");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .expect("read timeout");
+    stream
+}
+
+fn read_reply(mut stream: TcpStream) -> String {
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).expect("read reply");
+    reply
+}
+
+/// A request that never parses has no accepted origin to echo.
+#[test]
+fn a_malformed_request_gets_no_cors_origin() {
+    let server = McpLiveServer::start(0).expect("start live MCP server");
+    let mut stream = connect(&server);
+    stream.write_all(b"\r\n\r\n").expect("write request");
+    let response = read_reply(stream);
+
+    assert!(response.starts_with("HTTP/1.1 500 "), "{response}");
+    assert!(
+        !response.contains("Access-Control-Allow-Origin"),
+        "{response}"
+    );
+}
+
+/// Idle connections hold every slot, so the next one is shed unread.
+#[test]
+fn a_shed_connection_gets_no_cors_origin() {
+    let server = McpLiveServer::start(0).expect("start live MCP server");
+    let _idle: Vec<_> = (0..MAX_LIVE_CONNS).map(|_| connect(&server)).collect();
+    let response = read_reply(connect(&server));
+
+    assert!(response.starts_with("HTTP/1.1 503 "), "{response}");
+    assert!(
+        !response.contains("Access-Control-Allow-Origin"),
+        "{response}"
+    );
 }
 
 // --- browser-extension snapshot ingress (`snapshot_ingest.rs`) ---
