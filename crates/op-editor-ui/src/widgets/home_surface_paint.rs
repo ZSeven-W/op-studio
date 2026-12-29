@@ -12,7 +12,7 @@ use super::{
 };
 use crate::widgets::icons::{draw_icon, Icon};
 use crate::widgets::PaintCx;
-use crate::{Color, Point2D, Rect};
+use crate::{Point2D, Rect};
 use op_editor_core::HomeHit;
 
 /// cubic-bezier(.22,1,.36,1) — the prototype's `--ease`, which is
@@ -83,36 +83,6 @@ pub(super) fn hover_lift_dy(hovered: bool, since_ms: u64, now_ms: u64) -> f32 {
     } else {
         -4.0 + 4.0 * phase
     }
-}
-
-/// Letter-spaced text (per-glyph advance + `spacing`).
-fn spaced_text(
-    cx: &mut PaintCx<'_>,
-    content: &str,
-    origin: Point2D,
-    size: f32,
-    color: Color,
-    weight: u16,
-    spacing: f32,
-) {
-    let mut x = origin.x;
-    for character in content.chars() {
-        let glyph = character.to_string();
-        text_weighted(cx, &glyph, Point2D::new(x, origin.y), size, color, weight);
-        x += cx.backend.measure_text_family(&glyph, size, SANS) + spacing;
-    }
-}
-
-fn spaced_width(cx: &mut PaintCx<'_>, content: &str, size: f32, spacing: f32) -> f32 {
-    content
-        .chars()
-        .map(|character| {
-            cx.backend
-                .measure_text_family(&character.to_string(), size, SANS)
-                + spacing
-        })
-        .sum::<f32>()
-        - spacing
 }
 
 pub(super) fn paint_home(surface: &HomeSurface<'_>, cx: &mut PaintCx<'_>, rect: Rect) {
@@ -242,31 +212,60 @@ fn paint_top_bar(
         cx.backend
             .fill_round_rect(mark, 7.0, fade(palette.blue, 0.25));
     }
-    // OpenPencil, 20 px w700, −0.7 tracking.
-    let name_x = mark.origin.x + mark.size.x + 10.0;
-    let baseline = jian_widgets::centered_text_baseline_y(mark, 20.0);
-    spaced_text(
-        cx,
-        "OP Studio",
-        Point2D::new(name_x, baseline),
-        20.0,
-        palette.ink,
-        700,
-        -0.7,
-    );
-    let name_w = spaced_width(cx, "OP Studio", 20.0, -0.7);
-    let divider_x = name_x + name_w + 6.0;
-    cx.backend.fill_rect(
-        Rect::xywh(divider_x, mark.origin.y + 8.5, 1.0, 17.0),
-        palette.divider,
-    );
-    text(
-        cx,
-        copy::home_str(locale, "home.topbar.context"),
-        Point2D::new(divider_x + 14.0, baseline),
-        13.0,
-        palette.context,
-    );
+    // Shape the brand as one run. The page crumb shares the mark's
+    // optical centre, not the larger wordmark's text baseline.
+    let name_x = mark.origin.x + mark.size.x + 8.0;
+    let brand = "OP Studio";
+    let name_w = cx
+        .backend
+        .measure_text_family_styled(brand, 19.0, SANS, 700, false);
+    let right = [
+        layout.language,
+        layout.open_file,
+        layout.professional,
+        layout.account,
+    ]
+    .into_iter()
+    .filter(|rect| rect.size.x > 0.0)
+    .fold(width, |edge, rect| edge.min(rect.origin.x))
+        - 12.0;
+    if name_x + name_w <= right {
+        text_weighted(
+            cx,
+            brand,
+            Point2D::new(name_x, jian_widgets::centered_text_baseline_y(mark, 19.0)),
+            19.0,
+            palette.ink,
+            700,
+        );
+        let context = copy::home_str(locale, "home.topbar.context");
+        let arrow_x = name_x + name_w + 14.0;
+        let context_x = arrow_x + 26.0;
+        let context_w = cx
+            .backend
+            .measure_text_family_styled(context, 14.0, SANS, 550, false);
+        if context_x + context_w <= right {
+            draw_icon(
+                cx.backend,
+                Icon::ChevronRight,
+                Point2D::new(arrow_x, (HOME_TOPBAR_H - 14.0) * 0.5),
+                14.0,
+                palette.muted,
+                1.5,
+            );
+            text_weighted(
+                cx,
+                context,
+                Point2D::new(
+                    context_x,
+                    jian_widgets::centered_text_baseline_y(mark, 14.0),
+                ),
+                14.0,
+                palette.context,
+                550,
+            );
+        }
+    }
     // The account avatar, painted through the professional TopBar's own
     // painter so the two entry points cannot drift into different
     // avatars. Home is a first-run surface: making the way in to an
