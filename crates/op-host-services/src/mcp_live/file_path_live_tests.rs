@@ -70,9 +70,9 @@ fn post_add_page(
         let mut state = live_state;
         while let Ok(request) = req_rx.recv_timeout(Duration::from_secs(5)) {
             match request {
-                UiRequest::Snapshot { ack } => {
+                UiRequest::Snapshot { ack, .. } => {
                     seen.push("snapshot");
-                    let _ = ack.send(state.clone());
+                    let _ = ack.send(Some(state.clone()));
                 }
                 UiRequest::Apply { cmd, ack, .. } => {
                     seen.push("apply");
@@ -250,8 +250,8 @@ fn file_path_routing_epoch_rejects_apply_after_midflight_document_switch() {
         let mut seen_apply = false;
         while let Ok(request) = req_rx.recv_timeout(Duration::from_secs(5)) {
             match request {
-                UiRequest::Snapshot { ack } => {
-                    let _ = ack.send(state.clone());
+                UiRequest::Snapshot { ack, .. } => {
+                    let _ = ack.send(Some(state.clone()));
                     // User opens document B on the UI thread after Snapshot
                     // was served but before Apply arrives on the pump.
                     *ui_paths.lock().expect("path lock") = Some(doc_b_path.clone());

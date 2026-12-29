@@ -277,6 +277,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
             "Margins run from the edge to the hole center. Enter values or try the example."
         }
         "cad.finish" => "Finish",
+        "settings.mcp.sharedView" => "Share canvas view",
+        "settings.mcp.sharedViewDesc" => "Let MCP change your page, selection, tool, pan and zoom",
         _ => return None,
     })
 }

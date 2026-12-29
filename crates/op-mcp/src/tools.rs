@@ -137,6 +137,14 @@ impl McpTool for GetSelection {
         "get_selection"
     }
     fn call(&self, args: &BTreeMap<String, String>) -> ToolOutcome {
+        if let Some(source) = args.get("source") {
+            if !matches!(source.as_str(), "user" | "agent") {
+                return ToolOutcome::Err(
+                    ToolErrorCode::InvalidArgument,
+                    "source must be user or agent".into(),
+                );
+            }
+        }
         let depth = match parse_selection_depth(args) {
             Ok(depth) => depth,
             Err((code, msg)) => return ToolOutcome::Err(code, msg),
@@ -283,7 +291,7 @@ impl McpTool for ListPages {
             .collect();
         let mut result = json!({
             "pageCount": self.page_count,
-            "activePageIndex": self.active_page_index,
+            "activePageIndex": (self.active_page_index < self.page_count).then_some(self.active_page_index),
             "pages": pages,
         });
         if !self.groups.is_empty() {

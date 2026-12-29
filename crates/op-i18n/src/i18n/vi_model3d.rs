@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Nhập tâm và kích thước rồi áp dụng.",
         "cad.gridHint" => "Lề tính từ cạnh đến tâm lỗ. Hãy thử mẫu.",
         "cad.finish" => "Xong",
+        "settings.mcp.sharedView" => "Chia sẻ góc nhìn",
+        "settings.mcp.sharedViewDesc" => "Cho phép MCP đổi trang, vùng chọn, công cụ và góc nhìn",
         _ => return None,
     })
 }

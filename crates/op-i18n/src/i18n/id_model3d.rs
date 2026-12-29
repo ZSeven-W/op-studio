@@ -275,6 +275,10 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Masukkan pusat dan ukuran lalu terapkan.",
         "cad.gridHint" => "Margin diukur dari tepi ke pusat lubang. Coba contoh.",
         "cad.finish" => "Selesai",
+        "settings.mcp.sharedView" => "Bagikan tampilan kanvas",
+        "settings.mcp.sharedViewDesc" => {
+            "Izinkan MCP mengubah halaman, pilihan, alat, dan tampilan"
+        }
         _ => return None,
     })
 }

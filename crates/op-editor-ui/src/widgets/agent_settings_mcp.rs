@@ -64,16 +64,13 @@ pub(super) fn server_row_rect(content: Rect) -> Rect {
 }
 
 pub(super) fn integrations_top(content: Rect) -> f32 {
-    body_top(content) + row_height(SERVER_ROW_LINES) + SECTION_GAP
+    body_top(content) + row_height(SERVER_ROW_LINES) + row_height(RowLines::Two) + SECTION_GAP
 }
 
 pub(super) fn cli_row_rect(content: Rect, index: usize) -> Rect {
     row_rect(content, integrations_top(content) + SECTION_HEADER_H, index)
 }
 
-/// The lean-profile switch closes the integrations list: it changes which
-/// endpoint every toggled CLI above is pointed at, so it reads as that
-/// list's modifier. Two-line box — the label needs its explanation.
 const LEAN_ROW_LINES: RowLines = RowLines::Two;
 
 pub(super) fn lean_profile_row_rect(content: Rect) -> Rect {
@@ -85,10 +82,16 @@ pub(super) fn lean_profile_row_rect(content: Rect) -> Rect {
     }
 }
 
+fn shared_view_row_rect(content: Rect) -> Rect {
+    let mut row = server_row_rect(content);
+    row.origin.y += row.size.y;
+    row
+}
+
 fn integrations_block_h() -> f32 {
     SECTION_HEADER_H
         + McpCli::DISPLAY.len() as f32 * ROW_HEIGHT
-        + row_height(LEAN_ROW_LINES)
+        + 2.0 * row_height(LEAN_ROW_LINES)
         + FOOTNOTE_H
 }
 
@@ -100,6 +103,7 @@ pub(super) fn row_boxes(content: Rect, external_cli_available: bool) -> Vec<(Rec
     if cli_integrations_visible(external_cli_available) {
         boxes.extend((0..McpCli::DISPLAY.len()).map(|i| (cli_row_rect(content, i), RowLines::One)));
         boxes.push((lean_profile_row_rect(content), LEAN_ROW_LINES));
+        boxes.insert(1, (shared_view_row_rect(content), RowLines::Two));
     }
     boxes
 }
@@ -138,6 +142,7 @@ pub enum McpHit {
     ToggleServer,
     ToggleCli(McpCli),
     ToggleLeanProfile,
+    ToggleSharedView,
     CopyClientConfig,
     FocusPort,
     None,
@@ -226,6 +231,9 @@ pub fn hit_test(
                 return McpHit::ToggleCli(*cli);
             }
         }
+        if shared_view_row_rect(content).contains(scrolled) {
+            return McpHit::ToggleSharedView;
+        }
         if lean_profile_row_rect(content).contains(scrolled) {
             return McpHit::ToggleLeanProfile;
         }
@@ -276,20 +284,37 @@ pub(super) fn paint_mcp_tab(
             paint_row_hairline(cx, theme, row);
         }
         let lean_row = lean_profile_row_rect(content);
-        paint_row_label(
-            cx,
-            theme,
-            lean_row,
-            t_settings(ui, "settings.mcp.leanProfile"),
-            Some(t_settings(ui, "settings.mcp.leanProfileDesc")),
-            SETTINGS_SWITCH_W + 16.0,
-        );
-        paint_settings_switch(
-            cx,
-            theme,
-            row_control_rect(lean_row, SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
-            settings.mcp_lean_profile,
-        );
+        let shared_row = shared_view_row_rect(content);
+        for (row, label, description, enabled) in [
+            (
+                lean_row,
+                "settings.mcp.leanProfile",
+                "settings.mcp.leanProfileDesc",
+                settings.mcp_lean_profile,
+            ),
+            (
+                shared_row,
+                "settings.mcp.sharedView",
+                "settings.mcp.sharedViewDesc",
+                settings.mcp_shared_view,
+            ),
+        ] {
+            paint_row_label(
+                cx,
+                theme,
+                row,
+                t_settings(ui, label),
+                Some(t_settings(ui, description)),
+                SETTINGS_SWITCH_W + 16.0,
+            );
+            paint_settings_switch(
+                cx,
+                theme,
+                row_control_rect(row, SETTINGS_SWITCH_W, SETTINGS_SWITCH_H),
+                enabled,
+            );
+        }
+        paint_row_hairline(cx, theme, server_row_rect(content));
         paint_footnote(
             cx,
             theme,

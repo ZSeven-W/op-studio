@@ -530,6 +530,7 @@ pub(crate) fn apply_entry_hit(
         | AgentSettingsHit::Connect(_)
         | AgentSettingsHit::ToggleMcpServer
         | AgentSettingsHit::ToggleMcpCli(_)
+        | AgentSettingsHit::ToggleMcpSharedView
         | AgentSettingsHit::ToggleMcpLeanProfile
         | AgentSettingsHit::CopyMcpClientConfig
         | AgentSettingsHit::Fonts(_)

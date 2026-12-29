@@ -59,12 +59,14 @@ fn pump_rejects_stale_apply_after_document_switch_and_accepts_current_epoch() {
     server.set_current_path(Some(PathBuf::from("/tmp/op-doc-b.op")));
 
     let mut state = EditorState::new();
+    state.editor_ui.agent_settings.mcp_shared_view = true;
     state.selection.anchor = op_editor_core::NodeId::new("n1");
     state.selection.set = vec![op_editor_core::NodeId::new("n1")];
 
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     apply_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "clear_selection".to_string(),
             cmd: EditorCommand::ClearSelection,
             expected_epoch: Some(routing_epoch),
@@ -88,6 +90,7 @@ fn pump_rejects_stale_apply_after_document_switch_and_accepts_current_epoch() {
     let current_epoch = server.current_document_epoch();
     apply_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "clear_selection".to_string(),
             cmd: EditorCommand::ClearSelection,
             expected_epoch: Some(current_epoch),
@@ -118,6 +121,7 @@ fn pump_rejects_queued_pending_write_whose_epoch_advanced_before_retry() {
     // session). It must NOT go through the immediate `Apply` arm again.
     let (stale_tx, stale_rx) = mpsc::sync_channel(1);
     server.waiting.push(PendingWrite {
+        source: Source::Agent,
         tool_name: "clear_selection".to_string(),
         cmd: EditorCommand::ClearSelection,
         expected_epoch: Some(routing_epoch),
@@ -129,6 +133,7 @@ fn pump_rejects_queued_pending_write_whose_epoch_advanced_before_retry() {
     server.set_current_path(Some(PathBuf::from("/tmp/op-queued-b.op")));
 
     let mut state = EditorState::new();
+    state.editor_ui.agent_settings.mcp_shared_view = true;
     state.selection.anchor = op_editor_core::NodeId::new("n1");
     state.selection.set = vec![op_editor_core::NodeId::new("n1")];
 
@@ -150,6 +155,7 @@ fn pump_rejects_queued_pending_write_whose_epoch_advanced_before_retry() {
     // Control: a queued write carrying the CURRENT epoch still applies on retry.
     let (fresh_tx, fresh_rx) = mpsc::sync_channel(1);
     server.waiting.push(PendingWrite {
+        source: Source::Agent,
         tool_name: "clear_selection".to_string(),
         cmd: EditorCommand::ClearSelection,
         expected_epoch: Some(server.current_document_epoch()),

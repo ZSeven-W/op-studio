@@ -273,6 +273,10 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Введите центр и размеры и примените изменения.",
         "cad.gridHint" => "Отступ измеряется до центра отверстия. Попробуйте пример.",
         "cad.finish" => "Готово",
+        "settings.mcp.sharedView" => "Общий вид холста",
+        "settings.mcp.sharedViewDesc" => {
+            "Разрешить MCP менять страницу, выделение, инструмент и масштаб"
+        }
         _ => return None,
     })
 }

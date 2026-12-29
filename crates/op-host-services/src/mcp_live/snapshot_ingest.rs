@@ -236,13 +236,15 @@ pub(super) fn serve_snapshot_ingest<S: std::io::Read + std::io::Write>(
             .unwrap_or_else(|poison| poison.into_inner());
         document_epoch.load(Ordering::Acquire)
     };
-    let mut state = request_snapshot(req_tx, wake_ui)?;
+    let mut state =
+        request_snapshot(req_tx, wake_ui, Source::User)?.expect("user view is always available");
     let response = crate::mcp_serve::process_message_with_applier(
         &mut state,
         &call,
         |tool_name, local_state, cmd| match request_apply(
             req_tx,
             wake_ui,
+            Source::User,
             tool_name.to_string(),
             cmd.clone(),
             Some(expected_epoch),

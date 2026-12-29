@@ -126,6 +126,11 @@ pub fn apply_agent_settings_hit(
             state.editor_ui.agent_settings_drag = None;
             SettingsPressOutcome::handled()
         }
+        AgentSettingsHit::ToggleMcpSharedView => {
+            commit(state);
+            state.editor_ui.agent_settings.mcp_shared_view ^= true;
+            SettingsPressOutcome::handled()
+        }
         AgentSettingsHit::SelectTab(tab) => {
             commit(state);
             state.editor_ui.close_font_picker();

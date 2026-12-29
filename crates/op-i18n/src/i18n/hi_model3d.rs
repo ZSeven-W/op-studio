@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "केंद्र और आकार दर्ज करके लागू करें।",
         "cad.gridHint" => "किनारे से छेद के केंद्र तक दूरी है। उदाहरण आज़माएँ।",
         "cad.finish" => "पूर्ण",
+        "settings.mcp.sharedView" => "कैनवास दृश्य साझा करें",
+        "settings.mcp.sharedViewDesc" => "MCP को पेज, चयन, टूल और ज़ूम बदलने दें",
         _ => return None,
     })
 }

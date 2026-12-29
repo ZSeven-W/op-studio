@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "ป้อนจุดศูนย์กลางและขนาดแล้วกดใช้",
         "cad.gridHint" => "วัดจากขอบถึงกลางรู หรือลองตัวอย่าง",
         "cad.finish" => "เสร็จ",
+        "settings.mcp.sharedView" => "แชร์มุมมองผืนผ้าใบ",
+        "settings.mcp.sharedViewDesc" => "อนุญาตให้ MCP เปลี่ยนหน้า การเลือก เครื่องมือ และมุมมอง",
         _ => return None,
     })
 }

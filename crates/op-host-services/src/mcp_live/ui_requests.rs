@@ -8,10 +8,14 @@ use super::*;
 pub(super) fn request_snapshot(
     req_tx: &Sender<UiRequest>,
     wake_ui: &UiWake,
-) -> Result<EditorState, McpLiveError> {
+    source: Source,
+) -> Result<Option<EditorState>, McpLiveError> {
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     req_tx
-        .send(UiRequest::Snapshot { ack: ack_tx })
+        .send(UiRequest::Snapshot {
+            source,
+            ack: ack_tx,
+        })
         .map_err(|_| {
             McpLiveError::UiThread("UI thread is not accepting MCP snapshot requests".to_string())
         })?;
@@ -36,6 +40,7 @@ pub(super) fn request_list_pages(
 pub(super) fn request_apply(
     req_tx: &Sender<UiRequest>,
     wake_ui: &UiWake,
+    source: Source,
     tool_name: String,
     cmd: EditorCommand,
     expected_epoch: Option<u64>,
@@ -43,6 +48,7 @@ pub(super) fn request_apply(
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source,
             tool_name,
             cmd,
             expected_epoch,

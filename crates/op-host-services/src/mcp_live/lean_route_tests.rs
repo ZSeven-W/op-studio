@@ -36,9 +36,9 @@ fn post(path: &str, body: &str) -> (String, Vec<&'static str>) {
         let mut seen = Vec::new();
         while let Ok(request) = req_rx.recv_timeout(Duration::from_secs(5)) {
             match request {
-                UiRequest::Snapshot { ack } => {
+                UiRequest::Snapshot { ack, .. } => {
                     seen.push("snapshot");
-                    let _ = ack.send(EditorState::new());
+                    let _ = ack.send(Some(EditorState::new()));
                 }
                 UiRequest::ListPages { .. } => seen.push("list_pages"),
                 UiRequest::Apply { .. } => seen.push("apply"),

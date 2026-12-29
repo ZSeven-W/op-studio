@@ -309,6 +309,7 @@ pub enum AgentSettingsHit {
     ToggleMcpCli(McpCli),
     /// Point every terminal integration at the lean six-tool profile.
     ToggleMcpLeanProfile,
+    ToggleMcpSharedView,
     CopyMcpClientConfig,
     ToggleImagesAdvanced,
     FocusSearchField(ImageSearchField),

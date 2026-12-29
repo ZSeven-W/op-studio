@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Introduce el centro y el tamaño y aplica los cambios.",
         "cad.gridHint" => "El margen va del borde al centro del agujero. Prueba el ejemplo.",
         "cad.finish" => "Terminar",
+        "settings.mcp.sharedView" => "Compartir vista del lienzo",
+        "settings.mcp.sharedViewDesc" => "Permitir que MCP cambie página, selección, herramienta y vista",
         _ => return None,
     })
 }

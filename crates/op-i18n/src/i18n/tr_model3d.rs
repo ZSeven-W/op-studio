@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Merkezi ve boyutu girip uygulayın.",
         "cad.gridHint" => "Pay, kenardan delik merkezine ölçülür. Örneği deneyin.",
         "cad.finish" => "Bitir",
+        "settings.mcp.sharedView" => "Tuval görünümünü paylaş",
+        "settings.mcp.sharedViewDesc" => "MCP sayfayı, seçimi, aracı ve görünümü değiştirebilir",
         _ => return None,
     })
 }

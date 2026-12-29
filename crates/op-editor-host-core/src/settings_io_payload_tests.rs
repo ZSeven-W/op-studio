@@ -4,6 +4,23 @@
 //! Sibling of `settings_io_tests.rs`, split out at the 800-line cap the
 //! collab security-boundary check enforces over this crate.
 
+#[test]
+fn mcp_shared_view_is_opt_in_and_persisted() {
+    let mut state = EditorState::new();
+    apply_payload(
+        &mut state,
+        serde_json::from_str(r#"{"version":1}"#).unwrap(),
+    );
+    assert!(!state.editor_ui.agent_settings.mcp_shared_view);
+    let before = fingerprint(&state);
+    state.editor_ui.agent_settings.mcp_shared_view = true;
+    assert_ne!(before, fingerprint(&state));
+    let saved = serde_json::to_string(&to_payload(&state)).unwrap();
+    let mut restored = EditorState::new();
+    apply_payload(&mut restored, serde_json::from_str(&saved).unwrap());
+    assert!(restored.editor_ui.agent_settings.mcp_shared_view);
+}
+
 use super::*;
 
 #[test]

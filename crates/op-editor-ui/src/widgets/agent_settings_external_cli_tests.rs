@@ -13,6 +13,24 @@
 //! live hit rect behind, and the content below it must shift up by
 //! exactly the hidden height (proved by pressing the shifted control).
 
+#[test]
+fn shared_view_is_opt_in_on_desktop() {
+    let mut desktop = mcp_state(true);
+    assert!(!desktop.editor_ui.agent_settings.mcp_shared_view);
+    let toggle = AgentSettingsHit::ToggleMcpSharedView;
+    assert!(reachable_hits(&mut desktop).contains(&toggle));
+    assert!(!reachable_hits(&mut mcp_state(false)).contains(&toggle));
+    for expected in [true, false] {
+        crate::widgets::agent_settings_press_flow::apply_agent_settings_hit(
+            &mut desktop,
+            AgentSettingsHit::ToggleMcpSharedView,
+            op_editor_core::host_settings_commit::SettingsCommitScope::Operator,
+            0,
+        );
+        assert_eq!(desktop.editor_ui.agent_settings.mcp_shared_view, expected);
+    }
+}
+
 use crate::widgets::agent_settings_panel::{
     content_viewport, mcp_copy_config_button, AgentSettingsHit, AgentSettingsPanel,
 };
@@ -444,13 +462,10 @@ fn hidden_mcp_toggles_shift_the_custom_config_section_up_by_exactly_their_height
     assert_eq!(copy_with.origin.x, copy_without.origin.x);
     assert_eq!(copy_with.size, copy_without.size);
 
-    // Section header + one row per displayed CLI + the two-line lean-profile
-    // row + the footnote, plus the gap that separated the block from what
-    // follows it.
     let hidden_block = SECTION_GAP
         + SECTION_HEADER_H
         + McpCli::DISPLAY.len() as f32 * ROW_HEIGHT
-        + row_height(RowLines::Two)
+        + 2.0 * row_height(RowLines::Two)
         + FOOTNOTE_H;
     assert!(
         (copy_with.origin.y - copy_without.origin.y - hidden_block).abs() < 0.01,

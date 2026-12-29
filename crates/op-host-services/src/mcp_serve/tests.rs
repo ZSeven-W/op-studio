@@ -358,7 +358,7 @@ fn tools_list_schemas_advertise_ts_file_path_args() {
 
     for (tool_name, expected) in [
         ("save_document", vec!["filePath", "sourceFilePath"]),
-        ("get_selection", vec!["filePath", "readDepth"]),
+        ("get_selection", vec!["filePath", "readDepth", "source"]),
         ("batch_get", vec!["filePath", "readDepth", "searchDepth"]),
         ("read_nodes", vec!["filePath", "nodeIds", "depth"]),
         ("snapshot_layout", vec!["filePath", "parentId", "maxDepth"]),

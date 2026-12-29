@@ -273,6 +273,10 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "中心座標とサイズを入力して適用します。",
         "cad.gridHint" => "余白は端から穴の中心までです。入力例も使えます。",
         "cad.finish" => "完了",
+        "settings.mcp.sharedView" => "キャンバスの表示を共有",
+        "settings.mcp.sharedViewDesc" => {
+            "MCP によるページ、選択、ツール、表示位置と倍率の変更を許可"
+        }
         _ => return None,
     })
 }

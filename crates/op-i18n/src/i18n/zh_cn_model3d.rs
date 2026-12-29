@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "输入中心坐标和尺寸，再点「应用」。也可以先点「填入示例」。",
         "cad.gridHint" => "边距从板边量到孔中心。填写参数或点「填入示例」，再点「应用」。",
         "cad.finish" => "完成",
+        "settings.mcp.sharedView" => "共享画布视角",
+        "settings.mcp.sharedViewDesc" => "允许 MCP 切换页面、选区和工具，并平移或缩放你的画布",
         _ => return None,
     })
 }

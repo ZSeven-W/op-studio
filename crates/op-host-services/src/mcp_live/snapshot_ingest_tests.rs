@@ -178,8 +178,8 @@ fn run_ingest_with_optional_midflight_switch(
                 break;
             };
             match request {
-                UiRequest::Snapshot { ack } => {
-                    let _ = ack.send(live_doc.clone());
+                UiRequest::Snapshot { ack, .. } => {
+                    let _ = ack.send(Some(live_doc.clone()));
                     if switch_document_midflight {
                         *ui_paths.lock().expect("path lock") =
                             Some(std::path::PathBuf::from("/tmp/ingest-b.op"));

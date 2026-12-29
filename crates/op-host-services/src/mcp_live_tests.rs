@@ -60,7 +60,7 @@ fn snapshot_request_wakes_ui_event_loop_after_queueing() {
         })
     };
 
-    let requester = thread::spawn(move || request_snapshot(&req_tx, &wake_ui));
+    let requester = thread::spawn(move || request_snapshot(&req_tx, &wake_ui, Source::Agent));
     let request = req_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("snapshot request should be queued");
@@ -73,10 +73,10 @@ fn snapshot_request_wakes_ui_event_loop_after_queueing() {
         1,
         "queueing a UI request must wake winit instead of relying on idle polling"
     );
-    let UiRequest::Snapshot { ack } = request else {
+    let UiRequest::Snapshot { ack, .. } = request else {
         panic!("expected snapshot request");
     };
-    ack.send(EditorState::new()).expect("ack snapshot");
+    ack.send(Some(EditorState::new())).expect("ack snapshot");
     requester
         .join()
         .expect("requester thread should not panic")
@@ -89,12 +89,20 @@ fn set_active_page_fast_path_sends_apply_without_full_snapshot() {
     let wake_ui: UiWake = Arc::new(|| {});
     let line = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"set_active_page","arguments":{"index":"1"}}}"#;
 
-    let requester =
-        thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui, 0));
+    let requester = thread::spawn(move || {
+        process_lightweight_live_tool(
+            line,
+            op_mcp::parse_tool_call(line).as_ref(),
+            &req_tx,
+            &wake_ui,
+            0,
+        )
+    });
     let request = req_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("fast path should queue an apply request");
     let UiRequest::Apply {
+        source: Source::Agent,
         tool_name,
         cmd: EditorCommand::SetActivePage { index },
         expected_epoch,
@@ -122,8 +130,15 @@ fn list_pages_fast_path_requests_only_page_metadata() {
     let wake_ui: UiWake = Arc::new(|| {});
     let line = r#"{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"list_pages","arguments":{}}}"#;
 
-    let requester =
-        thread::spawn(move || process_lightweight_live_tool(line, &req_tx, &wake_ui, 0));
+    let requester = thread::spawn(move || {
+        process_lightweight_live_tool(
+            line,
+            op_mcp::parse_tool_call(line).as_ref(),
+            &req_tx,
+            &wake_ui,
+            0,
+        )
+    });
     let request = req_rx
         .recv_timeout(Duration::from_secs(1))
         .expect("fast path should request page metadata");
@@ -169,6 +184,8 @@ fn pump_yields_after_ui_request_budget() {
         document_epoch: Arc::new(AtomicU64::new(0)),
         last_host_document_epoch: 0,
         last_mcp_epoch: 0,
+        view: view::LiveView::default(),
+        shared_view: None,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
     };
@@ -179,6 +196,7 @@ fn pump_yields_after_ui_request_budget() {
         let (ack_tx, ack_rx) = mpsc::sync_channel(1);
         req_tx
             .send(UiRequest::Apply {
+                source: Source::Agent,
                 tool_name: "set_viewport".to_string(),
                 cmd: EditorCommand::SetViewport {
                     pan_x: Some(index as i32),
@@ -218,6 +236,8 @@ fn pump_fulfills_screenshot_requests_off_the_live_state() {
         document_epoch: Arc::new(AtomicU64::new(0)),
         last_host_document_epoch: 0,
         last_mcp_epoch: 0,
+        view: view::LiveView::default(),
+        shared_view: None,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
     };
@@ -269,6 +289,8 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
         document_epoch: Arc::new(AtomicU64::new(0)),
         last_host_document_epoch: 0,
         last_mcp_epoch: 0,
+        view: view::LiveView::default(),
+        shared_view: None,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
     };
@@ -279,6 +301,7 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
     let (selection_ack_tx, _selection_ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "clear_selection".to_string(),
             cmd: EditorCommand::ClearSelection,
             expected_epoch: None,
@@ -295,6 +318,7 @@ fn pump_marks_layout_dirty_only_for_layout_affecting_commands() {
     let (insert_ack_tx, _insert_ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "insert_node".to_string(),
             cmd: EditorCommand::InsertNode {
                 kind: "rect".to_string(),
@@ -344,6 +368,8 @@ fn pump_flags_document_replaced_only_for_replace_document_requests() {
         document_epoch: Arc::new(AtomicU64::new(0)),
         last_host_document_epoch: 0,
         last_mcp_epoch: 0,
+        view: view::LiveView::default(),
+        shared_view: None,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
     };
@@ -431,6 +457,7 @@ fn pump_rejects_mcp_writes_of_a_read_only_member() {
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "insert_node".to_string(),
             cmd: EditorCommand::InsertNode {
                 kind: "rect".to_string(),
@@ -474,6 +501,7 @@ fn pump_shares_mcp_writes_and_reports_the_ones_a_session_cannot_carry() {
         let (ack_tx, ack_rx) = mpsc::sync_channel(1);
         req_tx
             .send(UiRequest::Apply {
+                source: Source::Agent,
                 tool_name: tool.to_string(),
                 cmd,
                 expected_epoch: None,
@@ -575,6 +603,8 @@ pub(super) fn fresh_mcp_server(req_rx: Receiver<UiRequest>, stop_tx: Sender<()>)
         document_epoch: Arc::new(AtomicU64::new(0)),
         last_host_document_epoch: 0,
         last_mcp_epoch: 0,
+        view: view::LiveView::default(),
+        shared_view: None,
         pending_design_md: VecDeque::new(),
         waiting: Vec::new(),
     }
@@ -597,6 +627,7 @@ fn send_batch_design_insert(req_tx: &Sender<UiRequest>, node: PenNode) -> mpsc::
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "batch_design".to_string(),
             // `InsertAuthoredSubtree`, not `InsertSubtree` — the
             // latter remaps every incoming id to a fresh editor id
@@ -667,6 +698,7 @@ fn batch_design_apply_is_a_noop_when_nothing_new_landed() {
     let (ack_tx, ack_rx) = mpsc::sync_channel(1);
     req_tx
         .send(UiRequest::Apply {
+            source: Source::Agent,
             tool_name: "batch_design".to_string(),
             cmd: EditorCommand::InsertSubtree {
                 nodes: vec![],

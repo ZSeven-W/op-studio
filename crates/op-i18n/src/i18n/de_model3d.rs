@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Mittelpunkt und Maße eingeben und anwenden.",
         "cad.gridHint" => "Rand bis Lochmitte messen oder Beispiel verwenden.",
         "cad.finish" => "Fertig",
+        "settings.mcp.sharedView" => "Ansicht teilen",
+        "settings.mcp.sharedViewDesc" => "MCP darf Seite, Auswahl, Werkzeug und Ansicht ändern",
         _ => return None,
     })
 }

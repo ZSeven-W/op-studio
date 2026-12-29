@@ -98,6 +98,8 @@ pub struct McpLiveServer {
     /// the previous one's tail animation. UI-thread-only (`pump` takes
     /// `&mut self`), so a plain field — no interior mutability needed.
     last_mcp_epoch: u64,
+    view: view::LiveView,
+    shared_view: Option<bool>,
     /// Validated extension evidence waiting for the desktop's asynchronous
     /// provider worker. Kept separate from `EditorState`: this route neither
     /// reads nor mutates the live document.
@@ -126,7 +128,8 @@ pub struct McpPumpOutcome {
 
 enum UiRequest {
     Snapshot {
-        ack: SyncSender<EditorState>,
+        source: Source,
+        ack: SyncSender<Option<EditorState>>,
     },
     /// Lightweight read snapshot for `list_pages`. Copying only page metadata
     /// avoids cloning every node in a large live document just to report page
@@ -135,6 +138,7 @@ enum UiRequest {
         ack: SyncSender<op_mcp::ListPages>,
     },
     Apply {
+        source: Source,
         /// The MCP tool that produced `cmd` — `McpLiveServer::pump` reads
         /// this to gate canvas-generation indicators (frame glow + reveal
         /// sweep) on `"batch_design"` specifically, mirroring how the
@@ -248,6 +252,8 @@ impl McpLiveServer {
             document_epoch,
             last_host_document_epoch: 0,
             last_mcp_epoch: 0,
+            view: view::LiveView::default(),
+            shared_view: None,
             pending_design_md: VecDeque::new(),
             waiting: Vec::new(),
         })
@@ -305,6 +311,15 @@ impl McpLiveServer {
 
     pub fn pump(&mut self, editor: &mut impl BackgroundEditor) -> McpPumpOutcome {
         let mut outcome = McpPumpOutcome::default();
+        let shared = editor.state().editor_ui.agent_settings.mcp_shared_view;
+        if self
+            .shared_view
+            .replace(shared)
+            .is_some_and(|previous| previous != shared)
+        {
+            self.document_epoch.fetch_add(1, Ordering::AcqRel);
+            self.view = view::LiveView::default();
+        }
         for write in std::mem::take(&mut self.waiting) {
             self.apply_write(write, editor, &mut outcome);
         }
@@ -312,7 +327,7 @@ impl McpLiveServer {
             let request = self.req_rx.try_recv();
             let state = editor.state();
             match request {
-                Ok(UiRequest::Snapshot { ack }) => {
+                Ok(UiRequest::Snapshot { source, ack }) => {
                     // Narrowed clone: the MCP registry + applier never read
                     // `chat` / `codegen` / `theme_presets`, and those are the
                     // sub-states that grow with SESSION length (transcripts,
@@ -323,18 +338,24 @@ impl McpLiveServer {
                     // and for why an `Arc` can't replace this clone (the
                     // connection thread re-applies the ack'd command to its
                     // own copy, and the live state keeps mutating here).
-                    let _ = ack.send(op_editor_core::request_snapshot::narrowed_snapshot(state));
+                    let _ = ack.send(self.view.snapshot(
+                        state,
+                        self.current_document_epoch(),
+                        source,
+                    ));
                 }
                 Ok(UiRequest::ListPages { ack }) => {
-                    let _ = ack.send(op_mcp::list_pages_snapshot(state));
+                    let _ = ack.send(self.view.pages(state, self.current_document_epoch()));
                 }
                 Ok(UiRequest::Apply {
+                    source,
                     tool_name,
                     cmd,
                     expected_epoch,
                     ack,
                 }) => {
                     let write = PendingWrite {
+                        source,
                         tool_name,
                         cmd,
                         expected_epoch,
@@ -556,7 +577,9 @@ mod doc_sync;
 /// apply its smaller body cap before reading a body.
 pub(crate) mod snapshot_ingest;
 mod ui_requests;
+mod view;
 mod write;
+use view::Source;
 
 use admission::*;
 use connection::*;
@@ -569,3 +592,5 @@ mod epoch_tests;
 #[cfg(test)]
 #[path = "mcp_live_tests.rs"]
 mod tests;
+#[cfg(test)]
+mod view_tests;

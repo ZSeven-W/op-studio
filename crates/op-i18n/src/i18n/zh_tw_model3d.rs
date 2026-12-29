@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "輸入中心座標和尺寸，再按「套用」。",
         "cad.gridHint" => "邊距從板邊量到孔中心，可先填入範例。",
         "cad.finish" => "完成",
+        "settings.mcp.sharedView" => "共用畫布視角",
+        "settings.mcp.sharedViewDesc" => "允許 MCP 切換你的頁面、選取範圍、工具和縮放位置",
         _ => return None,
     })
 }

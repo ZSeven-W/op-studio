@@ -273,6 +273,8 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Saisissez le centre et les dimensions, puis appliquez.",
         "cad.gridHint" => "La marge va du bord au centre du trou. Essayez un exemple.",
         "cad.finish" => "Terminer",
+        "settings.mcp.sharedView" => "Partager la vue du canevas",
+        "settings.mcp.sharedViewDesc" => "Autoriser MCP à changer la page, la sélection, l’outil et la vue",
         _ => return None,
     })
 }

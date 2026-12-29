@@ -275,6 +275,10 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "중심 좌표와 치수를 입력하고 적용하세요.",
         "cad.gridHint" => "여백은 가장자리부터 구멍 중심까지입니다. 예제를 사용해 보세요.",
         "cad.finish" => "완료",
+        "settings.mcp.sharedView" => "캔버스 보기 공유",
+        "settings.mcp.sharedViewDesc" => {
+            "MCP가 페이지, 선택, 도구, 화면 위치 및 배율을 변경하도록 허용"
+        }
         _ => return None,
     })
 }

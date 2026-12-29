@@ -309,14 +309,39 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
     // parser/registry/serializer path, but do not deep-clone the live document.
     // Neither tool is in the lean catalog, so a lean request skips the fast
     // path and gets the profiled refusal below.
+    let call = op_mcp::parse_tool_call(&req.body);
     if full_catalog {
         if let Some(response) =
-            process_lightweight_live_tool(&req.body, req_tx, wake_ui, routing_epoch)?
+            process_lightweight_live_tool(&req.body, call.as_ref(), req_tx, wake_ui, routing_epoch)?
         {
             return write_json_rpc_response(stream, &response);
         }
     }
-    let mut state = request_snapshot(req_tx, wake_ui)?;
+    let source = match call {
+        Some(call)
+            if call.tool == "get_selection"
+                && call
+                    .arguments
+                    .get("source")
+                    .is_some_and(|value| value == "user") =>
+        {
+            Source::User
+        }
+        Some(call) if call.tool != "tools/list" => Source::Agent,
+        _ => Source::User,
+    };
+    let Some(mut state) = request_snapshot(req_tx, wake_ui, source)? else {
+        let request = serde_json::from_str::<serde_json::Value>(&req.body).unwrap_or_default();
+        let response = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": request["id"],
+            "error": {
+                "code": -32000,
+                "message": "The MCP page was removed. Use list_pages and set_active_page to choose a new page."
+            }
+        });
+        return write_json_rpc_response(stream, &response.to_string());
+    };
     let response = crate::mcp_serve::process_message_with_applier_profiled(
         &mut state,
         &req.body,
@@ -324,6 +349,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         |tool_name, local_state, cmd| match request_apply(
             req_tx,
             wake_ui,
+            Source::Agent,
             tool_name.to_string(),
             cmd.clone(),
             Some(routing_epoch),
@@ -348,11 +374,12 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
 /// [`EditorState`]. Returning `None` delegates to the general snapshot path.
 pub(super) fn process_lightweight_live_tool(
     line: &str,
+    call: Option<&op_mcp::ToolCall>,
     req_tx: &Sender<UiRequest>,
     wake_ui: &UiWake,
     expected_epoch: u64,
 ) -> Result<Option<String>, McpLiveError> {
-    let Some(call) = op_mcp::parse_tool_call(line) else {
+    let Some(call) = call else {
         return Ok(None);
     };
     let is_write = match call.tool.as_str() {
@@ -377,6 +404,7 @@ pub(super) fn process_lightweight_live_tool(
             match request_apply(
                 req_tx,
                 wake_ui,
+                Source::Agent,
                 tool_name.to_string(),
                 cmd.clone(),
                 Some(expected_epoch),

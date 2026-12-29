@@ -275,6 +275,10 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "cad.centerHint" => "Insira o centro e o tamanho e aplique.",
         "cad.gridHint" => "A margem vai da borda ao centro do furo. Experimente o exemplo.",
         "cad.finish" => "Concluir",
+        "settings.mcp.sharedView" => "Compartilhar vista da tela",
+        "settings.mcp.sharedViewDesc" => {
+            "Permitir que o MCP altere página, seleção, ferramenta e vista"
+        }
         _ => return None,
     })
 }
