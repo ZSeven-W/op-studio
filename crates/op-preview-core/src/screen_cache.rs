@@ -139,6 +139,35 @@ mod tests {
     }
 
     #[test]
+    fn prototype_entry_keeps_board_order_and_navigation_on_large_pages() {
+        use op_editor_core::{EditorState, NodeId};
+
+        let mut state = EditorState::from_document(fixture());
+        state.set_single_selection(NodeId::new("item10"));
+        let mut session = PreviewSession::enter_from_editor(
+            &state,
+            (1024., 768.),
+            false,
+            false,
+            op_pen_loader::layout_measure_backend(),
+            crate::MotionPreference::Full,
+            0,
+        )
+        .unwrap();
+        assert_eq!(session.current_screen_index(), Some(10));
+        assert_eq!(session.framed_root().unwrap().0, "root10");
+        assert_eq!(session.screen_entries()[0].0, "/");
+        assert_eq!(session.screen_entries()[10].0, "/page10");
+        assert!(!session.can_pop());
+        for (index, path) in [(0, "/"), (11, "/page11"), (10, "/page10")] {
+            session.navigate_to_screen(path);
+            assert!(session.reconcile(1000).switched);
+            assert_eq!(session.current_screen_index(), Some(index));
+            assert_eq!(session.framed_root().unwrap().0, format!("root{index}"));
+        }
+    }
+
+    #[test]
     fn large_routes_keep_indices_and_only_mount_active_children() {
         let mut session = PreviewSession::enter(
             &fixture(),

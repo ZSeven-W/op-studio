@@ -95,6 +95,7 @@ impl PreviewSession {
             canvas_size,
             active_theme: state.ui.variables.active_theme.clone(),
             active_page_index: state.ui.active_page_index,
+            editor_page: None,
             preserve_authored_geometry: state.editor_ui.preserve_authored_geometry,
             presenting: true,
             measure,

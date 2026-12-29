@@ -72,6 +72,7 @@ mod debug_trace;
 pub mod device_frame;
 #[cfg(all(test, not(target_os = "windows")))]
 mod device_frame_tests;
+mod editor_preview;
 mod effect_delivery;
 mod effects;
 mod error;
