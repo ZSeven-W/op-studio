@@ -34,8 +34,8 @@ use crate::chat_subprocess_safety as safety;
 
 pub use crate::chat_subprocess_parse::parse_line;
 
-/// How the user's prompt reaches the CLI. Claude Code (`--print`)
-/// and Codex (`-` prompt arg) read the message off piped stdin.
+/// How the user's prompt reaches the CLI. Claude Code (`--print`),
+/// Codex (`-` prompt arg) and Antigravity read the message off piped stdin.
 /// Generic `with_binary` callers can pick any mode via
 /// [`SubprocessProvider::with_binary_mode`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +51,7 @@ pub enum PromptMode {
     /// interface takes the prompt as a bare trailing argument
     /// (`dsh --profile headless "<prompt>"`). Stdin gets closed so the
     /// one-shot CLI cannot fall back into interactive mode. The prompt
-    /// stays visible in argv while the child is alive (same documented
-    /// tradeoff as Antigravity's `-p`).
+    /// stays visible in argv while the child is alive.
     BareArg,
 }
 
@@ -147,7 +146,7 @@ impl SubprocessProvider {
             ),
             CliName::Antigravity => (
                 safety::antigravity_args(turn_purpose),
-                PromptMode::FlagArg("-p"),
+                PromptMode::Stdin,
                 Some("--model"),
                 Vec::new(),
             ),
@@ -504,7 +503,12 @@ impl SubprocessProvider {
             let stdin_result = {
                 let prepare_stdin = async {
                     if prompt_mode == PromptMode::Stdin {
-                        child.feed(prompt.as_bytes()).await?;
+                        match child.feed(prompt.as_bytes()).await {
+                            // The child quit without reading its prompt; the
+                            // exit path below reports why.
+                            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+                            result => result?,
+                        }
                     }
                     let _ = child.close_stdin().await;
                     Ok::<(), std::io::Error>(())
