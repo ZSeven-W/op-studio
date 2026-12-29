@@ -590,3 +590,78 @@ fn home_language_picker_switches_locale_without_leaving_home() {
     assert!(host.apply_escape());
     assert!(!host.editor_state.editor_ui.locale_picker.open);
 }
+
+#[test]
+fn home_explore_preview_is_read_only_until_use_and_restores_scroll() {
+    use op_editor_core::HomeHit;
+    use op_editor_ui::widgets::home_surface::preview::Action;
+    let mut host = home_host();
+    let home = &mut host.editor_state.editor_ui.home;
+    home.set_task(HomeFamily::Web, 100);
+    home.set_draft("Keep my website brief");
+    home.scroll_y = 34.;
+    let original = serde_json::to_string(&host.editor_state.doc).unwrap();
+    let click = |host: &mut WidgetHost, hit| {
+        let surface = HomeSurface::for_editor(&host.editor_state).unwrap();
+        let point = center(surface.focus_rect(&surface.layout(W, H), hit).unwrap());
+        assert_eq!(host.press_home(point.x, point.y, W, H), Some(true));
+    };
+    let card = HomeHit::ExploreCard(HomeFamily::KnowledgeCards);
+    click(&mut host, card);
+    let view = host.editor_state.editor_ui.home.preview.as_ref().unwrap();
+    assert_eq!(view.template, "coffee-world-carousel");
+    assert_eq!(view.page, 0);
+    assert!(!host.home_composer_owns_keyboard());
+    assert!(host.apply_home_caret(true, false));
+    assert_eq!(
+        host.editor_state
+            .editor_ui
+            .home
+            .preview
+            .as_ref()
+            .unwrap()
+            .page,
+        1
+    );
+    assert_eq!(host.wheel_home(720., 450., 100., W, H), Some(true));
+    assert!(
+        host.editor_state
+            .editor_ui
+            .home
+            .preview
+            .as_ref()
+            .unwrap()
+            .zoom
+            > 1.
+    );
+    assert_eq!(host.home_enter(), Some(true));
+    host.apply_text('x');
+    host.apply_paste_text("unwanted");
+    assert!(host.home_escape());
+    let home = &host.editor_state.editor_ui.home;
+    assert!(home.preview.is_none());
+    assert_eq!(home.task, HomeFamily::Web);
+    assert_eq!(home.scroll_y, 34.);
+    assert_eq!(home.draft, "Keep my website brief");
+    assert!(host.editor_state.chat.pending_send.is_none());
+    assert_eq!(
+        serde_json::to_string(&host.editor_state.doc).unwrap(),
+        original
+    );
+    click(&mut host, card);
+    click(&mut host, HomeHit::Preview(Action::Use));
+    let home = &host.editor_state.editor_ui.home;
+    assert!(home.preview.is_none());
+    assert_eq!(home.task, HomeFamily::KnowledgeCards);
+    assert_eq!(
+        home.draft,
+        HomeSurface::for_editor(&host.editor_state)
+            .unwrap()
+            .example_prompt()
+    );
+    assert_eq!(
+        home.draft_for(HomeFamily::Web).text,
+        "Keep my website brief"
+    );
+    assert_eq!(home.scroll_y, 0.);
+}

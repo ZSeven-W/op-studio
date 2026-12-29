@@ -31,7 +31,13 @@ fn centre(rect: Rect) -> Point2D {
 impl HomeSurface<'_> {
     /// Where `hit` sits in `layout`, when it is a focusable target.
     pub fn focus_rect(&self, layout: &HomeLayout, hit: HomeHit) -> Option<Rect> {
+        if let Some(view) = &self.state.preview {
+            return super::preview::focus_targets(view, layout.viewport)
+                .into_iter()
+                .find_map(|(id, rect)| (hit == id).then_some(rect));
+        }
         let rect = match hit {
+            HomeHit::Preview(super::preview::Action::Open) => layout.preview_art,
             HomeHit::Sheet => layout.input_box,
             HomeHit::Segment(index) if self.state.task == HomeFamily::AppUi && index >= 2 => {
                 *layout.app_page_options.get((index - 2) as usize)?
@@ -78,6 +84,12 @@ impl HomeSurface<'_> {
 
     /// Every candidate target, in Tab order, before validation.
     fn focus_candidates(&self, layout: &HomeLayout) -> Vec<HomeHit> {
+        if let Some(view) = &self.state.preview {
+            return super::preview::focus_targets(view, layout.viewport)
+                .into_iter()
+                .map(|(hit, _)| hit)
+                .collect();
+        }
         if self.state.connect_card_open {
             return vec![
                 HomeHit::ConnectFreeTier,
@@ -109,6 +121,7 @@ impl HomeSurface<'_> {
             let hidden = HomeLayout::hidden_tasks(layout.tabs_row.size.x, self.state.task);
             order.extend(hidden.into_iter().map(HomeHit::MoreItem));
         }
+        order.push(HomeHit::Preview(super::preview::Action::Open));
         order.push(if self.ui.workspace.active {
             HomeHit::BackToWorkspace
         } else {
@@ -151,15 +164,17 @@ impl HomeSurface<'_> {
         hit: HomeHit,
         top_inset: f32,
     ) -> Option<f32> {
-        if matches!(
-            hit,
-            HomeHit::OpenFile
-                | HomeHit::Account
-                | HomeHit::Professional
-                | HomeHit::ToggleLocale
-                | HomeHit::ReferenceRemove(_)
-                | HomeHit::ReferencesClose
-        ) {
+        if self.state.preview.is_some()
+            || matches!(
+                hit,
+                HomeHit::OpenFile
+                    | HomeHit::Account
+                    | HomeHit::Professional
+                    | HomeHit::ToggleLocale
+                    | HomeHit::ReferenceRemove(_)
+                    | HomeHit::ReferencesClose
+            )
+        {
             return None;
         }
         let page = self.layout_at_scroll(viewport_width, viewport_height, 0.0);
@@ -185,6 +200,9 @@ pub(super) fn paint_home_focus_ring(
     layout: &HomeLayout,
     palette: StudioPalette,
 ) {
+    if surface.state.preview.is_some() {
+        return;
+    }
     let Some(hit) = surface.state.key_focus else {
         return;
     };

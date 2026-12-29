@@ -37,6 +37,22 @@ impl WidgetHost {
         self.editor_state.editor_ui.home_composer_owns_keyboard()
     }
 
+    pub fn home_preview_key(&mut self, key: &str, shift: bool) -> bool {
+        if self.editor_state.editor_ui.home.preview.is_none() {
+            return false;
+        }
+        let viewport = Rect::xywh(0., 0., self.last_viewport_w, self.last_viewport_h);
+        op_editor_ui::widgets::studio_home_flow::preview_key(
+            &mut self.editor_state,
+            key,
+            shift,
+            viewport,
+            self.now_ms,
+        );
+        self.mark_dirty();
+        true
+    }
+
     /// Typed character while Home is up. `None` lets the ordinary ladder run
     /// (the settings modal over Home types into its own fields).
     pub(in crate::widget_host) fn home_text(&mut self, c: char) -> Option<bool> {
@@ -111,6 +127,13 @@ impl WidgetHost {
         if !self.home_visible() || self.home_modal_open() {
             return false;
         }
+        if op_editor_ui::widgets::home_surface::preview::step(
+            &mut self.editor_state.editor_ui.home,
+            forward,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if !self.home_composer_owns_keyboard() {
             return true;
         }
@@ -138,7 +161,11 @@ impl WidgetHost {
             return None;
         }
         let ui = &self.editor_state.editor_ui;
-        if ui.chat_model_picker.open || ui.login_modal_open || ui.home.references_open {
+        if ui.chat_model_picker.open
+            || ui.login_modal_open
+            || ui.home.references_open
+            || ui.home.preview.is_some()
+        {
             return Some(true);
         }
         if ui.home.generation_prompt().is_none() {
@@ -169,6 +196,10 @@ impl WidgetHost {
             return true;
         }
         let home = &mut ui.home;
+        if home.close_preview() {
+            self.mark_dirty();
+            return true;
+        }
         if home.references_open {
             home.references_open = false;
         } else if home.connect_card_open {
@@ -235,6 +266,15 @@ impl WidgetHost {
         }
         if self.editor_state.editor_ui.home.references_open {
             return Some(false);
+        }
+        if op_editor_ui::widgets::home_surface::preview::wheel(
+            &mut self.editor_state.editor_ui.home,
+            Rect::xywh(0., 0., viewport_width, viewport_height),
+            Point2D::new(x, y),
+            delta_y,
+        ) {
+            self.mark_dirty();
+            return Some(true);
         }
         if y < HOME_TOPBAR_H {
             return Some(false);

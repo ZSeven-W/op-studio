@@ -20,6 +20,21 @@ impl WidgetHostNative {
         self.editor_state.editor_ui.home.visible
     }
 
+    pub fn home_preview_key(&mut self, key: &str, shift: bool) -> bool {
+        let viewport = Rect::xywh(0., 0., self.last_viewport_w, self.last_viewport_h);
+        if !op_editor_ui::widgets::studio_home_flow::preview_key(
+            &mut self.editor_state,
+            key,
+            shift,
+            viewport,
+            self.now_ms,
+        ) {
+            return false;
+        }
+        self.mark_dirty();
+        true
+    }
+
     /// Pull the Home composer above the software keyboard, the same way
     /// `ensure_focused_agent_settings_visible` serves the settings modal:
     /// recompute the composer's input rect at the current scroll, then
@@ -203,7 +218,9 @@ impl WidgetHostNative {
     }
 
     pub(in crate::widget_host) fn queue_home_send(&mut self) -> bool {
-        if self.editor_state.editor_ui.home.references_open {
+        if self.editor_state.editor_ui.home.references_open
+            || self.editor_state.editor_ui.home.preview.is_some()
+        {
             return false;
         }
         let Some(prompt) = self.editor_state.editor_ui.home.generation_prompt() else {
@@ -284,7 +301,8 @@ impl WidgetHostNative {
 
     pub(in crate::widget_host) fn home_backspace(&mut self) -> Option<bool> {
         if self.home_visible()
-            && self.editor_state.editor_ui.home.references_open
+            && (self.editor_state.editor_ui.home.references_open
+                || self.editor_state.editor_ui.home.preview.is_some())
             && !self.editor_state.editor_ui.agent_settings_open
         {
             return Some(true);
@@ -310,6 +328,13 @@ impl WidgetHostNative {
     }
 
     pub(in crate::widget_host) fn home_caret(&mut self, forward: bool, extend: bool) -> bool {
+        if op_editor_ui::widgets::home_surface::preview::step(
+            &mut self.editor_state.editor_ui.home,
+            forward,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if !self.editor_state.editor_ui.home_composer_owns_keyboard() {
             return false;
         }

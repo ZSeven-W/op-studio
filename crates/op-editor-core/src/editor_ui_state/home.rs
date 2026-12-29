@@ -9,6 +9,9 @@
 
 use jian_core::text_input::TextInputState;
 
+#[path = "home_preview.rs"]
+pub mod preview;
+
 #[path = "home_references.rs"]
 mod references;
 
@@ -318,6 +321,8 @@ pub enum HomeHit {
     ModelChip,
     /// The 开始设计 primary button.
     Send,
+    /// Open or control the read-only example viewer.
+    Preview(preview::Action),
     /// The preview footer's 使用这个示例 link.
     UseExample,
     /// The preview footer's 回到工作区 link — shown instead of
@@ -404,6 +409,7 @@ pub struct HomeState {
     pub connect_card_open: bool,
     /// The staged reference-image list is modal over Home.
     pub references_open: bool,
+    pub preview: Option<preview::ExamplePreview>,
     /// The narrow-viewport 更多 task popover.
     pub more_open: bool,
     /// The inline 替换现有需求？ confirm strip inside the composer.
@@ -466,6 +472,7 @@ impl Default for HomeState {
             input: TextInputState::default(),
             connect_card_open: false,
             references_open: false,
+            preview: None,
             more_open: false,
             replace_pending: false,
             art_switched_at_ms: 0,
@@ -496,6 +503,7 @@ impl HomeState {
         self.shown_at_ms = 0;
         self.connect_card_open = false;
         self.references_open = false;
+        self.preview = None;
         self.more_open = false;
         self.replace_pending = false;
         self.card_hover_since_ms = 0;
@@ -709,6 +717,7 @@ impl super::EditorUiState {
     pub fn home_composer_owns_keyboard(&self) -> bool {
         self.home.visible
             && !self.home.references_open
+            && self.home.preview.is_none()
             && !self.agent_settings_open
             && !self.save_name_dialog.open
             && !self.login_modal_open

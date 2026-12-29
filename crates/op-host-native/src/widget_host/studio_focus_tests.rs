@@ -248,3 +248,47 @@ fn enter_on_the_chat_toggle_collapses_the_dock() {
         Some(WorkspaceHit::ToggleDock)
     );
 }
+
+#[test]
+fn home_example_keyboard_preview_is_modal_and_leaves_custom_text_alone() {
+    use op_editor_ui::widgets::home_surface::preview::Action;
+    let mut host = home_host();
+    let home = &mut host.editor_state_mut().editor_ui.home;
+    home.set_task(HomeFamily::KnowledgeCards, 100);
+    home.set_draft("My existing draft");
+    let open = HomeHit::Preview(Action::Open);
+    home.key_focus = Some(open);
+    assert!(host.activate_studio_key_focus());
+    assert!(home_order(&host)
+        .iter()
+        .all(|hit| matches!(hit, HomeHit::Preview(_))));
+    for key in [
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "ArrowRight",
+        "+",
+    ] {
+        assert!(host.home_preview_key(key, false));
+    }
+    let home = &host.editor_state().editor_ui.home;
+    let view = home.preview.as_ref().unwrap();
+    assert_eq!(view.page, 4);
+    assert!(view.zoom > 1.);
+    assert!(host.home_preview_key("ArrowLeft", false));
+    let view = host.editor_state().editor_ui.home.preview.as_ref().unwrap();
+    assert_eq!(view.page, 3);
+    assert_eq!(view.zoom, 1.);
+    assert!(host.home_preview_key("Escape", false));
+    let home = &host.editor_state().editor_ui.home;
+    assert_eq!(home.key_focus, Some(open));
+    assert_eq!(home.draft, "My existing draft");
+    assert!(host.activate_studio_key_focus());
+    assert!(host.home_preview_key("Tab", false));
+    assert!(host.home_preview_key("Enter", false));
+    let home = &host.editor_state().editor_ui.home;
+    assert!(home.preview.is_none());
+    assert_eq!(home.draft, "My existing draft");
+    assert!(home.replace_pending);
+}

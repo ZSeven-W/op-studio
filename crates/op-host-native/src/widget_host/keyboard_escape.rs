@@ -56,6 +56,10 @@ impl WidgetHostNative {
                 self.mark_dirty();
                 return true;
             }
+            if ui.home.close_preview() {
+                self.mark_dirty();
+                return true;
+            }
             if self.editor_state.editor_ui.home.references_open {
                 self.editor_state
                     .apply_home_reference_action(op_editor_core::HomeHit::ReferencesClose);

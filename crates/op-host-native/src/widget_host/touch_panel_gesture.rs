@@ -285,7 +285,11 @@ impl WidgetHostNative {
         viewport_height: f32,
     ) -> bool {
         let ui = &self.editor_state.editor_ui;
-        if !ui.touch_chrome() || !ui.compact_layout() || !ui.home.visible {
+        if !ui.touch_chrome()
+            || !ui.compact_layout()
+            || !ui.home.visible
+            || ui.home.preview.is_some()
+        {
             return false;
         }
         // The pinned top bar and bottom nav answer taps, not scrolls.

@@ -153,6 +153,20 @@ impl WidgetHostNative {
             // The press may have closed the surface (专业画布, a recent
             // file) — keep the focus only while Home is still up.
             if home.visible {
+                use op_editor_ui::widgets::home_surface::preview::Action;
+                if matches!(
+                    focus,
+                    HomeHit::ExploreCard(_) | HomeHit::Preview(Action::Open)
+                ) {
+                    home.key_focus = Some(HomeHit::Preview(Action::Close));
+                    self.mark_dirty();
+                    return true;
+                }
+                if matches!(focus, HomeHit::Preview(Action::Close | Action::Use)) {
+                    home.key_focus = Some(HomeHit::Sheet);
+                    self.mark_dirty();
+                    return true;
+                }
                 home.key_focus = Some(match focus {
                     HomeHit::MoreItem(family) => HomeHit::Tab(family),
                     HomeHit::References

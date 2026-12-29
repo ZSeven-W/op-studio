@@ -5012,6 +5012,7 @@ dependencies = [
  "op-collab",
  "op-editor-core",
  "op-i18n",
+ "op-pen-loader",
  "op-util",
  "png 0.18.1",
  "resvg",

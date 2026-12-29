@@ -581,8 +581,7 @@ fn paint_example(
 
     let card = shift(layout.preview, dy);
     let task_copy = copy::task_copy(locale, surface.state.task, surface.state.task_draft());
-    // The card is one tap target (use_example == preview), filled with
-    // the prototype's #EEF4FF example tint.
+    // The art opens the viewer; the text column still uses the example.
     let hovered = surface.state.hover == Some(HomeHit::UseExample)
         || surface.state.hover == Some(HomeHit::BackToWorkspace);
     cx.backend.fill_round_rect(card, 14.0, palette.preview);
@@ -672,6 +671,7 @@ fn paint_example(
     let (template, aspect) = super::cards::task_art(surface);
     super::cards::paint_template_paper(cx, art, template, palette, aspect, 0.2 + 0.8 * phase);
     cx.backend.restore();
+    super::super::preview::paint_expand(surface, cx, art, palette);
 }
 
 #[path = "home_surface_paint_compact_chrome.rs"]

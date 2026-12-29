@@ -11,7 +11,9 @@ use op_editor_ui::widgets::studio_home_flow as home_flow;
 
 impl WidgetHostNative {
     pub(in crate::widget_host) fn home_send(&mut self) -> bool {
-        if self.editor_state.editor_ui.home.references_open {
+        if self.editor_state.editor_ui.home.references_open
+            || self.editor_state.editor_ui.home.preview.is_some()
+        {
             return false;
         }
         self.clear_reader_open_intent();

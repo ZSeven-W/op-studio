@@ -26,6 +26,9 @@ mod app_pages;
 #[path = "studio_shots_parts/composer.rs"]
 mod composer;
 
+#[path = "studio_shots_parts/example_preview.rs"]
+mod example_preview;
+
 #[path = "studio_shots_parts/novice.rs"]
 mod novice;
 
@@ -518,6 +521,10 @@ fn main() {
         .unwrap_or_else(|| "/tmp/studio-shots".into());
     let filter = std::env::args().nth(2).unwrap_or_default();
     std::fs::create_dir_all(&out_dir).expect("create out dir");
+    if filter == "example-preview" {
+        example_preview::run(&out_dir);
+        return;
+    }
     if filter == "novice" {
         novice::run(&out_dir);
         return;

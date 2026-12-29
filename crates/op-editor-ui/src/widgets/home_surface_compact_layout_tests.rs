@@ -146,11 +146,13 @@ fn compact_composer_keeps_every_target_at_the_touch_floor() {
 #[test]
 fn compact_page_shows_one_featured_example_and_no_desktop_sections() {
     let layout = compact_layout(&compact_state());
-    // ONE featured example card under its heading; the whole card is
-    // the tap target.
+    // One featured card. Its artwork previews; its caption applies.
     assert_close(layout.preview.size.y, 133.0, 0.5);
     assert_close(layout.preview.size.x, W - 34.0, 0.5);
-    assert_eq!(layout.use_example, layout.preview);
+    assert_eq!(
+        layout.use_example.origin.x + layout.use_example.size.x,
+        layout.preview_art.origin.x
+    );
     assert!(layout.preview.origin.y > layout.composer.origin.y + layout.composer.size.y);
     // The desktop-only lower sections are absent.
     for card in layout.explore_cards {
@@ -160,12 +162,15 @@ fn compact_page_shows_one_featured_example_and_no_desktop_sections() {
     for chip in layout.recent_chips {
         assert_eq!(chip, Rect::ZERO);
     }
-    // The featured card hits UseExample (or BackToWorkspace while a
-    // workspace is active — same rect, same arm).
+    // The two targets must remain independent on narrow screens.
     let state = compact_state();
     let home = HomeSurface::for_editor(&state).expect("home visible");
     assert_eq!(
-        home.hit_test(W, H, center(layout.preview)),
+        home.hit_test(W, H, center(layout.preview_art)),
+        Some(HomeHit::Preview(super::preview::Action::Open))
+    );
+    assert_eq!(
+        home.hit_test(W, H, center(layout.preview_footer)),
         Some(HomeHit::UseExample)
     );
     // The blank tile hits NewCanvas.

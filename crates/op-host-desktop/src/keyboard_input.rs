@@ -22,12 +22,13 @@ impl DesktopApp {
             self.request_redraw(true);
             return;
         }
-        if !self.alt_modifier
-            && (self.host.editor_state().navigation_open()
-                || self.host.editor_state().cad.is_some()
-                || self.host.editor_state().page_nav.focused_group.is_some()
-                || self.host.editor_state().page_nav.drag.is_some()
-                || self.zoom_modifier)
+        if self.host.editor_state().editor_ui.home.preview.is_some()
+            || (!self.alt_modifier
+                && (self.host.editor_state().navigation_open()
+                    || self.host.editor_state().cad.is_some()
+                    || self.host.editor_state().page_nav.focused_group.is_some()
+                    || self.host.editor_state().page_nav.drag.is_some()
+                    || self.zoom_modifier))
         {
             let key = match logical_key {
                 Key::Named(NamedKey::Tab) => "Tab",
@@ -54,6 +55,10 @@ impl DesktopApp {
                 Key::Character(k) => k.as_str(),
                 _ => "",
             };
+            if self.host.home_preview_key(key, self.shift_modifier) {
+                self.request_redraw(true);
+                return;
+            }
             if !self.zoom_modifier && self.host.apply_cad_key(key) {
                 self.request_redraw(true);
                 return;

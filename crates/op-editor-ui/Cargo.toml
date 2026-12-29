@@ -34,6 +34,8 @@ thiserror = { workspace = true }
 # i18n string tables + the canonical editor state model.
 op-i18n = { path = "../op-i18n" }
 op-editor-core = { path = "../op-editor-core" }
+# Resolve the shipped Home examples with the same layout engine as the canvas.
+op-pen-loader = { path = "../op-pen-loader", default-features = false }
 # The Asset Center's Styles tab reads the canonical style-guide registry —
 # the same corpus generation ranks against, so the panel can never offer a
 # guide the pipeline does not have. Pure Rust, no IO, wasm32-clean.

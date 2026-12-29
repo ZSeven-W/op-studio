@@ -60,6 +60,15 @@ impl WidgetHostNative {
         if !self.home_visible() || self.editor_state.editor_ui.home.references_open {
             return false;
         }
+        if op_editor_ui::widgets::home_surface::preview::wheel(
+            &mut self.editor_state.editor_ui.home,
+            op_editor_ui::Rect::xywh(0., 0., viewport_width, viewport_height),
+            op_editor_ui::Point2D::new(x, y),
+            delta_y,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         // The top bar (and, on the phone, the bottom nav) stays pinned;
         // anything between them scrolls the page.
         let compact = self.editor_state.editor_ui.compact_layout();
@@ -71,7 +80,6 @@ impl WidgetHostNative {
         if y < HOME_TOPBAR_H || y > lower_bound {
             return false;
         }
-        let _ = x;
         let label = op_editor_ui::widgets::home_surface::model_chip_label(&self.editor_state);
         let chip_w = model_chip_width(&label);
         let max_scroll = self.home_max_scroll(viewport_width, viewport_height, chip_w, compact);

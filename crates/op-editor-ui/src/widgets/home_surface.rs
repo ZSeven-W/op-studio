@@ -31,6 +31,9 @@ pub use model::{
 #[path = "home_surface_connect.rs"]
 mod connect;
 
+#[path = "home_surface_preview.rs"]
+pub mod preview;
+
 #[path = "home_surface_focus.rs"]
 mod focus;
 #[path = "home_surface_variants.rs"]
@@ -405,6 +408,9 @@ impl<'a> HomeSurface<'a> {
         layout: &HomeLayout,
         point: Point2D,
     ) -> Option<HomeHit> {
+        if let Some(view) = &self.state.preview {
+            return Some(preview::hit(view, layout.viewport, point));
+        }
         // The 接入卡 is modal over the whole surface: presses inside its
         // rows act, presses anywhere else (even on Home chrome) close it.
         if self.state.connect_card_open {
@@ -487,6 +493,12 @@ impl<'a> HomeSurface<'a> {
             if layout.replace_keep.contains(point) {
                 return Some(HomeHit::ReplaceKeep);
             }
+        }
+        if point.y >= HOME_TOPBAR_H
+            && layout.preview_art.size.x > 0.0
+            && layout.preview_art.contains(point)
+        {
+            return Some(HomeHit::Preview(preview::Action::Open));
         }
         if hits(layout.use_example) {
             // While a workspace is active on this document the footer
@@ -589,6 +601,9 @@ mod paint;
 impl HomeSurface<'_> {
     fn paint_home(&self, cx: &mut PaintCx<'_>, rect: Rect) {
         paint::paint_home(self, cx, rect);
+        if let Some(view) = &self.state.preview {
+            preview::paint(self, view, cx, rect);
+        }
         if self.state.references_open {
             reference_manager::paint(self, cx, &self.layout(rect.size.x, rect.size.y));
         }

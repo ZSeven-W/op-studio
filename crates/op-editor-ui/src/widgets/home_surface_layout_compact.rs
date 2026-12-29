@@ -310,9 +310,9 @@ pub(super) fn compact_layout_for_scrolled(
         (preview.size.x - left_w - card_pad).max(40.0),
         EXAMPLE_CARD_H - card_pad * 2.0,
     );
-    // The whole card is the example's tap target (prototype
-    // `#mobile-use-example` is the card-sized button).
-    let use_example = preview;
+    // The text column applies the example (or resumes the workspace).
+    // Keep its focus/tap target separate from the preview artwork.
+    let use_example = Rect::xywh(preview.origin.x, preview.origin.y, left_w, preview.size.y);
     let preview_footer = Rect::xywh(
         preview_heading.origin.x,
         preview.origin.y + EXAMPLE_CARD_H - card_pad - 30.0,

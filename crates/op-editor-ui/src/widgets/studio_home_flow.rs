@@ -14,7 +14,10 @@ use op_editor_core::{
     SlideRatio, Tool,
 };
 
-use crate::widgets::home_surface::HomeInputGeometry;
+use crate::widgets::home_surface::{
+    preview::{self, Action},
+    HomeInputGeometry,
+};
 use crate::widgets::HomeSurface;
 use crate::Point2D;
 
@@ -76,6 +79,9 @@ pub fn probe_home_press(
             .or_else(|| home.input_offset_at(viewport_width, viewport_height, point))
             .unwrap_or(home.state.input.caret())
     });
+    if let Some(view) = &mut state.editor_ui.home.preview {
+        view.drag_from = (hit == Some(HomeHit::Preview(Action::Stage))).then_some(point.to_array());
+    }
     Some((hit, input_offset))
 }
 
@@ -151,12 +157,25 @@ pub fn apply_home_hit_shared(
             }
             HomeHitFollowup::Handled
         }
-        HomeHit::ExploreCard(family) => {
-            if let Some(example) = home_example_prompt(state, now_ms, Some(family)) {
-                let home = &mut state.editor_ui.home;
-                home.set_task(family, now_ms);
-                home.use_example(&example);
+        HomeHit::ExploreCard(_) | HomeHit::Preview(Action::Open) => {
+            preview::open(&mut state.editor_ui.home, hit);
+            HomeHitFollowup::Handled
+        }
+        HomeHit::Preview(Action::Use) => {
+            if let Some(view) = state.editor_ui.home.preview.take() {
+                if let Some(example) = home_example_prompt(state, now_ms, Some(view.family)) {
+                    let home = &mut state.editor_ui.home;
+                    home.set_task(view.family, now_ms);
+                    home.use_example(&example);
+                    home.scroll_y = 0.;
+                    home.key_focus = None;
+                    home.hover = None;
+                }
             }
+            HomeHitFollowup::Handled
+        }
+        HomeHit::Preview(action) => {
+            preview::control(&mut state.editor_ui.home, action);
             HomeHitFollowup::Handled
         }
         HomeHit::Professional => HomeHitFollowup::Professional,
@@ -229,6 +248,53 @@ pub fn apply_home_hit_shared(
     }
 }
 
+/// While the viewer is open, keep document shortcuts and text commands
+/// out of the underlying editor, even when the composer previously had focus.
+pub fn preview_key(
+    state: &mut EditorState,
+    key: &str,
+    shift: bool,
+    viewport: crate::Rect,
+    now_ms: u64,
+) -> bool {
+    let home = &mut state.editor_ui.home;
+    let Some(view) = home.preview.as_ref() else {
+        return false;
+    };
+    let action = match key {
+        "Escape" => Action::Close,
+        "ArrowLeft" | "PageUp" => Action::Previous,
+        "ArrowRight" | "PageDown" => Action::Next,
+        "+" | "=" => Action::ZoomIn,
+        "-" => Action::ZoomOut,
+        "0" => Action::Fit,
+        "Tab" => {
+            let targets = preview::focus_targets(view, viewport);
+            let index = targets
+                .iter()
+                .position(|(hit, _)| Some(*hit) == home.key_focus);
+            let len = targets.len();
+            let next = if shift {
+                (index.unwrap_or(0) + len - 1) % len
+            } else {
+                index.map_or(0, |i| (i + 1) % len)
+            };
+            home.key_focus = Some(targets[next].0);
+            return true;
+        }
+        "Enter" | " " => {
+            let Some(HomeHit::Preview(action)) = home.key_focus else {
+                return true;
+            };
+            action
+        }
+        _ => return true,
+    };
+    let _ = apply_home_hit_shared(state, HomeHit::Preview(action), None, now_ms, false);
+    state.editor_ui.home.pressed = None;
+    true
+}
+
 fn apply_home_segment(state: &mut EditorState, index: usize, now_ms: u64) {
     let old_example = HomeSurface::for_editor(state).map(|s| s.example_prompt().to_string());
     let replace_example = old_example
@@ -290,6 +356,13 @@ pub fn cursor_move_home(
 ) -> Option<bool> {
     if !state.editor_ui.home.visible {
         return None;
+    }
+    if preview::drag(
+        &mut state.editor_ui.home,
+        crate::Rect::xywh(0., 0., viewport_width, viewport_height),
+        point,
+    ) {
+        return Some(true);
     }
     let home = HomeSurface::for_editor_at(state, now_ms)?;
     let next = home.hit_test(viewport_width, viewport_height, point);

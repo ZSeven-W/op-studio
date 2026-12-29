@@ -52,7 +52,9 @@ pub enum HomeReplaceIntent {
 
 impl WidgetHost {
     pub(in crate::widget_host) fn home_send(&mut self) -> bool {
-        if self.editor_state.editor_ui.home.references_open {
+        if self.editor_state.editor_ui.home.references_open
+            || self.editor_state.editor_ui.home.preview.is_some()
+        {
             return false;
         }
         use op_editor_ui::widgets::host_residual_bridge::HostResidualExt;
@@ -81,7 +83,9 @@ impl WidgetHost {
     }
 
     fn queue_home_send_with(&mut self, discard_confirmed: bool) -> bool {
-        if self.editor_state.editor_ui.home.references_open {
+        if self.editor_state.editor_ui.home.references_open
+            || self.editor_state.editor_ui.home.preview.is_some()
+        {
             return false;
         }
         let Some(prompt) = self.editor_state.editor_ui.home.generation_prompt() else {
@@ -247,6 +251,11 @@ impl WidgetHost {
     /// press, so the one-click draft is instant. Idempotent and
     /// single-flighted by the asset registry; called from the Home paint.
     pub(in crate::widget_host) fn prefetch_home_example_template(&self) {
+        // The viewer requests its own template, which can be an explore
+        // card from a different task. A failed fetch waits for Retry.
+        if self.editor_state.editor_ui.home.preview.is_some() {
+            return;
+        }
         let Some(template) = self.editor_state.editor_ui.home.example_draft_template() else {
             return;
         };

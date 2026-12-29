@@ -501,6 +501,7 @@ pub(super) fn paint_preview(
     );
     let (template, aspect) = task_art(surface);
     paint_template_switched(cx, art, template, palette, aspect, phase);
+    super::super::preview::paint_expand(surface, cx, art, palette);
 
     // Footer: pages text left, 使用这个示例 / 回到工作区 link right.
     let footer = shift(layout.preview_footer, rise);

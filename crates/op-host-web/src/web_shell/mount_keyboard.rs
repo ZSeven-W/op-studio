@@ -46,6 +46,11 @@ pub(super) fn register_keyboard_listeners(
             };
             b.host.set_clocks(now_ms_perf(), now_unix_secs());
             let key = evt.key();
+            if b.host.home_preview_key(&key, evt.shift_key()) {
+                evt.prevent_default();
+                crate::repaint_coalescer::request();
+                return;
+            }
             let starts_space_pan = evt.code() == "Space"
                 && !evt.repeat()
                 && !evt.meta_key()
