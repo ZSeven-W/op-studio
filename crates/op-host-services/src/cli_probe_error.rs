@@ -1,8 +1,8 @@
 //! Typed failures for the external-CLI probes: the connect probes in
-//! `cli_provider_probe.rs` and the model-catalog queries in
-//! `cli_model_discovery.rs`. Both drive the same bounded subprocess runner
-//! (`cli_probe_support::bounded_cli_output`) and both used to report a bare
-//! `String`, so they share one enum.
+//! `cli_provider_probe.rs`, the model-catalog queries in
+//! `cli_model_discovery.rs` and the stdin check in `chat_subprocess_stdin.rs`.
+//! All drive the same bounded subprocess runner
+//! (`cli_probe_support::bounded_cli_output`), so they share one enum.
 //!
 //! Style follows `op_orchestrator::OrchestratorError`: a plain enum plus a
 //! hand-written `Display`, no `thiserror` and no new dependency. The English
@@ -58,6 +58,12 @@ pub enum CliProbeError {
     /// display name. Unlike every other variant this one is likely OUR bug —
     /// a catalog format the parser has not learned yet.
     UnrecognizedCatalog { provider: &'static str },
+    /// The CLI's help lists no way to read the prompt from stdin, and the
+    /// prompt does not fit in a Windows command line.
+    StdinUnsupported {
+        provider: &'static str,
+        install_command: &'static str,
+    },
     /// An already-translated message from the `op_i18n` catalog. The locale
     /// is only known at the raise site (it comes from the editor state), so
     /// translation happens there and the finished sentence travels in this
@@ -100,6 +106,14 @@ impl fmt::Display for CliProbeError {
             CliProbeError::UnrecognizedCatalog { provider } => {
                 write!(f, "{provider} returned an unrecognized model catalog")
             }
+            CliProbeError::StdinUnsupported {
+                provider,
+                install_command,
+            } => write!(
+                f,
+                "{provider} did not report stdin support, which long or multi-line prompts \
+                 need on Windows. Update it with `{install_command}`, then try again."
+            ),
         }
     }
 }

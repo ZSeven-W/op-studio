@@ -33,6 +33,7 @@ const MAX_EDITS: usize = 64;
 #[derive(Debug, Clone)]
 pub struct TrackedDoc {
     doc: PenDocument,
+    pub(crate) promoted_root_id: Option<String>,
     epoch: DocEpoch,
     /// The latest edits confined to one root, each with the epoch before it.
     edits: Vec<(DocEpoch, RootSlot)>,
@@ -74,9 +75,15 @@ impl TrackedDoc {
     }
 
     /// Install `doc`, known to equal the content that was named `epoch`.
-    pub(crate) fn restore(&mut self, doc: PenDocument, epoch: DocEpoch) {
+    pub(crate) fn restore(
+        &mut self,
+        doc: PenDocument,
+        epoch: DocEpoch,
+        promoted_root_id: Option<String>,
+    ) {
         *self = Self {
             doc,
+            promoted_root_id,
             epoch,
             edits: Vec::new(),
         };
@@ -91,6 +98,7 @@ impl From<PenDocument> for TrackedDoc {
     fn from(doc: PenDocument) -> Self {
         Self {
             doc,
+            promoted_root_id: None,
             epoch: DocEpoch::next(),
             edits: Vec::new(),
         }

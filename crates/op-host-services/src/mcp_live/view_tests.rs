@@ -508,6 +508,72 @@ fn sharing_is_reversible_and_another_document_starts_fresh() {
 }
 
 #[test]
+fn implicit_page_write_follows_the_original_page_after_promotion_and_reorder() {
+    let mut state = EditorState::new();
+    assert!(state.doc.pages.is_none());
+    let mut server = McpLiveServer::start(0).unwrap();
+    let pages = call(&mut server, &mut state, "list_pages", json!({}));
+    assert_eq!(pages["activePageIndex"], 0);
+
+    assert_eq!(state.add_page(), Some(1));
+    let second = state.doc.pages.as_ref().unwrap()[1].clone();
+    assert!(state.reorder_page(1, 0));
+    call(
+        &mut server,
+        &mut state,
+        "insert_node",
+        json!({"data":{"type":"rectangle","name":"Review marker","width":100,"height":80}}),
+    );
+    let pages = state.doc.pages.as_ref().unwrap();
+    assert_eq!(pages[0], second);
+    assert_eq!(pages[1].children.len(), 1);
+    assert_eq!(
+        pages[1].children[0].base().name.as_deref(),
+        Some("Review marker")
+    );
+    assert_eq!(state.ui.active_page_index, 0);
+    server.stop();
+}
+
+#[test]
+fn implicit_page_identity_survives_history_and_never_falls_back_after_removal() {
+    let mut state = EditorState::new();
+    let mut server = McpLiveServer::start(0).unwrap();
+    call(&mut server, &mut state, "list_pages", json!({}));
+    state.commit_history();
+    assert_eq!(state.add_page(), Some(1));
+    assert!(state.reorder_page(1, 0));
+    assert!(state.undo());
+    assert!(state.doc.pages.is_none());
+    assert!(state.redo());
+    let pages = call(&mut server, &mut state, "list_pages", json!({}));
+    assert_eq!(pages["activePageIndex"], 1);
+
+    assert!(state.remove_page(1));
+    let remaining = state.doc.pages.as_ref().unwrap()[0].clone();
+    let rejected = request(
+        &mut server,
+        &mut state,
+        "insert_node",
+        json!({"data":{"type":"rectangle","name":"Wrong page","width":100,"height":80}}),
+    );
+    assert!(rejected["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("set_active_page"));
+    assert_eq!(state.doc.pages.as_ref().unwrap()[0], remaining);
+    call(
+        &mut server,
+        &mut state,
+        "set_active_page",
+        json!({"pageId":remaining.id}),
+    );
+    let agent = call(&mut server, &mut state, "get_selection", json!({}));
+    assert_eq!(agent["activePageId"], remaining.id);
+    server.stop();
+}
+
+#[test]
 fn stable_page_survives_reordering_and_missing_page_needs_explicit_recovery() {
     let mut state = orders();
     let mut server = McpLiveServer::start(0).unwrap();

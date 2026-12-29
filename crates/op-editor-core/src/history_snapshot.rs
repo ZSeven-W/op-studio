@@ -56,6 +56,7 @@ use std::sync::Arc;
 /// shared `Arc`s, parallel to `skeleton.pages`.
 #[derive(Debug, Clone)]
 pub struct SharedDoc {
+    pub(crate) promoted_root_id: Option<String>,
     /// The document minus every node-children vector. Cheap to clone
     /// and, being a real `PenDocument`, robust against schema growth.
     skeleton: PenDocument,
@@ -95,7 +96,9 @@ impl SharedDoc {
     /// roots still need comparing.
     pub fn capture_live(doc: &TrackedDoc, anchor: Option<&SharedDoc>) -> SharedDoc {
         let edited = anchor.and_then(|anchor| doc.roots_edited_since(anchor.epoch));
-        Self::share(doc, doc.epoch(), anchor, edited)
+        let mut snapshot = Self::share(doc, doc.epoch(), anchor, edited);
+        snapshot.promoted_root_id = doc.promoted_root_id.clone();
+        snapshot
     }
 
     fn share(
@@ -128,6 +131,7 @@ impl SharedDoc {
             }
         }
         SharedDoc {
+            promoted_root_id: None,
             skeleton: strip_children(doc),
             root_children,
             page_children,

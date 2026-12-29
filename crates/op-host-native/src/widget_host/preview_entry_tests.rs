@@ -117,6 +117,67 @@ fn canvas_preview_space_drag_and_zoom_are_canvas_only() {
 }
 
 #[test]
+fn prototype_entry_uses_the_selected_board_and_only_lists_the_active_page() {
+    let document = jian_ops_schema::load_str(
+        r#"{"version":"1.1","pages":[
+            {"id":"other","name":"Other","children":[
+                {"type":"frame","id":"outside","screen":"/","width":390,"height":844}]},
+            {"id":"current","name":"Current","children":[
+                {"type":"frame","id":"first","name":"First","screen":"/first","width":390,"height":844},
+                {"type":"rectangle","id":"note","width":10,"height":10},
+                {"type":"frame","id":"second","name":"Second","width":250,"height":250,"children":[
+                    {"type":"frame","id":"button","width":50,"height":20,"semantics":{"role":"button"},
+                     "events":{"onTap":[{"push":"\"/first\""}]}},
+                    {"type":"rectangle","id":"icon","x":60,"width":20,"height":20}]}]}]}"#,
+    )
+    .unwrap()
+    .value;
+    for (selected, index, expected) in [
+        (&[][..], 0, "first"),
+        (&["second"], 1, "second"),
+        (&["button"], 1, "second"),
+        (&["button", "icon"], 1, "second"),
+        (&["first", "second"], 0, "first"),
+    ] {
+        let mut host = WidgetHostNative::new();
+        let mut state = EditorState::from_document(document.clone());
+        state.ui.active_page_index = 1;
+        host.install_imported_state(state);
+        host.editor_state
+            .apply(op_editor_core::EditorCommand::SetSelectionSet {
+                node_ids: selected.iter().map(|id| NodeId::new(*id)).collect(),
+            });
+        let before = host.editor_state.doc.clone();
+        assert!(host.toggle_preview((WIDTH, HEIGHT)));
+        let session = host.preview.as_mut().unwrap();
+        assert_eq!(session.screen_labels(), ["First", "Second"]);
+        assert_eq!(session.current_screen_index(), Some(index));
+        assert_eq!(session.framed_root().unwrap().0, expected);
+        let canvas = host.preview_canvas_rect(WIDTH, HEIGHT);
+        let tabs = op_editor_ui::widgets::screen_switcher_pills::ScreenSwitcherPills::pill_rects(
+            canvas, 2,
+        );
+        let tab = tabs[1 - index];
+        let center = tab.origin + tab.size * 0.5;
+        assert!(host.screen_switcher_press(center.x, center.y, WIDTH, HEIGHT));
+        assert!(host.screen_switcher_release());
+        let session = host.preview.as_mut().unwrap();
+        assert!(session.reconcile(1000).switched);
+        assert_eq!(session.current_screen_index(), Some(1 - index));
+        session.reset().unwrap();
+        assert_eq!(session.framed_root().unwrap().0, expected);
+        if expected == "second" {
+            let (x, y) = session.tap_target_center("button").unwrap();
+            assert!(session.dispatch_tap(x, y));
+            assert!(session.reconcile(2000).switched);
+            assert_eq!(session.framed_root().unwrap().0, "first");
+            assert!(session.can_pop());
+        }
+        assert_eq!(host.editor_state.doc, before);
+    }
+}
+
+#[test]
 fn preview_entry_buttons_choose_modes_and_restore_editing() {
     for scenario in [None, Some(TemplateScene::Slides)] {
         let document = jian_ops_schema::load_str(
@@ -167,6 +228,10 @@ fn preview_entry_buttons_choose_modes_and_restore_editing() {
         click(&mut host, Rect::xywh(WIDTH - 60.0, 10.0, 10.0, 20.0));
         assert!(host.editor_state.editor_ui.preview.mode);
         assert!(board(&host).is_none());
+        assert_eq!(
+            host.preview.as_ref().unwrap().framed_root().unwrap().0,
+            "second"
+        );
         assert!(!host.left_rail_visible());
         assert!(host.ai_chat_rect(WIDTH, HEIGHT).is_none());
         assert!(host

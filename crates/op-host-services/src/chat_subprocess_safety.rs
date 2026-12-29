@@ -82,9 +82,7 @@ pub fn claude_code_args(purpose: TurnPurpose) -> Vec<String> {
     let mut args: Vec<String> = Vec::new();
     if purpose == TurnPurpose::Generation {
         // `--disallowedTools` is variadic: it swallows every following bare
-        // argument, including the positional prompt. It therefore has to
-        // come first, followed by a single-valued flag, so the prompt that
-        // `PromptMode::PositionalArg` appends last is read as the prompt.
+        // argument. It therefore has to come first, followed by another flag.
         args.extend([
             "--disallowedTools".into(),
             CLAUDE_CODE_GENERATION_DISALLOWED_TOOLS.into(),

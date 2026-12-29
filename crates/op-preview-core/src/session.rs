@@ -49,6 +49,7 @@ pub(crate) struct ResetSeed {
     pub(crate) canvas_size: (f32, f32),
     pub(crate) active_theme: std::collections::BTreeMap<String, String>,
     pub(crate) active_page_index: usize,
+    pub(crate) editor_page: Option<crate::editor_preview::EditorPage>,
     pub(crate) preserve_authored_geometry: bool,
     pub(crate) presenting: bool,
     pub(crate) measure: Rc<dyn MeasureBackend>,
@@ -311,24 +312,29 @@ impl PreviewSession {
             canvas_size,
             active_theme: active_theme.clone(),
             active_page_index,
+            editor_page: None,
             preserve_authored_geometry,
             presenting,
-            measure: measure.clone(),
+            measure,
             host_capabilities,
             host_motion_preference,
         };
-        let debug = crate::debug_trace::PreviewDebugState::default();
-        let _ = canvas_size; // layout is root-derived, not canvas-derived.
+        Self::build(reset_seed, now_ms)
+    }
 
-        // Track C-1: if the document has no authored `screen` marker at
-        // all, auto-wire a preview-only clone with Track A's deterministic
-        // screen/nav pass before anything else runs, so a hand-drawn or
-        // pre-Track-A multi-screen document still enters App Mode. `doc`
-        // is a local binding for the rest of `enter` — it either points at
-        // the caller's document (untouched) or at `auto_wired` (owned
-        // here); either way the CALLER's document is never mutated. See
-        // `auto_wire`'s module doc for the "any marker → skip entirely"
-        // rationale.
+    pub(crate) fn build(reset_seed: ResetSeed, now_ms: u64) -> Result<Self, PreviewEnterError> {
+        let doc = &reset_seed.document;
+        let active_theme = &reset_seed.active_theme;
+        let active_page_index = reset_seed.active_page_index;
+        let preserve_authored_geometry = reset_seed.preserve_authored_geometry;
+        let presenting = reset_seed.presenting;
+        let measure = reset_seed.measure.clone();
+        let host_capabilities = reset_seed.host_capabilities;
+        let host_motion_preference = reset_seed.host_motion_preference;
+        let debug = crate::debug_trace::PreviewDebugState::default();
+
+        // Infer navigation on unmarked desktop pages before assigning any
+        // temporary routes. Both passes operate on the preview copy.
         #[cfg(feature = "desktop-host")]
         let auto_wired = (!presenting)
             .then(|| crate::auto_wire::auto_wire_for_preview(doc, active_page_index))
@@ -337,7 +343,6 @@ impl PreviewSession {
         // `screen` markers still drive App Mode.
         #[cfg(not(feature = "desktop-host"))]
         let auto_wired: Option<jian_ops_schema::PenDocument> = None;
-        let doc: &jian_ops_schema::PenDocument = auto_wired.as_ref().unwrap_or(doc);
 
         // Prepare the document EXACTLY as the design canvas does before
         // it lays out + paints (`op_pen_loader::layout_scene::
@@ -348,12 +353,18 @@ impl PreviewSession {
         // document pays no clone. Keeping this identical to the design
         // canvas means the runtime tree (ids, seeded widget values) and
         // the painted scene agree node-for-node.
-        let mut prepared = std::borrow::Cow::Borrowed(doc);
+        let mut prepared =
+            auto_wired.map_or(std::borrow::Cow::Borrowed(doc), std::borrow::Cow::Owned);
         if op_editor_core::ref_resolve::document_has_refs(&prepared) {
             prepared = std::borrow::Cow::Owned(
                 op_editor_core::ref_resolve::resolve_refs_for_canvas(&prepared),
             );
         }
+
+        let page_screens = reset_seed
+            .editor_page
+            .as_ref()
+            .map(|page| page.prepare(prepared.to_mut(), active_page_index));
 
         // Screen projection: marked multi-screen docs enter APP MODE
         // (entry screen mounted, ScreenRouter installed); unmarked docs
@@ -369,7 +380,10 @@ impl PreviewSession {
         if !presenting {
             let (projected, ws) = jian_ops_schema::screen_projection::project_screens(&prepared);
             projection_warnings.extend(ws.iter().map(|w| format!("preview: {w}")));
-            if let Some((normalized, _variants)) = projected {
+            if let Some((mut normalized, _variants)) = projected {
+                if let Some(screens) = &page_screens {
+                    screens.set_entry(&mut normalized);
+                }
                 prepared = std::borrow::Cow::Owned(normalized);
                 app_projected = true;
             }
@@ -458,7 +472,9 @@ impl PreviewSession {
             let mounted = cache.as_ref().map_or(&promoted_doc, |cache| &cache.paint);
             let table = jian_core::screens::ScreenTable::from_document(mounted.clone())
                 .ok_or(PreviewEnterError::LostRoutes)?;
-            let entries = crate::app_mode::screen_entries(&table, &promoted_doc);
+            let entries = page_screens
+                .map(|screens| screens.entries)
+                .unwrap_or_else(|| crate::app_mode::screen_entries(&table, &promoted_doc));
             let router = std::rc::Rc::new(jian_core::screens::ScreenRouter::new(
                 table.entry_path(),
                 table.paths(),

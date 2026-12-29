@@ -389,7 +389,7 @@ pub(crate) struct PushOutcome {
 }
 
 /// A handled reply: HTTP status line + JSON body, ready for
-/// `write_mcp_http_response`.
+/// `write_mcp_http_response_with_origin`.
 pub struct WebReply {
     pub(crate) status: &'static str,
     pub(crate) body: String,

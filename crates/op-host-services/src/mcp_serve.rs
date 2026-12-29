@@ -646,24 +646,13 @@ pub fn read_http_request_body<S: std::io::Read>(stream: &mut S) -> Result<String
     read_http_request(stream).map(|req| req.body)
 }
 
-/// Permissive-CORS (`*`) response writer — the convenience wrapper over
-/// [`write_mcp_http_response_with_origin`] for every caller that does not
-/// compute a per-request `Access-Control-Allow-Origin`.
-pub fn write_mcp_http_response<S: std::io::Write>(
-    stream: &mut S,
-    status: &str,
-    body: &str,
-) -> Result<(), McpServeError> {
-    write_mcp_http_response_with_origin(stream, status, body, Some("*"))
-}
-
-/// Like [`write_mcp_http_response`], but lets the caller supply the exact
+/// JSON response writer. The caller supplies the exact
 /// `Access-Control-Allow-Origin` value to emit: `Some(origin)` echoes that
 /// literal value, `None` omits the header entirely. Used by the web-canvas
 /// daemon (`web_canvas_server::serve_one`), which computes the right value
 /// per-request for its mode, and by the `--mcp-http` server, which echoes
 /// only its own loopback origin (`mcp_live::admission::loopback_cors_origin`).
-/// The `--serve-web` accept-loop overflow replies pass `None`.
+/// Replies sent by an accept loop itself pass `None`.
 pub(crate) fn write_mcp_http_response_with_origin<S: std::io::Write>(
     stream: &mut S,
     status: &str,

@@ -278,7 +278,7 @@ fn html_escape(s: &str) -> String {
 }
 
 /// Write a static reply with its own Content-Type (binary-safe body) — the
-/// JSON-only `write_mcp_http_response` cannot carry `application/wasm`.
+/// JSON-only `write_mcp_http_response_with_origin` cannot carry `application/wasm`.
 /// `cors_origin` is the precomputed `Access-Control-Allow-Origin` value
 /// (see `web_canvas_server::cors_origin_for`): `Some(origin)` echoes it,
 /// `None` omits the header — static GET routes are the auth-exempt

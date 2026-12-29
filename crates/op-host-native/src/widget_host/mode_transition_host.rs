@@ -82,15 +82,12 @@ impl WidgetHostNative {
                     return Ok(session);
                 }
             }
-            crate::preview::PreviewSession::enter_with_host_motion_preference(
-                &state.doc,
+            crate::preview::PreviewSession::enter_from_editor(
+                state,
                 canvas_size,
-                &state.ui.variables.active_theme,
-                state.ui.active_page_index,
                 state.editor_ui.preserve_authored_geometry,
                 presenting,
                 std::rc::Rc::new(op_pen_loader::JianTextMeasure::new()),
-                op_preview_core::EDITOR_PREVIEW_CAPABILITIES,
                 host_motion_preference(state.editor_ui.reduced_motion),
                 now_ms,
             )

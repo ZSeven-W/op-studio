@@ -77,9 +77,10 @@ impl EditorState {
             // Mint the page id BEFORE moving the root children out —
             // `max_node_id` must see the nodes that are migrating so
             // the new page id can't collide with one of them.
-            let id = allocator.allocate(taken)?;
+            let id: String = allocator.allocate(taken)?.into();
             let root = std::mem::take(&mut self.doc.children);
-            self.doc.pages = Some(vec![make_page(id.into(), "Page 1".to_string(), root)]);
+            self.doc.promoted_root_id = Some(id.clone());
+            self.doc.pages = Some(vec![make_page(id, "Page 1".to_string(), root)]);
         }
         Ok(())
     }

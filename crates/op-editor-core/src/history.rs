@@ -247,7 +247,11 @@ impl EditorState {
             cad.cancel();
         }
         let epoch = snapshot.doc.epoch();
-        self.doc.restore(snapshot.doc.materialize(), epoch);
+        self.doc.restore(
+            snapshot.doc.materialize(),
+            epoch,
+            snapshot.doc.promoted_root_id,
+        );
         self.page_groups = snapshot.page_groups;
         self.preserved_page_groups = snapshot.preserved_page_groups;
         self.page_nav.dialog = None;

@@ -110,15 +110,7 @@ impl PendingTarget {
     }
 
     pub fn resolve(self, state: &EditorState) -> Option<Target> {
-        let index = match &self.page {
-            Some(id) => state
-                .doc
-                .pages
-                .as_ref()?
-                .iter()
-                .position(|page| page.id == *id)?,
-            None => 0,
-        };
+        let index = page_index(state, self.page.as_deref())?;
         let children = roots(state, index);
         let node = match self.node {
             Some(node) => node,

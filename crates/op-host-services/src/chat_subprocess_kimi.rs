@@ -1,7 +1,8 @@
 //! Kimi Code CLI (`kimi`) as a text-only generation transport.
 //!
-//! `kimi -p <prompt> --output-format stream-json` runs one prompt and prints
-//! one JSON object per line: `{"role":"meta",…}` bookkeeping, then one
+//! `kimi --output-format stream-json -p --stdin` (`-p <prompt>` before 2.11.0,
+//! see `chat_subprocess_stdin`) runs one prompt and prints one JSON object per
+//! line: `{"role":"meta",…}` bookkeeping, then one
 //! `{"role":"assistant","content":…}` per assistant message (whole messages,
 //! not token deltas; thinking is never written). Errors go to stderr with a
 //! non-zero exit, which the shared exit path already reports.

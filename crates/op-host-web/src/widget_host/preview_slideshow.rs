@@ -155,10 +155,8 @@ impl WidgetHost {
             self.canvas_region(viewport_w, viewport_h);
         let canvas_size = (canvas_w, canvas_h);
         match crate::preview_host::enter_preview(
-            &self.editor_state.doc,
+            &self.editor_state,
             canvas_size,
-            &self.editor_state.ui.variables.active_theme,
-            self.editor_state.ui.active_page_index,
             slides.is_some(),
             self.now_ms,
         ) {
@@ -412,6 +410,24 @@ mod tests {
         host.finish_exit_teardown();
         assert!(!host.editor_state.editor_ui.preview.mode);
         assert!(host.preview.is_none());
+    }
+
+    #[cfg(feature = "web")]
+    #[test]
+    fn prototype_entry_starts_on_selected_board_even_in_a_deck() {
+        let mut host = web_preview_entry_host();
+        host.editor_state
+            .set_single_selection(op_editor_core::NodeId::new("two"));
+        assert!(host.enter_preview_intent(
+            1200.0,
+            800.0,
+            op_editor_core::preview_slideshow::PreviewIntent::Prototype
+        ));
+        assert!(host.editor_state.preview_slideshow().is_none());
+        let session = host.preview.as_ref().unwrap();
+        assert_eq!(session.screen_labels(), ["one", "two"]);
+        assert_eq!(session.current_screen_index(), Some(1));
+        assert_eq!(session.framed_root().unwrap().0, "two");
     }
 
     #[cfg(feature = "web")]

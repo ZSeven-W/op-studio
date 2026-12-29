@@ -99,12 +99,8 @@ impl PreviewSession {
         self.app.is_some()
     }
 
-    /// Track C-2's screen-switcher pill row: `(path, display label)` pairs
-    /// in a STABLE order (paths sorted ascending — not read straight off
-    /// `ScreenTable`'s internal collection so the pill order can't shuffle
-    /// on an unrelated jian refactor). The label is the routed page's own
-    /// `name` (`screen_projection` sets it from the source frame's name),
-    /// falling back to the path's slug when a screen was never named.
+    /// Screen-switcher (path, label) pairs in display order. Editor previews
+    /// retain board order even when a later board is mounted first.
     /// Empty outside APP MODE.
     pub fn screen_switcher_entries(&self) -> Vec<(String, String)> {
         self.screen_entries().to_vec()

@@ -3,6 +3,14 @@ use std::collections::BTreeMap;
 mod target;
 pub use target::PendingTarget;
 
+fn page_index(state: &EditorState, page_id: Option<&str>) -> Option<usize> {
+    let Some(pages) = state.doc.pages.as_ref().filter(|pages| !pages.is_empty()) else {
+        return page_id.is_none().then_some(0);
+    };
+    let id = page_id.or(state.doc.promoted_root_id.as_deref())?;
+    pages.iter().position(|page| page.id == id)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Canvas {
     pub page: Option<String>,
@@ -29,15 +37,7 @@ impl Canvas {
     }
 
     pub fn index(&self, state: &EditorState) -> Option<usize> {
-        match &self.page {
-            Some(id) => state
-                .doc
-                .pages
-                .as_ref()?
-                .iter()
-                .position(|page| &page.id == id),
-            None => Some(0),
-        }
+        page_index(state, self.page.as_deref())
     }
 
     pub fn retain_valid_theme(&mut self, state: &EditorState) {
@@ -85,15 +85,7 @@ pub struct Target {
 
 impl Target {
     pub fn page_index(&self, state: &EditorState) -> Option<usize> {
-        match &self.page {
-            Some(id) => state
-                .doc
-                .pages
-                .as_ref()?
-                .iter()
-                .position(|page| &page.id == id),
-            None => Some(0),
-        }
+        page_index(state, self.page.as_deref())
     }
 }
 

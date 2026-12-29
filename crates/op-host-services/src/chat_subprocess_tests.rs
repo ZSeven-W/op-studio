@@ -201,7 +201,7 @@ fn for_cli_claude_code_seeds_print_stream_json_flags() {
     assert!(p.args.iter().any(|a| a == "--verbose"));
     assert!(p.args.iter().any(|a| a == "stream-json"));
     assert_eq!(p.label, "Claude Code");
-    assert_eq!(p.prompt_mode, PromptMode::PositionalArg);
+    assert_eq!(p.prompt_mode, PromptMode::Stdin);
 }
 
 #[test]

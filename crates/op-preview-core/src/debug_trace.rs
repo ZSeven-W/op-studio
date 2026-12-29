@@ -587,18 +587,7 @@ impl crate::session::PreviewSession {
         let seed = self.reset_seed.clone();
         let now_ms = self.last_now_ms;
         let asset_source_identity = self.asset_source_identity;
-        let rebuilt = crate::PreviewSession::enter_with_host_motion_preference(
-            &seed.document,
-            seed.canvas_size,
-            &seed.active_theme,
-            seed.active_page_index,
-            seed.preserve_authored_geometry,
-            seed.presenting,
-            seed.measure,
-            seed.host_capabilities,
-            seed.host_motion_preference,
-            now_ms,
-        )?;
+        let rebuilt = crate::PreviewSession::build(seed, now_ms)?;
         *self = rebuilt;
         self.asset_source_identity = asset_source_identity;
         self.begin_lifecycle(now_ms);

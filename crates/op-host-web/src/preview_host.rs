@@ -11,24 +11,19 @@ use op_preview_core::PreviewSession;
 
 /// Build a preview session backed by pure-Rust [`JianTextMeasure`].
 pub fn enter_preview(
-    doc: &jian_ops_schema::PenDocument,
+    state: &op_editor_core::EditorState,
     canvas_size: (f32, f32),
-    active_theme: &std::collections::BTreeMap<String, String>,
-    active_page_index: usize,
     presenting: bool,
     now_ms: u64,
 ) -> Result<PreviewSession, op_preview_core::PreviewEnterError> {
     let measure_backend = Rc::new(JianTextMeasure::new());
 
-    PreviewSession::enter_with_host_motion_preference(
-        doc,
+    PreviewSession::enter_from_editor(
+        state,
         canvas_size,
-        active_theme,
-        active_page_index,
         false,
         presenting,
         measure_backend,
-        op_preview_core::EDITOR_PREVIEW_CAPABILITIES,
         host_motion_preference(),
         now_ms,
     )
