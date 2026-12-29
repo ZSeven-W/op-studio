@@ -279,6 +279,19 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "settings.mcp.sharedViewDesc" => {
             "Permitir que o MCP altere página, seleção, ferramenta e vista"
         }
+        "mcp.activity" => "Atividade MCP",
+        "mcp.edited" => "MCP editou",
+        "mcp.following" => "Seguindo MCP",
+        "mcp.waiting" => "Aguardando edições do MCP",
+        "mcp.noTarget" => "Documento editado · Sem destino",
+        "mcp.locate" => "Localizar",
+        "mcp.result" => "Resultado",
+        "mcp.follow" => "Seguir",
+        "mcp.stop" => "Parar",
+        "mcp.return" => "Minha vista",
+        "mcp.settings" => "Ajustes MCP · Compartilhar vista",
+        "mcp.stopped" => "Já não está a seguir",
+        "mcp.resume" => "Retomar",
         _ => return None,
     })
 }

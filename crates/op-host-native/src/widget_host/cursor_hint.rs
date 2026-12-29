@@ -64,6 +64,18 @@ impl WidgetHostNative {
     }
 
     pub fn cursor_hint(&self, x: f32, y: f32, viewport_w: f32, viewport_h: f32) -> CursorHint {
+        if let Some(action) = op_editor_ui::widgets::mcp_activity::hit(
+            &self.editor_state,
+            Point2D::new(x, y),
+            viewport_w,
+            viewport_h,
+        ) {
+            return if action == op_editor_core::mcp_activity::Action::Background {
+                CursorHint::Default
+            } else {
+                CursorHint::Pointer
+            };
+        }
         if let Some(hint) = op_editor_ui::widgets::page_organizer::cursor_hint(
             &self.editor_state,
             Point2D::new(x, y),

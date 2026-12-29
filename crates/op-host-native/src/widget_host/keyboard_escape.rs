@@ -14,6 +14,12 @@ impl WidgetHostNative {
     /// Escape — priority cascade: rename → property → pickers →
     /// chat → selection. One layer per press.
     pub fn apply_escape(&mut self) -> bool {
+        if self.editor_state.editor_ui.mcp_activity.menu.is_some()
+            && op_editor_ui::widgets::mcp_activity::escape(&mut self.editor_state)
+        {
+            self.mark_dirty();
+            return true;
+        }
         if self.editor_state.finish_model_orbit() {
             self.mark_dirty();
             return true;
@@ -305,6 +311,10 @@ impl WidgetHostNative {
         // close path to release input ownership and collapsed chat state.
         if let Some(kind) = self.editor_state.editor_ui.mobile_sheet {
             self.toggle_mobile_sheet(kind);
+            self.mark_dirty();
+            return true;
+        }
+        if op_editor_ui::widgets::mcp_activity::escape(&mut self.editor_state) {
             self.mark_dirty();
             return true;
         }

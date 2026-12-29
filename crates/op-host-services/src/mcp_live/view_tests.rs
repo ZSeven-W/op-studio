@@ -134,6 +134,203 @@ fn page_relative_writes_and_undo_keep_both_views_independent() {
     server.stop();
 }
 
+fn paint_activity(state: &mut EditorState, now: u64) {
+    use op_editor_ui::widgets::mcp_activity;
+    let changed = mcp_activity::prepare(state, now, false);
+    let scene = op_pen_loader::editor_state_to_active_page_layout_scene(state);
+    mcp_activity::advance(
+        state,
+        &scene,
+        op_editor_ui::Rect::xywh(200., 40., 900., 600.),
+        now,
+        changed,
+    );
+}
+
+#[test]
+fn follow_only_tracks_committed_edits_and_preserves_the_return_point() {
+    use op_editor_core::mcp_activity::{Action, Canvas};
+    use op_editor_ui::widgets::mcp_activity;
+    let mut state = orders();
+    state.editor_ui.home.visible = false;
+    state.editor_ui.agent_settings.mcp_server.running = true;
+    let original = Canvas::capture(&state);
+    let mut server = McpLiveServer::start(0).unwrap();
+    assert!(mcp_activity::open(&mut state, 700., 1));
+    mcp_activity::activate(&mut state, Action::Follow, 1);
+    call(
+        &mut server,
+        &mut state,
+        "set_active_page",
+        json!({"pageId":"shipping"}),
+    );
+    call(
+        &mut server,
+        &mut state,
+        "set_viewport",
+        json!({"zoom_percent":"65"}),
+    );
+    call(
+        &mut server,
+        &mut state,
+        "get_screenshot",
+        json!({"nodeId":"ship"}),
+    );
+    paint_activity(&mut state, 500);
+    assert_eq!(original, Canvas::capture(&state));
+    assert!(!state.editor_ui.mcp_activity.has_edits);
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"node_id":"ship","name":"Shipped"}),
+    );
+    paint_activity(&mut state, 600);
+    assert_eq!(state.ui.active_page_index, 1);
+    assert_eq!(state.viewport.zoom, 1.25);
+    assert!(state.editor_ui.mcp_activity.following);
+    let shown = state.viewport;
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"node_id":"ship","x":"10"}),
+    );
+    paint_activity(&mut state, 710);
+    assert_eq!(state.viewport, shown);
+    assert_eq!(state.editor_ui.mcp_activity.due, Some(900));
+    paint_activity(&mut state, 905);
+    assert!(state.editor_ui.mcp_activity.flight.is_none());
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"node_id":"ship","x":"2500"}),
+    );
+    paint_activity(&mut state, 1350);
+    assert!(state.editor_ui.mcp_activity.flight.is_some());
+    paint_activity(&mut state, 1600);
+    assert!(state.viewport.pan_x < -2000.);
+    assert!(mcp_activity::escape(&mut state));
+    assert!(!state.editor_ui.mcp_activity.following);
+    assert_eq!(state.ui.active_page_index, 1);
+    mcp_activity::activate(&mut state, Action::Return, 1650);
+    assert_eq!(original, Canvas::capture(&state));
+    assert_eq!(
+        call(&mut server, &mut state, "get_selection", json!({}))["activePageId"],
+        "shipping"
+    );
+    server.stop();
+}
+
+#[test]
+fn follow_waits_for_first_and_later_edits_without_an_idle_timer() {
+    use op_editor_core::mcp_activity::{Action, Canvas};
+    use op_editor_ui::widgets::mcp_activity;
+    let mut state = orders();
+    state.editor_ui.home.visible = false;
+    state.editor_ui.agent_settings.mcp_server.running = true;
+    let original = Canvas::capture(&state);
+    let mut server = McpLiveServer::start(0).unwrap();
+    assert!(mcp_activity::open(&mut state, 700., 1));
+    mcp_activity::activate(&mut state, Action::Follow, 1);
+    paint_activity(&mut state, 600_000);
+    assert!(state.editor_ui.mcp_activity.following);
+    assert_eq!(original, Canvas::capture(&state));
+    assert_eq!(state.editor_ui.mcp_activity.deadline(600_000), None);
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"pageId":"shipping","node_id":"ship","name":"Packed"}),
+    );
+    paint_activity(&mut state, 600_100);
+    assert_eq!(state.ui.active_page_index, 1);
+    paint_activity(&mut state, 1_200_000);
+    assert!(state.editor_ui.mcp_activity.following);
+    assert_eq!(state.editor_ui.mcp_activity.deadline(1_200_000), None);
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"pageId":"orders","node_id":"search","name":"Lookup"}),
+    );
+    paint_activity(&mut state, 1_200_100);
+    assert_eq!(state.ui.active_page_index, 0);
+    assert!(state.editor_ui.mcp_activity.following);
+    mcp_activity::activate(&mut state, Action::Return, 1_200_200);
+    assert_eq!(original, Canvas::capture(&state));
+    assert!(!state.editor_ui.mcp_activity.following);
+    server.stop();
+}
+
+#[test]
+fn manual_browsing_and_local_edits_wait_for_the_next_mcp_target() {
+    use op_editor_core::mcp_activity::Action;
+    use op_editor_ui::widgets::mcp_activity;
+    let mut state = orders();
+    state.editor_ui.home.visible = false;
+    let mut server = McpLiveServer::start(0).unwrap();
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"pageId":"shipping","node_id":"ship","name":"Packed"}),
+    );
+    paint_activity(&mut state, 100);
+    assert_eq!(state.ui.active_page_index, 0);
+    mcp_activity::activate(&mut state, Action::Locate, 110);
+    paint_activity(&mut state, 115);
+    assert_eq!(state.ui.active_page_index, 1);
+    assert!(!state.editor_ui.mcp_activity.following);
+    mcp_activity::activate(&mut state, Action::Follow, 200);
+    paint_activity(&mut state, 210);
+    state.viewport.zoom = 2.;
+    state.viewport.pan_x = -1200.;
+    paint_activity(&mut state, 220);
+    assert!(state.editor_ui.mcp_activity.following);
+    assert!(state.set_active_page(0));
+    assert!(state.set_active_page_background_color(Some("#123456".into())));
+    let local = state.viewport;
+    paint_activity(&mut state, 10_000);
+    assert_eq!(state.ui.active_page_index, 0);
+    assert_eq!(state.viewport, local);
+    assert!(state.editor_ui.mcp_activity.following);
+    state.editor_ui.hint_pointer_down = true;
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"pageId":"orders","node_id":"search","name":"Find"}),
+    );
+    paint_activity(&mut state, 10_100);
+    assert_eq!(state.viewport, local);
+    call(
+        &mut server,
+        &mut state,
+        "update_node",
+        json!({"pageId":"shipping","node_id":"ship","name":"Sent"}),
+    );
+    paint_activity(&mut state, 10_200);
+    assert_eq!(state.ui.active_page_index, 0);
+    state.editor_ui.hint_pointer_down = false;
+    state.editor_ui.agent_settings_open = true;
+    paint_activity(&mut state, 11_000);
+    assert_eq!(state.ui.active_page_index, 0);
+    state.editor_ui.agent_settings_open = false;
+    paint_activity(&mut state, 11_100);
+    assert_eq!(state.ui.active_page_index, 1);
+    assert!(state.editor_ui.mcp_activity.following);
+    assert_eq!(state.viewport.zoom, 2.);
+    mcp_activity::activate(&mut state, Action::Stop, 11_200);
+    assert!(!state.editor_ui.mcp_activity.following);
+    assert!(state.editor_ui.mcp_activity.original.is_some());
+    mcp_activity::activate(&mut state, Action::Return, 11_300);
+    assert_eq!(state.ui.active_page_index, 0);
+    assert_eq!(state.viewport.zoom, 1.25);
+    server.stop();
+}
+
 fn themed_canvas() -> EditorState {
     let doc = op_pen_loader::load_canonical(
         r##"{

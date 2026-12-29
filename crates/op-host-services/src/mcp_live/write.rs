@@ -81,7 +81,12 @@ impl McpLiveServer {
             EditorCommand::SetActivePage { .. } | EditorCommand::SetActivePageById(_)
         );
         let redo = matches!(cmd, EditorCommand::Redo);
+        let revision = state.document_revision();
+        let mut pending = None;
         let apply = |state: &mut EditorState| {
+            if source == Source::Agent {
+                pending = op_editor_core::mcp_activity::PendingTarget::inspect(state, &cmd);
+            }
             let ids_before = (tool_name == "batch_design")
                 .then(|| crate::design_agent_tools::collect_active_node_ids(state));
             let repair_scope = crate::mcp_serve::mobile_repair_scope(&tool_name, state);
@@ -92,7 +97,7 @@ impl McpLiveServer {
         };
         let (applied, repaired, ids_before) = if let Some(agent) = &mut view {
             let Some(((applied, repaired, ids), visible)) =
-                agent.edit(state, switching, redo, apply)
+                view::edit(agent, state, switching, redo, apply)
             else {
                 editor.close(edit);
                 let _ = ack.send(ApplyAck { applied: false });
@@ -106,6 +111,13 @@ impl McpLiveServer {
         if let (true, Some(agent)) = (applied && kept, view) {
             if let Some(current) = self.view.current(editor.state(), epoch, source) {
                 *current = agent;
+            }
+        }
+        if applied && kept && source == Source::Agent {
+            let state = editor.state();
+            if state.document_revision() != revision {
+                let target = pending.and_then(|edit| edit.resolve(state));
+                state.record_mcp_edit(target);
             }
         }
         if let (true, true, Some(ids_before)) = (applied, kept, ids_before) {

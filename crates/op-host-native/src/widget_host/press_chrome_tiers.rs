@@ -162,6 +162,12 @@ impl WidgetHostNative {
                 // The modal paints above the inspector. Release its complete
                 // input family before the shared flow makes Settings visible.
                 self.release_property_keyboard_owner();
+                if op_editor_ui::widgets::mcp_activity::open(&mut self.editor_state, x, self.now_ms)
+                {
+                    self.close_image_popovers_for_higher_overlay();
+                    self.mark_dirty();
+                    return Some(true);
+                }
             }
             self.close_image_popovers_for_higher_overlay();
             use op_editor_ui::widgets::host_residual_bridge::HostResidualExt;

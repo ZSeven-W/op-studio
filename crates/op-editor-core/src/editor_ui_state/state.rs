@@ -7,7 +7,6 @@ use super::exports::*;
 use crate::node_id::NodeId;
 use crate::tool::Tool;
 use std::collections::HashSet;
-
 /// Editor-UI overlay + panel state — the widget-layer toggles, hover
 /// targets, menu / modal open flags and panel metrics that the ~30
 /// editor widgets paint from. Faithful superset of the UI subset
@@ -250,6 +249,7 @@ pub struct EditorUiState {
     pub slides_panel: SlidesPanelState,
     /// Floating `Cmd+,` agent-settings modal open.
     pub agent_settings_open: bool,
+    pub mcp_activity: crate::mcp_activity::Activity,
     pub agent_settings: crate::agent_settings::AgentSettings,
     pub agent_settings_drag: Option<crate::agent_settings::AgentSettingsDrag>,
     /// Draft, caret, selection, and blink state for the focused settings-modal input.

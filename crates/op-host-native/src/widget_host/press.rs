@@ -101,6 +101,17 @@ impl WidgetHostNative {
     /// Right-click handler — opens the LayerPanel context menu on
     /// a layer row OR page row.
     pub fn apply_right_press(&mut self, x: f32, y: f32, viewport_w: f32, viewport_h: f32) -> bool {
+        if self
+            .editor_state
+            .editor_ui
+            .mcp_activity
+            .menu
+            .take()
+            .is_some()
+        {
+            self.mark_dirty();
+            return true;
+        }
         if self.editor_state.page_nav.drag.take().is_some()
             || self.editor_state.page_nav.dialog.take().is_some()
         {
@@ -231,6 +242,16 @@ impl WidgetHostNative {
         self.editor_state.editor_ui.control_hint = None;
         self.last_viewport_w = viewport_width;
         self.last_viewport_h = viewport_height;
+        if op_editor_ui::widgets::mcp_activity::press(
+            &mut self.editor_state,
+            Point2D::new(x, y),
+            viewport_width,
+            viewport_height,
+            self.now_ms,
+        ) {
+            self.mark_dirty();
+            return true;
+        }
         if op_editor_ui::widgets::document_find::press(self, x, y, viewport_width, viewport_height)
         {
             return true;

@@ -341,6 +341,17 @@ impl WidgetHostNative {
         viewport_height: f32,
         zoom_intent: bool,
     ) -> bool {
+        if self.editor_state.editor_ui.mcp_activity.menu.is_some()
+            || op_editor_ui::widgets::mcp_activity::hit(
+                &self.editor_state,
+                op_editor_ui::Point2D::new(x, y),
+                viewport_width,
+                viewport_height,
+            )
+            .is_some()
+        {
+            return true;
+        }
         if op_editor_ui::widgets::menu_bounds::wheel(
             &mut self.editor_state,
             op_editor_ui::Point2D::new(x, y),

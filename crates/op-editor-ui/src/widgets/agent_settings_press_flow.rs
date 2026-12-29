@@ -129,6 +129,7 @@ pub fn apply_agent_settings_hit(
         AgentSettingsHit::ToggleMcpSharedView => {
             commit(state);
             state.editor_ui.agent_settings.mcp_shared_view ^= true;
+            state.editor_ui.mcp_activity = Default::default();
             SettingsPressOutcome::handled()
         }
         AgentSettingsHit::SelectTab(tab) => {

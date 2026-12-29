@@ -277,6 +277,19 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "settings.mcp.sharedViewDesc" => {
             "MCP によるページ、選択、ツール、表示位置と倍率の変更を許可"
         }
+        "mcp.activity" => "MCP のアクティビティ",
+        "mcp.edited" => "MCP が編集",
+        "mcp.following" => "MCP を追跡中",
+        "mcp.waiting" => "MCP による編集を待っています",
+        "mcp.noTarget" => "編集済み · 移動先なし",
+        "mcp.locate" => "位置を表示",
+        "mcp.result" => "結果を表示",
+        "mcp.follow" => "追跡",
+        "mcp.stop" => "追跡停止",
+        "mcp.return" => "元の表示",
+        "mcp.settings" => "MCP 設定 · 表示の共有",
+        "mcp.stopped" => "追従を停止しました",
+        "mcp.resume" => "追従を再開",
         _ => return None,
     })
 }

@@ -27,6 +27,14 @@ impl WidgetHostNative {
         // Consume the one-shot wake even if Home, preview or a modal has
         // replaced the canvas. Only another preview can arm it again.
         self.zoom_preview_pending = false;
+        let mcp_page_changed = op_editor_ui::widgets::mcp_activity::prepare(
+            &mut self.editor_state,
+            self.now_ms,
+            self.drag.is_some() || self.node_drag.is_some(),
+        );
+        if mcp_page_changed {
+            self.mark_editor_state_dirty();
+        }
         self.editor_state.tick_connection_navigation(self.now_ms);
         op_editor_ui::widgets::menu_bounds::resize(
             &mut self.editor_state,
@@ -147,6 +155,15 @@ impl WidgetHostNative {
         // paint pass. Every widget builder below reads `editor_state`
         // directly; the canvas reads `self.layout_scene`.
         self.refresh_layout_scene();
+        let mcp_canvas =
+            canvas_geometry::canvas_rect(&self.editor_state, viewport_width, viewport_height);
+        op_editor_ui::widgets::mcp_activity::advance(
+            &mut self.editor_state,
+            &self.layout_scene,
+            mcp_canvas,
+            self.now_ms,
+            mcp_page_changed,
+        );
         // Presenting a deck hides the EDITING chrome — rails, tool column,
         // chat, status bar. It is paint-side policy only: no panel state is
         // touched, so leaving the presentation restores exactly the layout
@@ -435,6 +452,7 @@ impl WidgetHostNative {
             }
         }
 
+        op_editor_ui::widgets::mcp_activity::highlight(&self.editor_state, frame, canvas_rect);
         // 8.6. PropertyPanel overlays — painted after canvas floating
         //      controls so the image-fill popover can cover the zoom
         //      status pill when it extends into the canvas.
@@ -453,6 +471,12 @@ impl WidgetHostNative {
         }
 
         self.paint_mobile_chrome(frame, viewport_width, viewport_height);
+        op_editor_ui::widgets::mcp_activity::paint(
+            &self.editor_state,
+            frame,
+            viewport_width,
+            viewport_height,
+        );
 
         self.paint_top_bar_tooltip_overlay(frame, &top_bar, top_bar_rect, viewport_width);
 

@@ -286,6 +286,7 @@ pub mod image_panel_flow;
 pub mod image_popover_input_flow;
 pub mod keyboard_shortcut_flow;
 mod layer_context_flow;
+pub mod mcp_activity;
 pub mod pen_press_flow;
 pub mod press_flow;
 pub mod preview_slideshow_flow;

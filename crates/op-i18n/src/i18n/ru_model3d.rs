@@ -277,6 +277,19 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "settings.mcp.sharedViewDesc" => {
             "Разрешить MCP менять страницу, выделение, инструмент и масштаб"
         }
+        "mcp.activity" => "Активность MCP",
+        "mcp.edited" => "MCP изменил",
+        "mcp.following" => "Слежу за MCP",
+        "mcp.waiting" => "Ожидание изменений MCP",
+        "mcp.noTarget" => "Изменено · Нет цели",
+        "mcp.locate" => "Найти",
+        "mcp.result" => "Результат",
+        "mcp.follow" => "Следить",
+        "mcp.stop" => "Стоп",
+        "mcp.return" => "Мой вид",
+        "mcp.settings" => "Настройки MCP · Общий вид",
+        "mcp.stopped" => "Слежение остановлено",
+        "mcp.resume" => "Продолжить",
         _ => return None,
     })
 }

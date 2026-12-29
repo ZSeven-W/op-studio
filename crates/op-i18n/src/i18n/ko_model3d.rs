@@ -279,6 +279,19 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "settings.mcp.sharedViewDesc" => {
             "MCP가 페이지, 선택, 도구, 화면 위치 및 배율을 변경하도록 허용"
         }
+        "mcp.activity" => "MCP 활동",
+        "mcp.edited" => "MCP 편집",
+        "mcp.following" => "MCP 따라가는 중",
+        "mcp.waiting" => "MCP 편집 대기 중",
+        "mcp.noTarget" => "편집됨 · 대상 없음",
+        "mcp.locate" => "위치 보기",
+        "mcp.result" => "결과 보기",
+        "mcp.follow" => "따라가기",
+        "mcp.stop" => "중지",
+        "mcp.return" => "내 보기",
+        "mcp.settings" => "MCP 설정 · 캔버스 보기 공유",
+        "mcp.stopped" => "따라가기 중지됨",
+        "mcp.resume" => "다시 시작",
         _ => return None,
     })
 }

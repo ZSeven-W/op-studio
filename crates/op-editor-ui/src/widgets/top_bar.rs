@@ -128,6 +128,7 @@ pub struct TopBar {
     /// Number of enabled MCP CLI integrations — the `· N MCP` half
     /// of the chip status.
     pub mcp_count: u32,
+    pub mcp_status: Option<&'static str>,
     /// Sanitized collaboration status and epoch-local participant avatars.
     pub collab: CollabTopBarModel,
     pub theme: Theme,
@@ -193,6 +194,7 @@ impl TopBar {
             agent_count: 1,
             connected: [false; 8],
             mcp_count: 0,
+            mcp_status: None,
             collab: CollabTopBarModel::default(),
             theme: Theme::dark(),
             label_edited: "",
@@ -252,6 +254,13 @@ impl TopBar {
             agent_count,
             connected,
             mcp_count,
+            mcp_status: if ui.mcp_activity.following {
+                Some(translate(ui, "mcp.following"))
+            } else if ui.mcp_activity.until != 0 {
+                Some(translate(ui, "mcp.edited"))
+            } else {
+                None
+            },
             collab: CollabTopBarModel::for_editor_ui(ui),
             theme: theme_for(ui),
             label_edited: translate(ui, "topbar.edited"),
@@ -337,6 +346,9 @@ impl TopBar {
     /// `top-bar.tsx` parity). `None` when nothing is set up, in
     /// which case the caller paints the `Agents & MCP` label.
     pub(super) fn chip_status_text(&self) -> Option<String> {
+        if let Some(status) = self.mcp_status {
+            return Some(status.to_owned());
+        }
         if self.agent_count == 0 && self.mcp_count == 0 {
             return None;
         }

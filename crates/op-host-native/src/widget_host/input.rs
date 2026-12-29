@@ -446,6 +446,17 @@ impl WidgetHostNative {
     }
 
     fn apply_cursor_move_inner(&mut self, x: f32, y: f32) -> bool {
+        if !self.editor_state.editor_ui.hint_pointer_down
+            && op_editor_ui::widgets::mcp_activity::hover(
+                &mut self.editor_state,
+                op_editor_ui::Point2D::new(x, y),
+                self.last_viewport_w,
+                self.last_viewport_h,
+            )
+        {
+            self.mark_dirty();
+            return true;
+        }
         let point = op_editor_ui::Point2D::new(x, y);
         if op_editor_ui::widgets::page_organizer::hover(
             &mut self.editor_state,

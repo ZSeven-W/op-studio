@@ -87,6 +87,7 @@ impl Default for EditorUiState {
             motion_expanded: None,
             slides_panel: super::SlidesPanelState::default(),
             agent_settings_open: false,
+            mcp_activity: Default::default(),
             agent_settings: crate::agent_settings::AgentSettings::default(),
             agent_settings_drag: None,
             settings_input: jian_core::text_input::TextInputState::default(),

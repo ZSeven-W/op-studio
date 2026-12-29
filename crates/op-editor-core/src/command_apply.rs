@@ -39,12 +39,12 @@ use jian_ops_schema::variable::{VariableKind, VariableScalar};
 mod app_state;
 mod helpers;
 
-pub(crate) use helpers::command_marks_document_dirty;
 use helpers::{
     apply_authored_subtree_on_page, apply_import_svg_on_active_page,
-    apply_insert_node_on_active_page, apply_kit_component_on_page, command_page_index,
-    parse_align_action, parse_tool, parse_variable_kind,
+    apply_insert_node_on_active_page, apply_kit_component_on_page, parse_align_action, parse_tool,
+    parse_variable_kind,
 };
+pub(crate) use helpers::{command_marks_document_dirty, command_page_index};
 
 impl EditorState {
     /// Inner command dispatch behind `apply_with_allocator` (wrapper records

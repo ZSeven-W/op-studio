@@ -80,6 +80,9 @@ impl DesktopApp {
             // Report the change so the caller removes the stale port file.
             if let Some(mut server) = self.mcp_server.take() {
                 server.stop();
+                let activity = &mut self.host.editor_state_mut().editor_ui.mcp_activity;
+                activity.stop();
+                activity.stopped = false;
                 return true;
             }
             return false;

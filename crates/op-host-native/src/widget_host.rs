@@ -169,6 +169,8 @@ mod keyboard_delete;
 mod keyboard_escape;
 mod keyboard_send;
 mod kit_shell;
+#[cfg(test)]
+mod mcp_activity_tests;
 mod missing_fonts_dispatch;
 #[cfg(test)]
 mod mobile_touch_tests;

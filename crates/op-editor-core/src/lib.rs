@@ -140,6 +140,7 @@ mod instance_child_override;
 pub mod instance_override;
 pub mod interaction_edit;
 pub mod interaction_edit_apply;
+pub mod mcp_activity;
 pub mod missing_fonts;
 pub mod model3d;
 pub mod model_surface;
