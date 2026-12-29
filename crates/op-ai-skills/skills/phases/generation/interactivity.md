@@ -128,17 +128,18 @@ I(cart,{type:'text',name:'Subtotal',content:'¥60',bindings:{content:"'¥' + to_
 I(cart,{type:'text',name:'Total',content:'¥60',bindings:{content:"'¥' + to_str("+subtotal+')'}});
 ```
 
-MULTI-SCREEN NAVIGATION — only top-level frames carry `screen` route strings:
-exactly ONE entry `"screen":"/"`; other frames have unique paths. The orchestrator
-supplies exact routes; reuse them. A nested `screen` is ignored; the `route` field is schema-only and does not
-navigate. Use `push` on detail-opening cards, `replace` on tabs/sidebar, `pop`
-on back controls: `{ "pop": null }`. Routes are expression strings including literal quotes:
+MULTI-SCREEN NAVIGATION — reuse assigned `screen` paths on top-level frames only.
+Exactly one entry `"screen":"/"`; unique paths elsewhere. Nested `screen` is ignored.
+The `route` field is schema-only. Use `push` for details, `replace` for tabs/sidebar,
+and `{ "pop": null }` for back. Quote route literals inside expressions:
 `events:{onTap:[{push:'"/details"'}]}`, never `{push:'/details'}`.
 
-`get_prototype_connections` reads links. `set_prototype_connection` adds navigation.
-`upsert_flow_annotation`: rules, not comments. Use sourceId, label and optional
-description for a control. Add targetId for field data flow or board transitions.
-Keep existing layouts. Arrange new boards for flow. One `routing.via` point can help.
+`get_prototype_connections` reads links; `set_prototype_connection` adds navigation.
+`upsert_flow_annotation`: rules, not comments. For one control use sourceId, label
+and optional description. Omit `routing.labelOffset` unless collapsed icons collide;
+ignore temporary overlap when expanded. Add targetId for field data flow or board
+transitions. Keep existing layouts. Arrange new boards for flow. One `routing.via`
+point can help.
 
 PLACEMENT / CORRECTNESS:
 - Declare state at the lowest common ancestor; document-root state for shared
