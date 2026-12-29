@@ -9,8 +9,10 @@
 
 use jian_ops_schema::node::PenNode;
 use jian_ops_schema::PenDocument;
+use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 /// Names one exact content. Never reused, so equal values mean equal
 /// documents even across clones and across different documents.
@@ -30,16 +32,88 @@ pub type RootSlot = (Option<usize>, usize);
 /// Readers catch up at least once per frame; older edits need no detail.
 const MAX_EDITS: usize = 64;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PageKey(DocEpoch);
+
+impl PageKey {
+    fn new() -> Self {
+        Self(DocEpoch::next())
+    }
+}
+
+#[derive(Debug, Default)]
+struct PageKeys {
+    implicit: Option<PageKey>,
+    explicit: HashMap<String, PageKey>,
+}
+
 #[derive(Debug, Clone)]
 pub struct TrackedDoc {
     doc: PenDocument,
     pub(crate) promoted_root_id: Option<String>,
+    page_keys: Arc<PageKeys>,
     epoch: DocEpoch,
     /// The latest edits confined to one root, each with the epoch before it.
     edits: Vec<(DocEpoch, RootSlot)>,
 }
 
 impl TrackedDoc {
+    pub fn page_key(&self, index: usize) -> Option<PageKey> {
+        match self.doc.pages.as_deref() {
+            None | Some([]) => self.page_keys.implicit.filter(|_| index == 0),
+            Some(pages) => self.page_keys.explicit.get(&pages.get(index)?.id).copied(),
+        }
+    }
+
+    pub(crate) fn page_index(&self, key: PageKey) -> Option<usize> {
+        match self.doc.pages.as_deref() {
+            None | Some([]) => (self.page_keys.implicit == Some(key)).then_some(0),
+            Some(pages) => pages
+                .iter()
+                .position(|page| self.page_keys.explicit.get(&page.id) == Some(&key)),
+        }
+    }
+
+    pub(crate) fn sync_page_keys(&mut self) {
+        self.reconcile_page_keys(None);
+    }
+
+    fn reconcile_page_keys(&mut self, previous_root: Option<&str>) {
+        let keys = &self.page_keys;
+        let pages = self.doc.pages.as_deref().unwrap_or_default();
+        if pages.is_empty() {
+            if keys.implicit.is_none() {
+                let original = previous_root.and_then(|id| keys.explicit.get(id)).copied();
+                self.page_keys = Arc::new(PageKeys {
+                    implicit: Some(original.unwrap_or_else(PageKey::new)),
+                    explicit: HashMap::new(),
+                });
+            }
+            return;
+        }
+        if pages.len() == keys.explicit.len()
+            && pages
+                .iter()
+                .all(|page| keys.explicit.contains_key(&page.id))
+        {
+            return;
+        }
+        let explicit = pages
+            .iter()
+            .map(|page| {
+                let kept = keys.explicit.get(&page.id).copied().or_else(|| {
+                    keys.implicit
+                        .filter(|_| self.promoted_root_id.as_ref() == Some(&page.id))
+                });
+                (page.id.clone(), kept.unwrap_or_else(PageKey::new))
+            })
+            .collect();
+        self.page_keys = Arc::new(PageKeys {
+            implicit: None,
+            explicit,
+        });
+    }
+
     pub fn epoch(&self) -> DocEpoch {
         self.epoch
     }
@@ -81,12 +155,11 @@ impl TrackedDoc {
         epoch: DocEpoch,
         promoted_root_id: Option<String>,
     ) {
-        *self = Self {
-            doc,
-            promoted_root_id,
-            epoch,
-            edits: Vec::new(),
-        };
+        self.doc = doc;
+        self.epoch = epoch;
+        self.edits.clear();
+        let previous_root = std::mem::replace(&mut self.promoted_root_id, promoted_root_id);
+        self.reconcile_page_keys(previous_root.as_deref());
     }
 
     pub fn into_inner(self) -> PenDocument {
@@ -96,12 +169,15 @@ impl TrackedDoc {
 
 impl From<PenDocument> for TrackedDoc {
     fn from(doc: PenDocument) -> Self {
-        Self {
+        let mut tracked = Self {
             doc,
             promoted_root_id: None,
+            page_keys: Arc::default(),
             epoch: DocEpoch::next(),
             edits: Vec::new(),
-        }
+        };
+        tracked.sync_page_keys();
+        tracked
     }
 }
 

@@ -6,7 +6,7 @@ use jian_ops_schema::node::PenNode;
 use std::collections::HashSet;
 
 pub struct PendingTarget {
-    page: Option<String>,
+    page: PageKey,
     node: Option<NodeId>,
     existing: HashSet<String>,
 }
@@ -88,12 +88,7 @@ impl PendingTarget {
             _ => return None,
         };
         let index = command_page_index(state, page)?;
-        let page = state
-            .doc
-            .pages
-            .as_ref()
-            .and_then(|pages| pages.get(index))
-            .map(|page| page.id.clone());
+        let page = state.doc.page_key(index)?;
         let existing = if node.is_none() {
             roots(state, index)
                 .iter()
@@ -110,7 +105,7 @@ impl PendingTarget {
     }
 
     pub fn resolve(self, state: &EditorState) -> Option<Target> {
-        let index = page_index(state, self.page.as_deref())?;
+        let index = state.doc.page_index(self.page)?;
         let children = roots(state, index);
         let node = match self.node {
             Some(node) => node,

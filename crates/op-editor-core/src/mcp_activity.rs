@@ -1,19 +1,11 @@
-use crate::{EditorState, NodeId, SelectionState, Tool, Viewport};
+use crate::{tracked_doc::PageKey, EditorState, NodeId, SelectionState, Tool, Viewport};
 use std::collections::BTreeMap;
 mod target;
 pub use target::PendingTarget;
 
-fn page_index(state: &EditorState, page_id: Option<&str>) -> Option<usize> {
-    let Some(pages) = state.doc.pages.as_ref().filter(|pages| !pages.is_empty()) else {
-        return page_id.is_none().then_some(0);
-    };
-    let id = page_id.or(state.doc.promoted_root_id.as_deref())?;
-    pages.iter().position(|page| page.id == id)
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Canvas {
-    pub page: Option<String>,
+    page: Option<PageKey>,
     pub selection: SelectionState,
     pub tool: Tool,
     pub viewport: Viewport,
@@ -23,12 +15,7 @@ pub struct Canvas {
 impl Canvas {
     pub fn capture(state: &EditorState) -> Self {
         Self {
-            page: state
-                .doc
-                .pages
-                .as_ref()
-                .and_then(|pages| pages.get(state.ui.active_page_index))
-                .map(|page| page.id.clone()),
+            page: state.doc.page_key(state.ui.active_page_index),
             selection: state.selection.clone(),
             tool: state.tool,
             viewport: state.viewport,
@@ -37,7 +24,7 @@ impl Canvas {
     }
 
     pub fn index(&self, state: &EditorState) -> Option<usize> {
-        page_index(state, self.page.as_deref())
+        state.doc.page_index(self.page?)
     }
 
     pub fn retain_valid_theme(&mut self, state: &EditorState) {
@@ -78,14 +65,14 @@ impl Canvas {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
-    pub page: Option<String>,
+    page: PageKey,
     pub node: NodeId,
     pub label: String,
 }
 
 impl Target {
     pub fn page_index(&self, state: &EditorState) -> Option<usize> {
-        page_index(state, self.page.as_deref())
+        state.doc.page_index(self.page)
     }
 }
 

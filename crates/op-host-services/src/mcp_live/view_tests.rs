@@ -573,6 +573,114 @@ fn implicit_page_identity_survives_history_and_never_falls_back_after_removal() 
     server.stop();
 }
 
+fn check_recreated_page(observe_deletion: bool) {
+    use op_editor_core::{host_press_transitions::with_doc_history, page_groups::Change};
+
+    let mut state = EditorState::new();
+    let mut server = McpLiveServer::start(0).unwrap();
+    assert!(state.organize_pages(Change::Add(None)));
+    assert!(state.rename_page(1, "Shipping"));
+    let old_id = state.doc.pages.as_ref().unwrap()[1].id.clone();
+    assert!(state.set_active_page(0));
+    call(
+        &mut server,
+        &mut state,
+        "set_active_page",
+        json!({"pageId":old_id}),
+    );
+    assert_eq!(
+        call(&mut server, &mut state, "list_pages", json!({}))["activePageIndex"],
+        1
+    );
+    assert!(with_doc_history(&mut state, |editor| editor.remove_page(1)));
+    if observe_deletion {
+        let pages = call(&mut server, &mut state, "list_pages", json!({}));
+        assert!(pages["activePageIndex"].is_null());
+    }
+    assert!(state.organize_pages(Change::Add(None)));
+    assert!(state.rename_page(1, "Refunds"));
+    let replacement = state.doc.pages.as_ref().unwrap()[1].clone();
+    assert_eq!(replacement.id, old_id);
+    let insert =
+        json!({"data":{"type":"rectangle","name":"Review marker","width":100,"height":80}});
+    let response = request(&mut server, &mut state, "insert_node", insert.clone());
+    assert_eq!(state.doc.pages.as_ref().unwrap()[1], replacement);
+    assert!(response["error"]["message"]
+        .as_str()
+        .is_some_and(|message| message.contains("set_active_page")));
+    let pages = call(&mut server, &mut state, "list_pages", json!({}));
+    assert!(pages["activePageIndex"].is_null());
+    call(
+        &mut server,
+        &mut state,
+        "set_active_page",
+        json!({"pageId":replacement.id}),
+    );
+    call(&mut server, &mut state, "insert_node", insert);
+    let current = &state.doc.pages.as_ref().unwrap()[1];
+    assert_eq!(current.children.len(), replacement.children.len() + 1);
+    server.stop();
+}
+
+#[test]
+fn deleted_agent_page_needs_explicit_recovery_after_creating_another_page() {
+    check_recreated_page(true);
+}
+
+#[test]
+fn deleted_agent_page_cannot_be_replaced_between_mcp_calls() {
+    check_recreated_page(false);
+}
+
+#[test]
+fn deleting_a_group_invalidates_saved_views_and_targets_even_after_undo() {
+    use op_editor_core::{mcp_activity::Canvas, page_groups::Change};
+    let mut state = EditorState::new();
+    let mut server = McpLiveServer::start(0).unwrap();
+    let original = Canvas::capture(&state);
+    assert!(state.organize_pages(Change::Add(None)));
+    let saved = Canvas::capture(&state);
+    call(
+        &mut server,
+        &mut state,
+        "insert_node",
+        json!({"data":{"type":"rectangle","width":100,"height":80}}),
+    );
+    let target = state.editor_ui.mcp_activity.target.clone().unwrap();
+    assert!(state.organize_pages(Change::Create("Orders".into(), vec![1])));
+    let group = state.group_at_page(1).unwrap().id.clone();
+    assert_eq!(target.page_index(&state), Some(1));
+    assert!(state.organize_pages(Change::Delete(group)));
+    assert!(state.undo());
+    assert_eq!(target.page_index(&state), None);
+    assert_eq!(saved.index(&state), None);
+    assert!(state.redo());
+    assert_eq!(state.duplicate_page(0), Some(1));
+    assert_eq!(original.index(&state), Some(0));
+    assert_eq!(saved.index(&state), None);
+    assert_eq!(target.page_index(&state), None);
+    let pages = call(&mut server, &mut state, "list_pages", json!({}));
+    assert!(pages["activePageIndex"].is_null());
+    server.stop();
+}
+
+#[test]
+fn deleting_the_active_page_through_mcp_does_not_select_its_neighbor() {
+    let mut state = orders();
+    let mut server = McpLiveServer::start(0).unwrap();
+    call(
+        &mut server,
+        &mut state,
+        "set_active_page",
+        json!({"pageId":"shipping"}),
+    );
+    call(&mut server, &mut state, "delete_page", json!({"index":"1"}));
+    let pages = call(&mut server, &mut state, "list_pages", json!({}));
+    assert!(pages["activePageIndex"].is_null());
+    assert_eq!(state.ui.active_page_index, 0);
+    server.stop();
+}
+
 #[test]
 fn stable_page_survives_reordering_and_missing_page_needs_explicit_recovery() {
     let mut state = orders();

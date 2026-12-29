@@ -368,7 +368,7 @@ pub(super) fn serve_connection<S: std::io::Read + std::io::Write>(
         |tool_name, local_state, cmd| match request_apply(
             req_tx,
             wake_ui,
-            Source::Agent,
+            Source::for_write(local_state),
             tool_name.to_string(),
             cmd.clone(),
             Some(routing_epoch),

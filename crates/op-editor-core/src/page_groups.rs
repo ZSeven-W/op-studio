@@ -506,6 +506,7 @@ impl EditorState {
                 .min(pages.len() - 1);
             self.clear_selection();
         }
+        self.doc.sync_page_keys();
     }
     pub(crate) fn reorder_grouped_page(&mut self, from: usize, to: usize) -> bool {
         let mut blocks = self.page_blocks();

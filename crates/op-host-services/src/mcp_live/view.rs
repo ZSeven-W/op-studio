@@ -1,10 +1,23 @@
 use super::*;
-use op_editor_core::{mcp_activity::Canvas, SelectionState};
+use op_editor_core::{mcp_activity::Canvas, tracked_doc::PageKey, SelectionState};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Source {
     User,
     Agent,
+    AgentPage(PageKey),
+}
+
+impl Source {
+    pub(super) fn for_write(snapshot: &EditorState) -> Self {
+        if snapshot.editor_ui.agent_settings.mcp_shared_view {
+            return Self::Agent;
+        }
+        snapshot
+            .doc
+            .page_key(snapshot.ui.active_page_index)
+            .map_or(Self::Agent, Self::AgentPage)
+    }
 }
 
 #[derive(Default)]
@@ -39,7 +52,9 @@ pub(super) fn edit<ResultValue>(
     let crop = state.editor_ui.image_crop_editing.take();
     agent.install(state, index);
     let result = apply(state);
-    *agent = Canvas::capture(state);
+    if switching || agent.index(state).is_some() {
+        *agent = Canvas::capture(state);
+    }
     let new_past = state
         .undo_history_token()
         .push_count()

@@ -81,6 +81,7 @@ impl EditorState {
             let root = std::mem::take(&mut self.doc.children);
             self.doc.promoted_root_id = Some(id.clone());
             self.doc.pages = Some(vec![make_page(id, "Page 1".to_string(), root)]);
+            self.doc.sync_page_keys();
         }
         Ok(())
     }
@@ -222,6 +223,7 @@ impl EditorState {
             let page_name = custom_name.unwrap_or_else(|| format!("Page {n}"));
             pages.push(make_page(page_id.into(), page_name, page_children));
             let new_index = pages.len() - 1;
+            self.doc.sync_page_keys();
             self.ui.active_page_index = new_index;
             self.clear_selection();
             self.refresh_document_components();
@@ -312,7 +314,9 @@ impl EditorState {
                     COMPONENTS_PAGE_NAME.to_string(),
                     Vec::new(),
                 ));
-                pages.len() - 1
+                let index = pages.len() - 1;
+                self.doc.sync_page_keys();
+                index
             }
         };
 
@@ -407,6 +411,7 @@ impl EditorState {
                 }
             }
             self.doc.pages.as_mut().unwrap().insert(new_index, clone);
+            self.doc.sync_page_keys();
             self.ui.active_page_index = new_index;
             self.clear_selection();
             self.refresh_document_components();
@@ -511,6 +516,7 @@ impl EditorState {
         }
         pages.remove(idx);
         let len = pages.len();
+        self.doc.sync_page_keys();
         if self.ui.active_page_index >= len {
             self.ui.active_page_index = len - 1;
         } else if idx < self.ui.active_page_index {

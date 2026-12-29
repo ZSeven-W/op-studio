@@ -76,6 +76,17 @@ impl McpLiveServer {
         let layout_dirty = command_invalidates_layout(&cmd);
         let epoch = self.current_document_epoch();
         let mut view = self.view.current(state, epoch, source).cloned();
+        if let Source::AgentPage(expected) = source {
+            let current = view
+                .as_ref()
+                .and_then(|agent| agent.index(state))
+                .and_then(|index| state.doc.page_key(index));
+            if current != Some(expected) {
+                editor.close(edit);
+                let _ = ack.send(ApplyAck { applied: false });
+                return;
+            }
+        }
         let switching = matches!(
             cmd,
             EditorCommand::SetActivePage { .. } | EditorCommand::SetActivePageById(_)
@@ -84,7 +95,7 @@ impl McpLiveServer {
         let revision = state.document_revision();
         let mut pending = None;
         let apply = |state: &mut EditorState| {
-            if source == Source::Agent {
+            if source != Source::User {
                 pending = op_editor_core::mcp_activity::PendingTarget::inspect(state, &cmd);
             }
             let ids_before = (tool_name == "batch_design")
@@ -113,7 +124,7 @@ impl McpLiveServer {
                 *current = agent;
             }
         }
-        if applied && kept && source == Source::Agent {
+        if applied && kept && source != Source::User {
             let state = editor.state();
             if state.document_revision() != revision {
                 let target = pending.and_then(|edit| edit.resolve(state));
