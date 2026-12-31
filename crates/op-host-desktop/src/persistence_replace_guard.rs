@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use op_editor_core::EditorState;
 use op_host_native::widget_host::WidgetHostNative;
 
-use crate::message_dialog::{ask_yes_no_cancel, Choice};
+use crate::message_dialog::{ask_three, Choice, ThreeButtons};
 
 /// Replacing this document would lose edits that were never saved.
 pub(crate) fn replace_needs_confirmation(state: &EditorState) -> bool {
@@ -26,8 +26,18 @@ pub(crate) fn confirm_replace(
     current_path: &mut Option<PathBuf>,
     window: Option<&winit::window::Window>,
 ) -> bool {
+    let locale = host.editor_state().editor_ui.locale;
     confirm_replace_with(host, current_path, window, |title, body| {
-        ask_yes_no_cancel(title, body, rfd::MessageLevel::Warning)
+        ask_three(
+            title,
+            body,
+            rfd::MessageLevel::Warning,
+            ThreeButtons {
+                yes: op_i18n::translate(locale, "topbar.save"),
+                no: op_i18n::translate(locale, "topbar.dontSave"),
+                cancel: op_i18n::translate(locale, "common.cancel"),
+            },
+        )
     })
 }
 
@@ -52,8 +62,18 @@ pub(crate) fn confirm_external_open_for_app(
     app: &mut crate::DesktopApp,
     target: &Path,
 ) -> ExternalOpen {
+    let locale = app.host.editor_state().editor_ui.locale;
     confirm_external_open_for_app_with(app, target, |title, body| {
-        ask_yes_no_cancel(title, body, rfd::MessageLevel::Warning)
+        ask_three(
+            title,
+            body,
+            rfd::MessageLevel::Warning,
+            ThreeButtons {
+                yes: op_i18n::translate(locale, "topbar.save"),
+                no: op_i18n::translate(locale, "topbar.dontSave"),
+                cancel: op_i18n::translate(locale, "common.cancel"),
+            },
+        )
     })
 }
 

@@ -387,7 +387,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "home.nav.settings" => "設定",
         "collab.chat.imageGenName" => "AI画像生成",
         "collab.chat.imageGenConfigure" => "画像生成モデルを設定する",
-        "dialog.replaceBody" => "「{{name}}」には未保存の変更があります。別のドキュメントを開くと変更は破棄されます。\n\nはい = 先に保存 / いいえ = 変更を破棄 / キャンセル = 編集を続ける",
+        "dialog.replaceBody" => "「{{name}}」には未保存の変更があります。別のドキュメントを開くと変更は破棄されます。",
         "workspace.quality.chip" => "品質チェック：修正 {{fixed}} 件 · 要確認 {{remaining}} 件",
         "workspace.quality.chipClean" => "品質チェック：修正 {{fixed}} 件 · 要確認なし",
         "workspace.quality.title" => "品質レポート",

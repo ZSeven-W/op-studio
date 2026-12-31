@@ -290,6 +290,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "MCP 設定 · 表示の共有",
         "mcp.stopped" => "追従を停止しました",
         "mcp.resume" => "追従を再開",
+        "dialog.replace" => "置換",
+        "dialog.numberedCopy" => "番号付きコピー",
+        "dialog.keepBoth" => "両方を保持",
         _ => return None,
     })
 }

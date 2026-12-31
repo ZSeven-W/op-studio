@@ -288,6 +288,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "Cài đặt MCP · Chia sẻ góc nhìn",
         "mcp.stopped" => "Đã dừng theo dõi",
         "mcp.resume" => "Tiếp tục",
+        "dialog.replace" => "Thay thế",
+        "dialog.numberedCopy" => "Bản sao có đánh số",
+        "dialog.keepBoth" => "Giữ cả hai",
         _ => return None,
     })
 }

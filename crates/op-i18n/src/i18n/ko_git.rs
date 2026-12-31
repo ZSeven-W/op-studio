@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … 외 {{count}}개",
         "git.panel.diffError" => "(차이 가져오기 실패: {{message}})",
         "git.reload.confirmTitle" => "저장하지 않은 변경 사항",
-        "git.reload.confirmBody" => "이 Git 작업은 디스크에서 문서를 다시 불러오며 저장하지 않은 편집을 버립니다.\n\n예 = 먼저 저장 · 아니오 = 버리기 · 취소 = 유지.",
+        "git.reload.confirmBody" => "이 Git 작업은 디스크에서 문서를 다시 불러오며 저장하지 않은 편집을 버립니다.",
         "git.gitError.notFound" => "Git이 설치되지 않았습니다 — 버전 관리를 사용하려면 Git을 설치하세요.",
         "git.gitError.notARepo" => "Git 저장소가 아닙니다: {{detail}}",
         "git.gitError.commandFailed" => "git 명령이 실패했습니다:\n{{detail}}",

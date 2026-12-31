@@ -383,7 +383,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "home.nav.settings" => "Cài đặt",
         "collab.chat.imageGenName" => "Tạo hình ảnh bằng AI",
         "collab.chat.imageGenConfigure" => "Thiết lập mô hình tạo hình ảnh",
-        "dialog.replaceBody" => "\"{{name}}\" có thay đổi chưa lưu. Mở tài liệu khác sẽ bỏ các thay đổi này.\n\nCó = Lưu trước, Không = Bỏ thay đổi, Hủy = Tiếp tục chỉnh sửa.",
+        "dialog.replaceBody" => "\"{{name}}\" có thay đổi chưa lưu. Mở tài liệu khác sẽ bỏ các thay đổi này.",
         "workspace.quality.chip" => "Chất lượng: đã sửa {{fixed}} · cần xem {{remaining}}",
         "workspace.quality.chipClean" => "Chất lượng: đã sửa {{fixed}} · không có gì cần xem",
         "workspace.quality.title" => "Báo cáo chất lượng",

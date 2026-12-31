@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … und {{count}} weitere",
         "git.panel.diffError" => "(Diff fehlgeschlagen: {{message}})",
         "git.reload.confirmTitle" => "Ungespeicherte Änderungen",
-        "git.reload.confirmBody" => "Diese Git-Aktion lädt das Dokument neu von der Festplatte und verwirft deine ungespeicherten Änderungen.\n\nJa = Zuerst speichern · Nein = Verwerfen · Abbrechen = bleiben.",
+        "git.reload.confirmBody" => "Diese Git-Aktion lädt das Dokument neu von der Festplatte und verwirft deine ungespeicherten Änderungen.",
         "git.gitError.notFound" => "Git ist nicht installiert — installiere Git, um die Versionskontrolle zu nutzen.",
         "git.gitError.notARepo" => "Kein Git-Repository: {{detail}}",
         "git.gitError.commandFailed" => "Der git-Befehl ist fehlgeschlagen:\n{{detail}}",

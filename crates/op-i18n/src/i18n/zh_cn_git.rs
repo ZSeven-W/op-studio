@@ -329,7 +329,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … 还有 {{count}} 个",
         "git.panel.diffError" => "(差异获取失败:{{message}})",
         "git.reload.confirmTitle" => "有未保存的更改",
-        "git.reload.confirmBody" => "此 Git 操作会从磁盘重新加载文档,丢弃当前未保存的更改。\n\n是 = 先保存 · 否 = 放弃更改 · 取消 = 不继续。",
+        "git.reload.confirmBody" => "此 Git 操作会从磁盘重新加载文档,丢弃当前未保存的更改。",
         "git.gitError.notFound" => "未安装 Git — 请安装 Git 以使用版本控制。",
         "git.gitError.notARepo" => "不是 Git 仓库:{{detail}}",
         "git.gitError.commandFailed" => "git 命令执行失败:\n{{detail}}",

@@ -288,6 +288,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "ตั้งค่า MCP · แชร์มุมมอง",
         "mcp.stopped" => "หยุดติดตามแล้ว",
         "mcp.resume" => "ติดตามต่อ",
+        "dialog.replace" => "แทนที่",
+        "dialog.numberedCopy" => "สำเนาที่มีหมายเลข",
+        "dialog.keepBoth" => "เก็บทั้งคู่",
         _ => return None,
     })
 }

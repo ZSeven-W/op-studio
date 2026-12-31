@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … 他 {{count}} 件",
         "git.panel.diffError" => "(差分の取得に失敗しました: {{message}})",
         "git.reload.confirmTitle" => "未保存の変更があります",
-        "git.reload.confirmBody" => "この Git 操作はディスクからドキュメントを再読み込みし、保存していない編集を破棄します。\n\nはい = 先に保存 · いいえ = 破棄 · キャンセル = 中止。",
+        "git.reload.confirmBody" => "この Git 操作はディスクからドキュメントを再読み込みし、保存していない編集を破棄します。",
         "git.gitError.notFound" => "Git がインストールされていません — バージョン管理を使うには Git をインストールしてください。",
         "git.gitError.notARepo" => "Git リポジトリではありません: {{detail}}",
         "git.gitError.commandFailed" => "git コマンドが失敗しました:\n{{detail}}",

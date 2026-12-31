@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … и ещё {{count}}",
         "git.panel.diffError" => "(не удалось получить различия: {{message}})",
         "git.reload.confirmTitle" => "Несохранённые изменения",
-        "git.reload.confirmBody" => "Это действие Git перезагрузит документ с диска и отменит ваши несохранённые правки.\n\nДа = Сначала сохранить · Нет = Отменить · Отмена = остаться.",
+        "git.reload.confirmBody" => "Это действие Git перезагрузит документ с диска и отменит ваши несохранённые правки.",
         "git.gitError.notFound" => "Git не установлен — установите Git для использования контроля версий.",
         "git.gitError.notARepo" => "Не репозиторий git: {{detail}}",
         "git.gitError.commandFailed" => "Команда git завершилась с ошибкой:\n{{detail}}",

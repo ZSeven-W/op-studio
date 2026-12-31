@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … dan {{count}} lagi",
         "git.panel.diffError" => "(diff gagal: {{message}})",
         "git.reload.confirmTitle" => "Perubahan belum disimpan",
-        "git.reload.confirmBody" => "Tindakan Git ini memuat ulang dokumen dari disk dan membuang suntingan Anda yang belum disimpan.\n\nYa = Simpan dulu · Tidak = Buang · Batal = tetap.",
+        "git.reload.confirmBody" => "Tindakan Git ini memuat ulang dokumen dari disk dan membuang suntingan Anda yang belum disimpan.",
         "git.gitError.notFound" => "Git tidak terpasang — pasang Git untuk menggunakan kontrol versi.",
         "git.gitError.notARepo" => "Bukan repositori git: {{detail}}",
         "git.gitError.commandFailed" => "Perintah git gagal:\n{{detail}}",

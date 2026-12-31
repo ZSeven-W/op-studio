@@ -7,9 +7,8 @@ const BOTTOM_NAV_PROMPT: &str =
 const TEAM_DESCRIPTION: &str =
     "选择用于设计生成的模型。设置后，设计任务将自动委派给使用此模型的专业 Agent。";
 const MCP_TERMINAL_SUBTITLE_2: &str = "升级 OP Studio 版本后，请重新安装 MCP 集成以确保兼容性。";
-const CLOSE_DIALOG_BODY: &str =
-    "“{{name}}”有未保存的更改。\n\n是 = 保存,否 = 不保存,取消 = 返回继续编辑。";
-const UPGRADE_DIALOG_BODY: &str = "打开“{{name}}”时已兼容修复旧格式。\n\n是 = 用新格式覆盖原文件 · 否 = 保留原文件并生成编号副本 · 取消 = 暂不转换。";
+const CLOSE_DIALOG_BODY: &str = "“{{name}}”有未保存的更改。";
+const UPGRADE_DIALOG_BODY: &str = "打开“{{name}}”时已兼容修复旧格式。";
 const PLANNED_ONE: &str = "页面已拆分为 1 个区块。我会先完成它，再统一润色整个页面。";
 const PLANNED_MANY: &str = "页面已拆分为 {{count}} 个区块。我会逐一完成，再统一润色整个页面。";
 const POLISHING: &str = "主要区块已就位。我正在润色间距、层级和整体一致性。";
@@ -534,7 +533,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "figma.parseFailed" => "解析 .fig 文件失败",
         "figma.convertFailed" => "转换 Figma 文件失败",
         "figma.overwriteTitle" => "同名 OP Studio 文件已存在",
-        "figma.overwriteBody" => "“{{name}}” 已存在。\n\n是 = 覆盖 · 否 = 保留两份（生成编号副本） · 取消 = 不导入。",
+        "figma.overwriteBody" => "“{{name}}” 已存在。",
         "figma.parsing" => "正在解析 .fig 文件...",
         "figma.converting" => "正在转换节点...",
         "figma.selectPage" => "此文件包含 {{count}} 个页面。选择要导入的页面：",

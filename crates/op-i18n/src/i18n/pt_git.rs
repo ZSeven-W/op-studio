@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … e mais {{count}}",
         "git.panel.diffError" => "(falha no diff: {{message}})",
         "git.reload.confirmTitle" => "Alterações não salvas",
-        "git.reload.confirmBody" => "Esta ação do Git recarrega o documento do disco e descarta suas edições não salvas.\n\nSim = Salvar primeiro · Não = Descartar · Cancelar = ficar.",
+        "git.reload.confirmBody" => "Esta ação do Git recarrega o documento do disco e descarta suas edições não salvas.",
         "git.gitError.notFound" => "O Git não está instalado — instale o Git para usar o controle de versão.",
         "git.gitError.notARepo" => "Não é um repositório git: {{detail}}",
         "git.gitError.commandFailed" => "O comando git falhou:\n{{detail}}",

@@ -664,10 +664,15 @@ impl DesktopApp {
             return true;
         }
         let locale = self.host.editor_state().editor_ui.locale;
-        let choice = crate::message_dialog::ask_yes_no_cancel(
+        let choice = crate::message_dialog::ask_three(
             op_i18n::translate(locale, "git.reload.confirmTitle"),
             op_i18n::translate(locale, "git.reload.confirmBody"),
             rfd::MessageLevel::Warning,
+            crate::message_dialog::ThreeButtons {
+                yes: op_i18n::translate(locale, "topbar.save"),
+                no: op_i18n::translate(locale, "topbar.dontSave"),
+                cancel: op_i18n::translate(locale, "common.cancel"),
+            },
         );
         match choice {
             // Yes — or no dialog backend on this system (`None`): fail
@@ -698,10 +703,15 @@ impl DesktopApp {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| op_i18n::translate(locale, "dialog.untitledDocument").to_string());
         let body = op_i18n::translate(locale, "dialog.closeBody").replace("{{name}}", &name);
-        let choice = crate::message_dialog::ask_yes_no_cancel(
+        let choice = crate::message_dialog::ask_three(
             op_i18n::translate(locale, "dialog.unsavedTitle"),
             &body,
             rfd::MessageLevel::Warning,
+            crate::message_dialog::ThreeButtons {
+                yes: op_i18n::translate(locale, "topbar.save"),
+                no: op_i18n::translate(locale, "topbar.dontSave"),
+                cancel: op_i18n::translate(locale, "common.cancel"),
+            },
         );
         match choice {
             // Yes — or no dialog backend on this system (`None`): the

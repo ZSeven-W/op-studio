@@ -292,6 +292,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "Setelan MCP · Bagikan tampilan",
         "mcp.stopped" => "Tidak lagi mengikuti",
         "mcp.resume" => "Lanjutkan",
+        "dialog.replace" => "Ganti",
+        "dialog.numberedCopy" => "Salinan bernomor",
+        "dialog.keepBoth" => "Pertahankan keduanya",
         _ => return None,
     })
 }

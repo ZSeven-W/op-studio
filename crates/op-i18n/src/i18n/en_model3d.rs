@@ -292,6 +292,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "MCP settings · Share canvas view",
         "mcp.stopped" => "No longer following",
         "mcp.resume" => "Resume",
+        "dialog.replace" => "Replace",
+        "dialog.numberedCopy" => "Numbered Copy",
+        "dialog.keepBoth" => "Keep Both",
         _ => return None,
     })
 }

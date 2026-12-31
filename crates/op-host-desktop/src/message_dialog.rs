@@ -25,16 +25,31 @@ pub(crate) enum Choice {
     Cancel,
 }
 
-/// Three-way prompt. `None` means the question could not be shown at
-/// all — Linux with no working `zenity` / `kdialog`.
-pub(crate) fn ask_yes_no_cancel(title: &str, body: &str, level: MessageLevel) -> Option<Choice> {
-    ask(title, body, level, true)
+/// Localized labels for a three-way prompt. Results still map to
+/// [`Choice::{Yes,No,Cancel}`] regardless of the visible text.
+#[derive(Clone, Copy)]
+pub(crate) struct ThreeButtons<'a> {
+    pub yes: &'a str,
+    pub no: &'a str,
+    pub cancel: &'a str,
+}
+
+/// Three-way prompt with caller-supplied button labels. `None` means
+/// the question could not be shown at all — Linux with no working
+/// `zenity` / `kdialog`.
+pub(crate) fn ask_three(
+    title: &str,
+    body: &str,
+    level: MessageLevel,
+    buttons: ThreeButtons<'_>,
+) -> Option<Choice> {
+    ask(title, body, level, Some(buttons))
 }
 
 /// Two-way prompt; never resolves to `Some(Choice::Cancel)`. `None`
 /// means the question could not be shown at all.
 pub(crate) fn ask_yes_no(title: &str, body: &str, level: MessageLevel) -> Option<Choice> {
-    ask(title, body, level, false)
+    ask(title, body, level, None)
 }
 
 /// One-button informational dialog. Degrades to stderr when the
@@ -67,51 +82,93 @@ pub(crate) fn alert(title: &str, body: &str, level: MessageLevel) {
     }
 }
 
-fn ask(title: &str, body: &str, level: MessageLevel, three_way: bool) -> Option<Choice> {
+fn ask(
+    title: &str,
+    body: &str,
+    level: MessageLevel,
+    buttons: Option<ThreeButtons<'_>>,
+) -> Option<Choice> {
     match backend() {
         Backend::Rfd => {
-            let buttons = if three_way {
-                MessageButtons::YesNoCancel
-            } else {
-                MessageButtons::YesNo
+            let rfd_buttons = match buttons {
+                Some(labels) => MessageButtons::YesNoCancelCustom(
+                    labels.yes.to_string(),
+                    labels.no.to_string(),
+                    labels.cancel.to_string(),
+                ),
+                None => MessageButtons::YesNo,
             };
             let result = rfd::MessageDialog::new()
                 .set_title(title)
                 .set_description(body)
                 .set_level(level)
-                .set_buttons(buttons)
+                .set_buttons(rfd_buttons)
                 .show();
-            Some(match result {
-                MessageDialogResult::Yes | MessageDialogResult::Ok => Choice::Yes,
-                MessageDialogResult::No => Choice::No,
-                _ => Choice::Cancel,
-            })
+            Some(choice_from_rfd_result(result, buttons))
         }
         Backend::Zenity => {
             // Same grammar rfd's zenity backend uses: the stock
             // buttons are Yes / Cancel(-labelled No); the three-way
-            // form adds an `--extra-button No`, which exits 1 and
+            // form adds an `--extra-button`, which exits 1 and
             // prints its label to stdout.
             let mut args = vec!["--question", "--title", title, "--text", body];
-            if three_way {
-                args.extend_from_slice(&["--extra-button", "No", "--cancel-label", "Cancel"]);
+            if let Some(labels) = buttons {
+                args.extend_from_slice(&[
+                    "--ok-label",
+                    labels.yes,
+                    "--extra-button",
+                    labels.no,
+                    "--cancel-label",
+                    labels.cancel,
+                ]);
             }
             let (code, stdout) = run_tool("zenity", &args)?;
-            choice_from_zenity_question(code, &stdout, three_way)
+            choice_from_zenity_question(code, &stdout, buttons.is_some())
         }
         Backend::Kdialog => {
-            let (code, _) = run_tool(
-                "kdialog",
-                &[
-                    "--title",
-                    title,
-                    kdialog_question_flag(level, three_way),
-                    body,
-                ],
-            )?;
-            choice_from_kdialog_code(code, three_way)
+            let flag = kdialog_question_flag(level, buttons.is_some());
+            let mut args = vec!["--title", title];
+            if let Some(labels) = buttons {
+                args.extend_from_slice(&[
+                    "--yes-label",
+                    labels.yes,
+                    "--no-label",
+                    labels.no,
+                    "--cancel-label",
+                    labels.cancel,
+                ]);
+            }
+            args.extend_from_slice(&[flag, body]);
+            let (code, _) = run_tool("kdialog", &args)?;
+            choice_from_kdialog_code(code, buttons.is_some())
         }
         Backend::Unavailable => None,
+    }
+}
+
+/// rfd reports custom three-way labels as `Custom(...)`. Stock Yes/No
+/// prompts still return `Yes` / `No`. Window close maps to Cancel.
+fn choice_from_rfd_result(
+    result: MessageDialogResult,
+    buttons: Option<ThreeButtons<'_>>,
+) -> Choice {
+    match result {
+        MessageDialogResult::Yes | MessageDialogResult::Ok => Choice::Yes,
+        MessageDialogResult::No => Choice::No,
+        MessageDialogResult::Custom(label) => {
+            if let Some(labels) = buttons {
+                if label == labels.yes {
+                    Choice::Yes
+                } else if label == labels.no {
+                    Choice::No
+                } else {
+                    Choice::Cancel
+                }
+            } else {
+                Choice::Cancel
+            }
+        }
+        _ => Choice::Cancel,
     }
 }
 
@@ -231,9 +288,10 @@ fn choice_from_kdialog_code(code: i32, three_way: bool) -> Option<Choice> {
 }
 
 /// zenity `--question` outcome: exit 0 = Yes; exit 1 = the extra
-/// "No" button when it printed its label to stdout, else Cancel
-/// (three-way) / No (two-way). Any other exit code is a backend
-/// failure (`None`), not a user answer.
+/// button when it printed a non-empty label to stdout, else Cancel
+/// (three-way) / No (two-way). Custom labels are accepted as-is —
+/// the mapper does not require stdout to equal `"No"`. Any other
+/// exit code is a backend failure (`None`), not a user answer.
 fn choice_from_zenity_question(code: i32, stdout: &str, three_way: bool) -> Option<Choice> {
     match code {
         0 => Some(Choice::Yes),
@@ -313,6 +371,81 @@ mod tests {
         );
         assert_eq!(choice_from_zenity_question(0, "", false), Some(Choice::Yes));
         assert_eq!(choice_from_zenity_question(1, "", false), Some(Choice::No));
+    }
+
+    #[test]
+    fn zenity_custom_no_label_maps_to_no() {
+        assert_eq!(
+            choice_from_zenity_question(1, "Don't Save\n", true),
+            Some(Choice::No)
+        );
+        assert_eq!(
+            choice_from_zenity_question(1, "Numbered Copy\n", true),
+            Some(Choice::No)
+        );
+        assert_eq!(
+            choice_from_zenity_question(1, "Keep Both\n", true),
+            Some(Choice::No)
+        );
+    }
+
+    #[test]
+    fn rfd_custom_labels_map_to_choices() {
+        let buttons = ThreeButtons {
+            yes: "Save",
+            no: "Don't Save",
+            cancel: "Cancel",
+        };
+        assert_eq!(
+            choice_from_rfd_result(MessageDialogResult::Custom("Save".into()), Some(buttons)),
+            Choice::Yes
+        );
+        assert_eq!(
+            choice_from_rfd_result(
+                MessageDialogResult::Custom("Don't Save".into()),
+                Some(buttons)
+            ),
+            Choice::No
+        );
+        assert_eq!(
+            choice_from_rfd_result(MessageDialogResult::Custom("Cancel".into()), Some(buttons)),
+            Choice::Cancel
+        );
+        assert_eq!(
+            choice_from_rfd_result(MessageDialogResult::Cancel, Some(buttons)),
+            Choice::Cancel
+        );
+    }
+
+    #[test]
+    fn production_three_way_prompts_use_ask_three() {
+        let sources = [
+            ("app_state.rs", include_str!("app_state.rs")),
+            (
+                "persistence_replace_guard.rs",
+                include_str!("persistence_replace_guard.rs"),
+            ),
+            ("legacy_op_upgrade.rs", include_str!("legacy_op_upgrade.rs")),
+            (
+                "figma_import_session.rs",
+                include_str!("figma_import_session.rs"),
+            ),
+        ];
+        for (name, src) in sources {
+            assert!(
+                src.contains("ask_three"),
+                "{name} must call ask_three for three-way prompts"
+            );
+            assert!(
+                !src.contains("ask_yes_no_cancel"),
+                "{name} must not call ask_yes_no_cancel"
+            );
+        }
+        let update_prompt = include_str!("main.rs");
+        assert!(
+            update_prompt.contains("ask_yes_no("),
+            "update-available prompt stays a Yes/No question"
+        );
     }
 
     #[test]

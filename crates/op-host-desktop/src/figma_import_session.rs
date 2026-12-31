@@ -113,10 +113,15 @@ pub(crate) fn prompt_output_mode(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| output_path.display().to_string());
         let body = op_i18n::translate(locale, "figma.overwriteBody").replace("{{name}}", &name);
-        match crate::message_dialog::ask_yes_no_cancel(
+        match crate::message_dialog::ask_three(
             op_i18n::translate(locale, "figma.overwriteTitle"),
             &body,
             rfd::MessageLevel::Warning,
+            crate::message_dialog::ThreeButtons {
+                yes: op_i18n::translate(locale, "dialog.replace"),
+                no: op_i18n::translate(locale, "dialog.keepBoth"),
+                cancel: op_i18n::translate(locale, "common.cancel"),
+            },
         ) {
             Some(crate::message_dialog::Choice::Yes) => ExistingOutputDecision::Replace,
             // No — or no dialog backend (`None`): take the

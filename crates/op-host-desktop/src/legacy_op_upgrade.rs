@@ -46,10 +46,15 @@ pub(crate) fn prompt_and_save(
         .unwrap_or_else(|| source_path.display().to_string());
     let body =
         op_i18n::translate(locale, "dialog.upgradeOpBody").replace("{{name}}", name.as_str());
-    let decision = match crate::message_dialog::ask_yes_no_cancel(
+    let decision = match crate::message_dialog::ask_three(
         op_i18n::translate(locale, "dialog.upgradeOpTitle"),
         &body,
         rfd::MessageLevel::Info,
+        crate::message_dialog::ThreeButtons {
+            yes: op_i18n::translate(locale, "dialog.replace"),
+            no: op_i18n::translate(locale, "dialog.numberedCopy"),
+            cancel: op_i18n::translate(locale, "common.cancel"),
+        },
     ) {
         Some(crate::message_dialog::Choice::Yes) => UpgradeDecision::ReplaceOriginal,
         Some(crate::message_dialog::Choice::No) => UpgradeDecision::NumberedCopy,

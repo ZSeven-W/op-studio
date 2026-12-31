@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … 還有 {{count}} 個",
         "git.panel.diffError" => "(差異取得失敗:{{message}})",
         "git.reload.confirmTitle" => "有未儲存的變更",
-        "git.reload.confirmBody" => "此 Git 操作會從磁碟重新載入文件,丟棄目前未儲存的變更。\n\n是 = 先儲存 · 否 = 放棄變更 · 取消 = 不繼續。",
+        "git.reload.confirmBody" => "此 Git 操作會從磁碟重新載入文件,丟棄目前未儲存的變更。",
         "git.gitError.notFound" => "未安裝 Git — 請安裝 Git 以使用版本控制。",
         "git.gitError.notARepo" => "不是 Git 儲存庫:{{detail}}",
         "git.gitError.commandFailed" => "git 指令執行失敗:\n{{detail}}",

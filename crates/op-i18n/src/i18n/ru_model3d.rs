@@ -290,6 +290,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "Настройки MCP · Общий вид",
         "mcp.stopped" => "Слежение остановлено",
         "mcp.resume" => "Продолжить",
+        "dialog.replace" => "Заменить",
+        "dialog.numberedCopy" => "Нумерованная копия",
+        "dialog.keepBoth" => "Сохранить оба",
         _ => return None,
     })
 }

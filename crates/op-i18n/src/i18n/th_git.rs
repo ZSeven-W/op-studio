@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … และอีก {{count}}",
         "git.panel.diffError" => "(ดึงส่วนต่างล้มเหลว: {{message}})",
         "git.reload.confirmTitle" => "การเปลี่ยนแปลงที่ยังไม่บันทึก",
-        "git.reload.confirmBody" => "การกระทำ Git นี้จะโหลดเอกสารใหม่จากดิสก์และทิ้งการแก้ไขที่ยังไม่บันทึก\n\nใช่ = บันทึกก่อน · ไม่ = ทิ้ง · ยกเลิก = อยู่ต่อ",
+        "git.reload.confirmBody" => "การกระทำ Git นี้จะโหลดเอกสารใหม่จากดิสก์และทิ้งการแก้ไขที่ยังไม่บันทึก",
         "git.gitError.notFound" => "ไม่ได้ติดตั้ง Git — โปรดติดตั้ง Git เพื่อใช้การควบคุมเวอร์ชัน",
         "git.gitError.notARepo" => "ไม่ใช่ที่เก็บ git: {{detail}}",
         "git.gitError.commandFailed" => "คำสั่ง git ล้มเหลว:\n{{detail}}",

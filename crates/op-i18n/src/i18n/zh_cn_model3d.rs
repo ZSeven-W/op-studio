@@ -288,6 +288,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "MCP 设置 · 共享画布视角",
         "mcp.stopped" => "已退出跟随",
         "mcp.resume" => "继续跟随",
+        "dialog.replace" => "替换",
+        "dialog.numberedCopy" => "编号副本",
+        "dialog.keepBoth" => "保留两份",
         _ => return None,
     })
 }

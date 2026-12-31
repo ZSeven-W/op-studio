@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … et {{count}} de plus",
         "git.panel.diffError" => "(échec du diff : {{message}})",
         "git.reload.confirmTitle" => "Modifications non enregistrées",
-        "git.reload.confirmBody" => "Cette action Git recharge le document depuis le disque et abandonne vos modifications non enregistrées.\n\nOui = Enregistrer d'abord · Non = Abandonner · Annuler = rester.",
+        "git.reload.confirmBody" => "Cette action Git recharge le document depuis le disque et abandonne vos modifications non enregistrées.",
         "git.gitError.notFound" => "Git n'est pas installé — installez Git pour utiliser le contrôle de version.",
         "git.gitError.notARepo" => "Pas un dépôt git : {{detail}}",
         "git.gitError.commandFailed" => "La commande git a échoué :\n{{detail}}",
