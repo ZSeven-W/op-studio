@@ -37,6 +37,7 @@ fn an_unchanged_view_reuses_the_layer() {
 fn a_pan_builds_from_the_previous_layer_on_whole_device_pixels() {
     let mut host = host();
     let first = host.plan_pan_layer(canvas(), DPI).expect("layer");
+    host.note_viewport_gesture();
     host.editor_state_mut().viewport.pan(10.3, -4.7);
     let next = host.plan_pan_layer(canvas(), DPI).expect("layer");
     assert_ne!(next.key, first.key);
@@ -51,6 +52,71 @@ fn a_pan_builds_from_the_previous_layer_on_whole_device_pixels() {
     ] {
         assert!((d - d.round()).abs() < 1e-3, "{d} is not whole device px");
     }
+}
+
+#[test]
+fn continuous_zoomed_out_pan_reuses_the_previous_layer_every_tick() {
+    let mut host = dense_host();
+    host.editor_state_mut().viewport.zoom = 0.16;
+    let first = host.plan_pan_layer(canvas(), DPI).expect("layer");
+    let mut previous_key = first.key;
+    // No gesture-hot tick here: a slow drag can outlive the 150 ms hot
+    // window, and reuse must still depend on the moved viewport, not timing.
+    assert!(!host.fast_interaction_active());
+    for tick in 1..=24u64 {
+        host.set_now_ms(2_000 + tick * 200);
+        host.editor_state_mut().viewport.pan(7.37, -3.61);
+        let layer = host.plan_pan_layer(canvas(), DPI).expect("pan layer");
+        assert_ne!(layer.key, previous_key, "tick {tick} must build a layer");
+        let (source_key, _) = layer
+            .source
+            .unwrap_or_else(|| panic!("tick {tick} must reuse the previous layer"));
+        assert_eq!(source_key, previous_key);
+        previous_key = layer.key;
+    }
+    let (_, scrolls, builds) = host.pan_cache_stats();
+    assert_eq!(builds, 25, "one idle build plus one per pan tick");
+    assert_eq!(scrolls, 24, "every pan tick scrolls from the prior layer");
+}
+
+#[test]
+fn idle_layers_snap_to_the_screen_device_grid_and_settle_sharp() {
+    let mut host = host();
+    let v = &mut host.editor_state_mut().viewport;
+    v.zoom = 0.547;
+    v.pan_x = 3.37;
+    v.pan_y = -1.21;
+    let idle = host.plan_pan_layer(canvas(), DPI).expect("layer");
+    for v in [idle.bounds.origin.x * DPI, idle.bounds.origin.y * DPI] {
+        assert!(
+            (v - v.round()).abs() < 1e-3,
+            "idle layer must land on a whole device pixel, got {v}"
+        );
+    }
+    assert!(idle.bounds.origin.x <= canvas().origin.x + 1e-3);
+    assert!(idle.bounds.origin.y <= canvas().origin.y + 1e-3);
+    assert!(
+        idle.bounds.origin.x + idle.bounds.size.x >= canvas().origin.x + canvas().size.x - 1e-3
+    );
+    assert!(
+        idle.bounds.origin.y + idle.bounds.size.y >= canvas().origin.y + canvas().size.y - 1e-3
+    );
+
+    host.note_viewport_gesture();
+    host.editor_state_mut().viewport.pan(2.41, 1.33);
+    let live = host.plan_pan_layer(canvas(), DPI).expect("live layer");
+    assert!(host.next_animation_deadline_ms().is_some());
+    host.set_now_ms(1_000 + super::super::host_requests::INTERACTION_HOT_MS + 1);
+    let settled = host.plan_pan_layer(canvas(), DPI).expect("settled layer");
+    assert_ne!(settled.key, live.key);
+    assert!(settled.source.is_none());
+    for v in [settled.bounds.origin.x * DPI, settled.bounds.origin.y * DPI] {
+        assert!(
+            (v - v.round()).abs() < 1e-3,
+            "settled layer must land on a whole device pixel, got {v}"
+        );
+    }
+    assert_eq!(host.next_animation_deadline_ms(), None);
 }
 
 #[test]

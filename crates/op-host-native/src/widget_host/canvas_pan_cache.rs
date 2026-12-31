@@ -32,10 +32,11 @@ fn dense_page(nodes: &[SceneNode], remaining: &mut usize) -> bool {
 
 pub(in crate::widget_host) struct CanvasPanCache {
     key: u64,
-    /// Layer top-left relative to the document origin on screen, in whole
-    /// device pixels; layers on one grid copy into each other exactly.
-    offset_px: (i64, i64),
-    size_px: (i64, i64),
+    /// Layer bounds in logical screen/canvas coordinates at capture.
+    bounds: Rect,
+    /// Document origin (`canvas_rect.origin + pan`) when the layer was
+    /// captured; pans project `bounds` by `doc_origin - this`.
+    doc_origin: Point2D,
     zoom: f32,
     last_scale: f32,
     border: Option<ZoomBorder>,
@@ -61,8 +62,8 @@ impl CanvasPanCache {
         }
         let floor = MIN_PREVIEW_SCALE.max(op_editor_core::Viewport::MIN_ZOOM / self.zoom);
         if self.border.is_none() && shrinking && scale < 0.98 && scale > floor {
-            let size = Point2D::new(self.size_px.0 as f32, self.size_px.1 as f32) / self.dpi;
-            let offset = Point2D::new(self.offset_px.0 as f32, self.offset_px.1 as f32) / self.dpi;
+            let size = self.bounds.size;
+            let offset = self.bounds.origin - self.doc_origin;
             // A point d away from the pinch focus uncovers d * (1 - scale).
             // Extrapolate from the observed gap. Any subsequent movement of
             // the focus is handled by the ordinary exposed-strip painter.
@@ -188,23 +189,67 @@ impl WidgetHostNative {
             canvas_rect.origin.x + viewport.pan_x,
             canvas_rect.origin.y + viewport.pan_y,
         );
-        // Snap the layer's top-left down to the device grid anchored at the
-        // document origin, and size it to cover the canvas from there.
-        let offset_px = (
-            ((canvas_rect.origin.x - doc_origin.x) * dpi).floor() as i64,
-            ((canvas_rect.origin.y - doc_origin.y) * dpi).floor() as i64,
-        );
-        let size_px = (
-            (canvas_rect.size.x * dpi).ceil() as i64 + 1,
-            (canvas_rect.size.y * dpi).ceil() as i64 + 1,
-        );
-        let at = |offset: (i64, i64), size: (i64, i64)| Rect {
-            origin: Point2D::new(
-                doc_origin.x + offset.0 as f32 / dpi,
-                doc_origin.y + offset.1 as f32 / dpi,
-            ),
-            size: Point2D::new(size.0 as f32 / dpi, size.1 as f32 / dpi),
+        // While a gesture is live, keep layers on the document-anchored
+        // device grid so pans can copy whole device pixels from the previous
+        // layer. Once settled, snap to the canvas/screen device grid so the
+        // retained texture is presented 1:1 (document-anchored bounds land at
+        // a fractional screen offset for fractional pans and resample the
+        // whole canvas, softening text).
+        // The settled layer snaps to the canvas/screen device grid so the
+        // retained texture is presented 1:1 (a document-anchored layer lands
+        // at a fractional screen offset for fractional pans and resamples
+        // the whole canvas, softening text).
+        let screen_bounds = {
+            let x0 = (canvas_rect.origin.x * dpi).floor() as i64;
+            let y0 = (canvas_rect.origin.y * dpi).floor() as i64;
+            let x1 = ((canvas_rect.origin.x + canvas_rect.size.x) * dpi).ceil() as i64;
+            let y1 = ((canvas_rect.origin.y + canvas_rect.size.y) * dpi).ceil() as i64;
+            Rect {
+                origin: Point2D::new(x0 as f32 / dpi, y0 as f32 / dpi),
+                size: Point2D::new((x1 - x0) as f32 / dpi, (y1 - y0) as f32 / dpi),
+            }
         };
+        let shifted_bounds = |cache: &CanvasPanCache| Rect {
+            origin: Point2D::new(
+                doc_origin.x + cache.bounds.origin.x - cache.doc_origin.x,
+                doc_origin.y + cache.bounds.origin.y - cache.doc_origin.y,
+            ),
+            size: cache.bounds.size,
+        };
+        let pixels_aligned = |a: Rect, b: Rect| {
+            [
+                (a.origin.x - b.origin.x) * dpi,
+                (a.origin.y - b.origin.y) * dpi,
+            ]
+            .into_iter()
+            .all(|v| (v - v.round()).abs() < 1e-3)
+        };
+        let on_screen_grid = |bounds: Rect| pixels_aligned(bounds, screen_bounds);
+        let covers = |outer: Rect, inner: Rect| {
+            outer.origin.x <= inner.origin.x + 1e-3
+                && outer.origin.y <= inner.origin.y + 1e-3
+                && outer.origin.x + outer.size.x >= inner.origin.x + inner.size.x - 1e-3
+                && outer.origin.y + outer.size.y >= inner.origin.y + inner.size.y - 1e-3
+        };
+        // A source-aligned replacement grid covering the canvas: keeps a pan
+        // copy on whole device pixels even when the prior layer's grid phase
+        // differs from the screen grid.
+        let grid_covering_canvas = |grid_origin: Point2D| -> Rect {
+            let left = ((canvas_rect.origin.x - grid_origin.x) * dpi).floor() as i64;
+            let top = ((canvas_rect.origin.y - grid_origin.y) * dpi).floor() as i64;
+            let right =
+                ((canvas_rect.origin.x + canvas_rect.size.x - grid_origin.x) * dpi).ceil() as i64;
+            let bottom =
+                ((canvas_rect.origin.y + canvas_rect.size.y - grid_origin.y) * dpi).ceil() as i64;
+            Rect {
+                origin: Point2D::new(
+                    grid_origin.x + left as f32 / dpi,
+                    grid_origin.y + top as f32 / dpi,
+                ),
+                size: Point2D::new((right - left) as f32 / dpi, (bottom - top) as f32 / dpi),
+            }
+        };
+        let live_gesture = self.fast_interaction_active();
         // A side panel opening shrinks the viewport but leaves document
         // pixels intact. The source keeps its original extent so we crop
         // it at 1:1 or repaint only strips exposed by a larger viewport.
@@ -229,14 +274,16 @@ impl WidgetHostNative {
                     doc_origin - canvas_rect.origin,
                     &mut self.pan_cache_builds,
                 );
+                let offset = cache.bounds.origin - cache.doc_origin;
                 let layer = CanvasPanLayer {
                     key: cache.key,
-                    bounds: Rect::xywh(
-                        doc_origin.x + cache.offset_px.0 as f32 * scale / dpi,
-                        doc_origin.y + cache.offset_px.1 as f32 * scale / dpi,
-                        cache.size_px.0 as f32 * scale / dpi,
-                        cache.size_px.1 as f32 * scale / dpi,
-                    ),
+                    bounds: Rect {
+                        origin: Point2D::new(
+                            doc_origin.x + offset.x * scale,
+                            doc_origin.y + offset.y * scale,
+                        ),
+                        size: cache.bounds.size * scale,
+                    },
                     source: None,
                     preview_from_zoom: Some(cache.zoom),
                     border,
@@ -244,27 +291,41 @@ impl WidgetHostNative {
                 };
                 self.pan_cache = previous;
                 self.zoom_preview_pending = true;
+                self.interaction_hot_until_ms = self.interaction_hot_until_ms.max(
+                    self.now_ms
+                        .saturating_add(super::host_requests::INTERACTION_HOT_MS),
+                );
                 self.pan_cache_blits += 1;
                 return Some(layer);
             }
         }
         let mut previous = previous.filter(|c| c.zoom == zoom);
         if let Some(cache) = previous.as_mut() {
+            let shifted = shifted_bounds(cache);
+            let screen_crisp = on_screen_grid(cache.bounds) && on_screen_grid(shifted);
+            let stationary = (cache.doc_origin.x - doc_origin.x).abs() < 1e-4
+                && (cache.doc_origin.y - doc_origin.y).abs() < 1e-4;
             // Crop at presentation time. No allocation or copy is needed
-            // when the existing raster covers the entire new viewport.
-            let covers = |offset: i64, size: i64, start: i64, extent: i64| {
-                offset >= start && offset.saturating_sub(start) <= extent - size
-            };
+            // when the existing raster already covers the viewport on the
+            // sharp screen grid, or while a live gesture is still hot and we
+            // are only holding the view steady between pan ticks.
             if cache.patch.is_none()
-                && covers(offset_px.0, size_px.0, cache.offset_px.0, cache.size_px.0)
-                && covers(offset_px.1, size_px.1, cache.offset_px.1, cache.size_px.1)
+                && covers(shifted, screen_bounds)
+                && (screen_crisp || (live_gesture && stationary))
             {
                 cache.canvas_rect = canvas_rect;
                 cache.last_scale = 1.0;
                 self.pan_cache_blits += 1;
+                if !screen_crisp {
+                    self.zoom_preview_pending = true;
+                    self.interaction_hot_until_ms = self.interaction_hot_until_ms.max(
+                        self.now_ms
+                            .saturating_add(super::host_requests::INTERACTION_HOT_MS),
+                    );
+                }
                 let layer = CanvasPanLayer {
                     key: cache.key,
-                    bounds: at(cache.offset_px, cache.size_px),
+                    bounds: shifted,
                     source: None,
                     preview_from_zoom: None,
                     border: None,
@@ -274,17 +335,43 @@ impl WidgetHostNative {
                 return Some(layer);
             }
         }
+        let stationary = previous.as_ref().is_some_and(|cache| {
+            (cache.doc_origin.x - doc_origin.x).abs() < 1e-4
+                && (cache.doc_origin.y - doc_origin.y).abs() < 1e-4
+        });
+        let previous_on_screen_grid = previous.as_ref().is_some_and(|c| on_screen_grid(c.bounds));
+        // Once the view is stationary on a held non-screen layer, rebuild
+        // once on the sharp screen grid instead of copying blurred pixels.
+        let settle_fresh = stationary
+            && !previous_on_screen_grid
+            && !live_gesture
+            && previous.as_ref().is_some_and(|c| c.patch.is_none());
+        let target_bounds =
+            if previous.is_none() || settle_fresh || (stationary && previous_on_screen_grid) {
+                screen_bounds
+            } else if let Some(cache) = previous.as_ref() {
+                grid_covering_canvas(shifted_bounds(cache).origin)
+            } else {
+                screen_bounds
+            };
         let patch = previous.as_ref().and_then(|cache| cache.patch);
-        let source = previous.map(|cache| {
+        let source = previous.and_then(|cache| {
+            if settle_fresh {
+                return None;
+            }
+            let shifted = shifted_bounds(&cache);
+            if !pixels_aligned(shifted, target_bounds) {
+                return None;
+            }
             self.pan_cache_scrolls += 1;
-            (cache.key, at(cache.offset_px, cache.size_px))
+            Some((cache.key, shifted))
         });
         self.pan_cache_builds += 1;
         let key = self.pan_cache_builds;
         self.pan_cache = Some(CanvasPanCache {
             key,
-            offset_px,
-            size_px,
+            bounds: target_bounds,
+            doc_origin,
             zoom,
             last_scale: 1.0,
             border: None,
@@ -293,9 +380,19 @@ impl WidgetHostNative {
             drag,
             patch: None,
         });
+        if !on_screen_grid(target_bounds) {
+            // The layer sits on a moved pan grid; schedule the settle
+            // repaint that rebuilds it on the sharp screen grid once the
+            // view stops changing.
+            self.zoom_preview_pending = true;
+            self.interaction_hot_until_ms = self.interaction_hot_until_ms.max(
+                self.now_ms
+                    .saturating_add(super::host_requests::INTERACTION_HOT_MS),
+            );
+        }
         Some(CanvasPanLayer {
             key,
-            bounds: at(offset_px, size_px),
+            bounds: target_bounds,
             source,
             patch,
             border: None,
