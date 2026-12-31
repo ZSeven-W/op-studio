@@ -17,6 +17,8 @@
 //!   `tel` → rejected with a structured diagnostic;
 //! - a full queue → rejected (bounded memory, no unbounded host work).
 
+mod open_url;
+
 use jian_core::action::context::EffectRequestContext;
 use jian_core::action::services::effect_sink::{
     effect_completion_pair, EffectCompleter, EffectCompletion, EffectCompletionResult,
@@ -171,26 +173,14 @@ impl QueueEffectSink {
             required_capability: capability,
         }
     }
-
-    /// The approved URL schemes (R3 Step 4). Anything else is rejected
-    /// before it can reach the host.
-    fn validate_url(url: &str) -> Result<(), &'static str> {
-        let lower = url.to_ascii_lowercase();
-        for scheme in ["http://", "https://", "mailto:", "tel:"] {
-            if lower.starts_with(scheme) {
-                return Ok(());
-            }
-        }
-        Err("invalid url scheme (allowed: http, https, mailto, tel)")
-    }
 }
 
 impl EffectSink for QueueEffectSink {
     fn request(&self, ctx: &EffectRequestContext, request: &EffectRequest) -> EffectOutcome {
         let (capability, effect): (PreviewCapability, Option<PreviewEffect>) = match request {
             EffectRequest::OpenUrl { url } => {
-                if let Err(reason) = Self::validate_url(url) {
-                    self.queue.reject(format!("open_url `{url}`: {reason}"));
+                if let Err(reason) = open_url::validate(url) {
+                    self.queue.reject(format!("open_url: {reason}"));
                     return EffectOutcome::Rejected(reason.to_owned());
                 }
                 let capability = PreviewCapability::OpenUrl;
@@ -375,6 +365,10 @@ pub(crate) fn install_on_runtime(
     queue: &PreviewEffectQueue,
     capabilities: &PreviewHostCapabilities,
 ) {
+    runtime
+        .actions
+        .borrow_mut()
+        .register("open_url", Box::new(open_url::parse));
     runtime.set_effect_sink(Rc::new(QueueEffectSink {
         queue: queue.clone(),
         capabilities: *capabilities,
