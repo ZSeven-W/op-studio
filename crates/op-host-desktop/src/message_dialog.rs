@@ -10,12 +10,57 @@
 //! Every message dialog in this crate goes through here. On Linux the
 //! helper tool is probed once per process (`zenity`, then `kdialog`)
 //! and then driven directly — not through rfd — so a runtime failure
-//! is *detectable*: the `ask_*` functions return `None` instead of a
-//! fabricated `Cancel`, and each call site applies an explicit safe
-//! policy. `alert` degrades to stderr so a message is never lost
-//! silently. macOS / Windows keep the stock rfd native dialogs.
+//! is *detectable*: a missing backend delivers `None` to the
+//! continuation instead of a fabricated `Cancel`, and each call site
+//! applies an explicit safe policy. `alert` degrades to stderr so a
+//! message is never lost silently. macOS / Windows keep the stock rfd
+//! native dialogs, shown asynchronously through the shared file-dialog
+//! host lock.
 
-use rfd::{MessageButtons, MessageDialogResult, MessageLevel};
+use crate::file_dialog::{DialogPurpose, FileDialogHost};
+use rfd::{MessageDialogResult, MessageLevel};
+use std::cell::{Cell, RefCell};
+use winit::window::Window;
+
+#[path = "message_dialog_async.rs"]
+pub(crate) mod message_dialog_async;
+
+thread_local! {
+    static BOUND_HOST: RefCell<Option<*mut FileDialogHost>> = const { RefCell::new(None) };
+    static BOUND_WINDOW: Cell<*const Window> = const { Cell::new(std::ptr::null()) };
+}
+
+/// Bind the desktop dialog host for the current UI-thread turn so
+/// `ask_*` / `alert` can start without threading the host through
+/// every persistence helper.
+pub(crate) fn bind_dialog_context(host: &mut FileDialogHost, window: Option<&Window>) {
+    BOUND_HOST.with(|slot| *slot.borrow_mut() = Some(host as *mut FileDialogHost));
+    BOUND_WINDOW.with(|slot| {
+        slot.set(
+            window
+                .map(|window| window as *const Window)
+                .unwrap_or(std::ptr::null()),
+        );
+    });
+}
+
+pub(crate) fn with_bound_host<R>(
+    f: impl FnOnce(&mut FileDialogHost, Option<&Window>) -> R,
+) -> Option<R> {
+    let host_ptr = BOUND_HOST.with(|slot| *slot.borrow())?;
+    let window_ptr = BOUND_WINDOW.with(Cell::get);
+    // SAFETY: DesktopApp binds the host for the current UI-thread turn
+    // and does not re-enter bind while the previous borrow is live.
+    unsafe {
+        let host = &mut *host_ptr;
+        let window = if window_ptr.is_null() {
+            None
+        } else {
+            Some(&*window_ptr)
+        };
+        Some(f(host, window))
+    }
+}
 
 /// Answer to a `Yes / No (/ Cancel)` prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,78 +79,82 @@ pub(crate) struct ThreeButtons<'a> {
     pub cancel: &'a str,
 }
 
-/// Three-way prompt with caller-supplied button labels. `None` means
-/// the question could not be shown at all — Linux with no working
-/// `zenity` / `kdialog`.
+/// Start a three-way prompt. Returns immediately; the answer arrives
+/// later in `poll_file_dialog`. `false` means the dialog did not start.
 pub(crate) fn ask_three(
+    purpose: DialogPurpose,
     title: &str,
     body: &str,
     level: MessageLevel,
     buttons: ThreeButtons<'_>,
-) -> Option<Choice> {
-    ask(title, body, level, Some(buttons))
+) -> bool {
+    start_ask(purpose, title, body, level, Some(buttons))
 }
 
-/// Two-way prompt; never resolves to `Some(Choice::Cancel)`. `None`
-/// means the question could not be shown at all.
-pub(crate) fn ask_yes_no(title: &str, body: &str, level: MessageLevel) -> Option<Choice> {
-    ask(title, body, level, None)
+/// Start a two-way prompt. The answer never resolves to Cancel.
+pub(crate) fn ask_yes_no(
+    purpose: DialogPurpose,
+    title: &str,
+    body: &str,
+    level: MessageLevel,
+) -> bool {
+    start_ask(purpose, title, body, level, None)
 }
 
-/// One-button informational dialog. Degrades to stderr when the
-/// dialog could not be displayed so the message is never lost.
+/// Start a one-button informational dialog. Degrades to stderr when
+/// the dialog could not be displayed so the message is never lost.
 pub(crate) fn alert(title: &str, body: &str, level: MessageLevel) {
-    let displayed = match backend() {
-        Backend::Rfd => {
-            rfd::MessageDialog::new()
-                .set_title(title)
-                .set_description(body)
-                .set_level(level)
-                .set_buttons(MessageButtons::Ok)
-                .show();
-            true
-        }
-        Backend::Zenity => run_tool(
-            "zenity",
-            &[zenity_alert_flag(level), "--title", title, "--text", body],
+    let started = with_bound_host(|host, window| {
+        host.start_message(
+            window,
+            DialogPurpose::Alert,
+            message_dialog_async::MessageRequest {
+                title: title.to_string(),
+                body: body.to_string(),
+                level,
+                buttons: None,
+                alert: true,
+            },
         )
-        .is_some_and(|(code, _)| alert_was_displayed(code)),
-        Backend::Kdialog => run_tool(
-            "kdialog",
-            &["--title", title, kdialog_alert_flag(level), body],
-        )
-        .is_some_and(|(code, _)| alert_was_displayed(code)),
-        Backend::Unavailable => false,
-    };
-    if !displayed {
+    })
+    .unwrap_or(false);
+    if !started {
         eprintln!("openpencil-desktop: {title}: {body}");
     }
 }
 
-fn ask(
+fn start_ask(
+    purpose: DialogPurpose,
+    title: &str,
+    body: &str,
+    level: MessageLevel,
+    buttons: Option<ThreeButtons<'_>>,
+) -> bool {
+    with_bound_host(|host, window| {
+        host.start_message(
+            window,
+            purpose,
+            message_dialog_async::MessageRequest {
+                title: title.to_string(),
+                body: body.to_string(),
+                level,
+                buttons: buttons.map(message_dialog_async::OwnedThreeButtons::from_labels),
+                alert: false,
+            },
+        )
+    })
+    .unwrap_or(false)
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn run_linux_ask(
+    backend: Backend,
     title: &str,
     body: &str,
     level: MessageLevel,
     buttons: Option<ThreeButtons<'_>>,
 ) -> Option<Choice> {
-    match backend() {
-        Backend::Rfd => {
-            let rfd_buttons = match buttons {
-                Some(labels) => MessageButtons::YesNoCancelCustom(
-                    labels.yes.to_string(),
-                    labels.no.to_string(),
-                    labels.cancel.to_string(),
-                ),
-                None => MessageButtons::YesNo,
-            };
-            let result = rfd::MessageDialog::new()
-                .set_title(title)
-                .set_description(body)
-                .set_level(level)
-                .set_buttons(rfd_buttons)
-                .show();
-            Some(choice_from_rfd_result(result, buttons))
-        }
+    match backend {
         Backend::Zenity => {
             // Same grammar rfd's zenity backend uses: the stock
             // buttons are Yes / Cancel(-labelled No); the three-way
@@ -142,13 +191,35 @@ fn ask(
             let (code, _) = run_tool("kdialog", &args)?;
             choice_from_kdialog_code(code, buttons.is_some())
         }
-        Backend::Unavailable => None,
+        Backend::Rfd | Backend::Unavailable => None,
+    }
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn run_linux_alert(
+    backend: Backend,
+    title: &str,
+    body: &str,
+    level: MessageLevel,
+) -> bool {
+    match backend {
+        Backend::Zenity => run_tool(
+            "zenity",
+            &[zenity_alert_flag(level), "--title", title, "--text", body],
+        )
+        .is_some_and(|(code, _)| alert_was_displayed(code)),
+        Backend::Kdialog => run_tool(
+            "kdialog",
+            &["--title", title, kdialog_alert_flag(level), body],
+        )
+        .is_some_and(|(code, _)| alert_was_displayed(code)),
+        Backend::Rfd | Backend::Unavailable => false,
     }
 }
 
 /// rfd reports custom three-way labels as `Custom(...)`. Stock Yes/No
 /// prompts still return `Yes` / `No`. Window close maps to Cancel.
-fn choice_from_rfd_result(
+pub(crate) fn choice_from_rfd_result(
     result: MessageDialogResult,
     buttons: Option<ThreeButtons<'_>>,
 ) -> Choice {
@@ -177,7 +248,7 @@ fn choice_from_rfd_result(
 /// full match arms — hence the blanket dead-code allowance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(dead_code)]
-enum Backend {
+pub(crate) enum Backend {
     /// Stock rfd path — native dialogs on macOS / Windows.
     Rfd,
     /// Drive `zenity` directly (Linux, GNOME-family desktops).
@@ -189,12 +260,13 @@ enum Backend {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn backend() -> Backend {
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub(crate) fn backend() -> Backend {
     Backend::Rfd
 }
 
 #[cfg(target_os = "linux")]
-fn backend() -> Backend {
+pub(crate) fn backend() -> Backend {
     use std::sync::OnceLock;
     static BACKEND: OnceLock<Backend> = OnceLock::new();
     *BACKEND.get_or_init(|| {
@@ -446,6 +518,7 @@ mod tests {
             update_prompt.contains("ask_yes_no("),
             "update-available prompt stays a Yes/No question"
         );
+        let _ = DialogPurpose::Alert;
     }
 
     #[test]

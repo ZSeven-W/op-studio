@@ -4,8 +4,8 @@
 //! cap. Three entry points, all embed-not-link (every one ends in a
 //! `data:` URL — see the shared-.op portability audit, 2026-07-18):
 //!
-//! - [`handle_import_image_or_svg`] — toolbar shape-picker action:
-//!   pops `rfd::FileDialog`, decodes the file, and inserts a new
+//! - [`finish_import_image_or_svg`] — toolbar shape-picker action:
+//!   starts an async picker, decodes the file, and inserts a new
 //!   Image node centred on the viewport. SVG files land as a raster
 //!   placeholder for now (a proper SVG-to-path parser is a follow-up).
 //! - [`handle_pick_fill_image`] — Fill section "图片" body row:
@@ -29,17 +29,38 @@ pub(crate) struct EmbeddedImage {
     pub(crate) original_size: Option<[f32; 2]>,
 }
 
-/// Pop a file dialog scoped to image / SVG extensions, returning the
-/// chosen path. `None` when the user cancelled.
-fn pick_image_path(host: &WidgetHostNative) -> Option<std::path::PathBuf> {
+fn image_pick_filters() -> Vec<(String, Vec<String>)> {
+    vec![(
+        "Images / SVG".to_string(),
+        IMAGE_EXTENSIONS
+            .iter()
+            .map(|ext| (*ext).to_string())
+            .collect(),
+    )]
+}
+
+fn start_image_pick(app: &mut crate::DesktopApp, purpose: crate::file_dialog::DialogPurpose) {
+    if !allow_external_asset_import(&mut app.host) {
+        return;
+    }
     let title = op_i18n::translate(
-        host.editor_state().editor_ui.locale,
+        app.host.editor_state().editor_ui.locale,
         "dialog.pickerOpenTitle",
-    );
-    rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter("Images / SVG", IMAGE_EXTENSIONS)
-        .pick_file()
+    )
+    .to_string();
+    let _ = app.start_pick_file(purpose, Some(title), image_pick_filters());
+}
+
+pub(crate) fn start_import_image_or_svg(app: &mut crate::DesktopApp) {
+    start_image_pick(app, crate::file_dialog::DialogPurpose::ImportImageOrSvg);
+}
+
+pub(crate) fn start_pick_fill_image(app: &mut crate::DesktopApp) {
+    start_image_pick(app, crate::file_dialog::DialogPurpose::PickFillImage);
+}
+
+pub(crate) fn start_relink_image(app: &mut crate::DesktopApp) {
+    start_image_pick(app, crate::file_dialog::DialogPurpose::RelinkImage);
 }
 
 /// Read `path` and encode it as a `data:` URL so the canvas painter +
@@ -79,19 +100,22 @@ fn mime_for(path: &Path) -> &'static str {
     }
 }
 
-/// Handle the toolbar shape-picker's `Import image or SVG…` action.
+/// Finish the toolbar shape-picker's `Import image or SVG…` action.
 ///
 /// SVG files are parsed into editable path / shape nodes via
 /// `EditorState::import_svg` (TS parity with `parseSvgToNodes`);
 /// raster formats land as a single `ImageNode` carrying the file as
 /// a `data:` URL. On cancel: silent no-op. On read error: log.
-pub fn handle_import_image_or_svg(host: &mut WidgetHostNative) {
+pub fn finish_import_image_or_svg(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
     if !allow_external_asset_import(host) {
         return;
     }
-    let Some(path) = pick_image_path(host) else {
-        return;
-    };
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -146,13 +170,13 @@ pub fn handle_import_image_or_svg(host: &mut WidgetHostNative) {
     host.mark_editor_state_dirty();
 }
 
-/// Handle the Fill section's `图片` body click. Writes the picked
+/// Finish the Fill section's `图片` body click. Writes the picked
 /// image into the selected node's first `PenFill` as `Image { url }`.
-pub fn handle_pick_fill_image(host: &mut WidgetHostNative) {
-    if !allow_external_asset_import(host) {
-        return;
-    }
-    let Some(path) = pick_image_path(host) else {
+pub fn finish_pick_fill_image(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     apply_pick_fill_image(host, &path);
@@ -197,11 +221,8 @@ fn apply_pick_fill_image(host: &mut WidgetHostNative, path: &Path) {
 /// their machine doesn't have that path either. Embedding closes that
 /// gap (shared-.op portability audit, 2026-07-18): the fixed reference
 /// is real content, not another local pointer.
-pub fn handle_relink_image(host: &mut WidgetHostNative) {
-    if !allow_external_asset_import(host) {
-        return;
-    }
-    let Some(path) = pick_image_path(host) else {
+pub fn finish_relink_image(host: &mut WidgetHostNative, result: crate::file_dialog::DialogResult) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     apply_relink(host, &path);

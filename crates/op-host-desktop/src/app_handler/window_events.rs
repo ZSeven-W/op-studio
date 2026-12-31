@@ -28,9 +28,7 @@ impl DesktopApp {
         );
         // The unsaved-changes prompt can abort the close.
         if self.confirm_close() {
-            self.host.flush_settings_input();
-            op_host_services::settings_io::save(self.host.editor_state());
-            event_loop.exit();
+            self.exit_after_close(event_loop);
         }
     }
 

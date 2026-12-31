@@ -18,10 +18,11 @@ use std::path::Path;
 /// the screen. The elided count is still reported.
 const MAX_FAILURE_LINES: usize = 8;
 
-/// Run the whole flow: plan → directory picker → export → report.
-pub fn handle_export_all_frames(host: &mut WidgetHostNative) {
-    let locale = host.editor_state().editor_ui.locale;
-    let targets = plan_frame_exports(host.editor_state(), BATCH_EXTENSION);
+/// Plan frames, then start the directory picker. Empty plans keep the
+/// warning dialog and never open a picker.
+pub fn start_export_all_frames(app: &mut crate::DesktopApp) {
+    let locale = app.host.editor_state().editor_ui.locale;
+    let targets = plan_frame_exports(app.host.editor_state(), BATCH_EXTENSION);
     if targets.is_empty() {
         info_dialog(
             op_i18n::translate(locale, "dialog.batchExportTitle"),
@@ -30,13 +31,23 @@ pub fn handle_export_all_frames(host: &mut WidgetHostNative) {
         );
         return;
     }
-    let Some(directory) = rfd::FileDialog::new()
-        .set_title(op_i18n::translate(locale, "dialog.pickerExportFolderTitle"))
-        .pick_folder()
-    else {
+    let title = op_i18n::translate(locale, "dialog.pickerExportFolderTitle").to_string();
+    let _ = app.start_pick_folder(
+        crate::file_dialog::DialogPurpose::ExportAllFrames,
+        Some(title),
+    );
+}
+
+/// Export after the folder picker returns. Cancel is silent.
+pub fn finish_export_all_frames(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(directory) = result else {
         return;
     };
-
+    let locale = host.editor_state().editor_ui.locale;
+    let targets = plan_frame_exports(host.editor_state(), BATCH_EXTENSION);
     let report = export_frames_to_dir(host.editor_state(), &directory, &targets);
 
     for (name, detail) in &report.failed {

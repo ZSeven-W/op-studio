@@ -351,6 +351,8 @@ impl DesktopApp {
                         }
                         "o" => {
                             self.host.commit_variable_row_focus_if_any_pub();
+                            // Saved stays false while the async Open picker is
+                            // up; `poll_file_dialog` marks the document saved.
                             consumed = self
                                 .run_file_action(op_editor_core::editor_ui_state::FileAction::Open)
                                 == op_host_services::doc_io::ActionOutcome::Saved;

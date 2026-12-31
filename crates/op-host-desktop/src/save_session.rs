@@ -448,20 +448,16 @@ impl crate::DesktopApp {
         true
     }
 
-    /// Show the native picker synchronously, then queue only the expensive
-    /// snapshot serialization and disk write.
+    /// Start the async Save As picker. Returns `true` when the dialog started.
+    /// Serialization is enqueued later from `poll_file_dialog`.
     pub(crate) fn request_background_save_as(&mut self) -> bool {
-        if !self.host.gate_collaboration_action(
-            op_editor_core::CollabGateAction::SaveFork,
-            op_editor_core::CollabEditSource::User,
-        ) {
-            return false;
-        }
+        self.start_save_as(crate::file_dialog::SaveAsAfter::Stay)
+    }
+
+    /// Keep the collaboration fork safety check, then queue the background write.
+    pub(crate) fn enqueue_save_as_path(&mut self, path: PathBuf) -> bool {
         let collaboration_bound =
             crate::persistence::requires_background_save_as_fork(self.host.editor_state());
-        let Some(path) = crate::persistence::pick_save_as_path(self.host.editor_state()) else {
-            return false;
-        };
         if collaboration_bound
             && !collaboration_fork_target_is_safe(self.current_path.as_deref(), &path)
         {
@@ -492,7 +488,11 @@ impl crate::DesktopApp {
         true
     }
 
-    fn enqueue_background_save(&mut self, path: PathBuf, set_current_path: bool) -> EnqueueOutcome {
+    pub(crate) fn enqueue_background_save(
+        &mut self,
+        path: PathBuf,
+        set_current_path: bool,
+    ) -> EnqueueOutcome {
         let outcome = match (set_current_path, self.current_path.clone()) {
             (true, Some(source_path)) => self.save_session.enqueue_clean_bound_op_save_as(
                 self.host.editor_state(),
@@ -548,7 +548,10 @@ impl crate::DesktopApp {
         let Some(completion) = self.save_session.poll() else {
             return false;
         };
-        self.apply_save_completion(completion);
+        let ok = self.apply_save_completion(completion);
+        if !self.save_session.is_active() {
+            self.continue_after_save_as_write(ok);
+        }
         true
     }
 
@@ -561,6 +564,12 @@ impl crate::DesktopApp {
                 break;
             };
             latest_ok = self.apply_save_completion(completion);
+        }
+        if self.pending_save_as_after.is_some()
+            && !self.file_dialogs.is_pending()
+            && !self.save_session.is_active()
+        {
+            self.continue_after_save_as_write(latest_ok);
         }
         latest_ok
     }

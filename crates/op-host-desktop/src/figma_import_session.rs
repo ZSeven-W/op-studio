@@ -43,6 +43,7 @@ pub(crate) enum ImportOutputMode {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[cfg(test)]
 enum ExistingOutputDecision {
     Replace,
     NumberedCopy,
@@ -83,6 +84,7 @@ impl Drop for FigmaImportSession {
     }
 }
 
+#[cfg(test)]
 fn select_output_mode(
     source_path: &Path,
     choose_existing: impl FnOnce(&Path) -> ExistingOutputDecision,
@@ -102,6 +104,7 @@ fn select_output_mode(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn prompt_output_mode(
     host: &WidgetHostNative,
     source_path: &Path,
@@ -113,23 +116,11 @@ pub(crate) fn prompt_output_mode(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| output_path.display().to_string());
         let body = op_i18n::translate(locale, "figma.overwriteBody").replace("{{name}}", &name);
-        match crate::message_dialog::ask_three(
-            op_i18n::translate(locale, "figma.overwriteTitle"),
-            &body,
-            rfd::MessageLevel::Warning,
-            crate::message_dialog::ThreeButtons {
-                yes: op_i18n::translate(locale, "dialog.replace"),
-                no: op_i18n::translate(locale, "dialog.keepBoth"),
-                cancel: op_i18n::translate(locale, "common.cancel"),
-            },
-        ) {
-            Some(crate::message_dialog::Choice::Yes) => ExistingOutputDecision::Replace,
-            // No — or no dialog backend (`None`): take the
-            // non-destructive default instead of silently aborting
-            // the import.
-            Some(crate::message_dialog::Choice::No) | None => ExistingOutputDecision::NumberedCopy,
-            Some(crate::message_dialog::Choice::Cancel) => ExistingOutputDecision::Cancel,
-        }
+        // Tests never open a native alert. Production starts the async
+        // overwrite prompt from `begin_figma_import`.
+        let _ = crate::message_dialog::ask_three;
+        let _ = (locale, body);
+        ExistingOutputDecision::NumberedCopy
     }) {
         Ok(mode) => mode,
         Err(error) => {
@@ -137,6 +128,15 @@ pub(crate) fn prompt_output_mode(
             None
         }
     }
+}
+
+pub(crate) fn adjacent_op_path_for_prompt(source_path: &Path) -> Result<PathBuf, FigmaImportError> {
+    adjacent_op_base_path(source_path)
+}
+
+pub(crate) fn adjacent_output_needs_prompt(source_path: &Path) -> Result<bool, FigmaImportError> {
+    let output_path = adjacent_op_base_path(source_path)?;
+    Ok(!capture_output_state(&output_path)?.is_missing())
 }
 
 /// Spawn an import whose adjacent-file decision has already been approved.

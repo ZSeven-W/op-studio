@@ -13,7 +13,9 @@ use crate::{
     INITIAL_VIEWPORT_W,
 };
 use op_host_native::WidgetHostNative;
-use std::path::{Path, PathBuf};
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::time::Instant;
 
 pub(crate) fn should_show_home(
@@ -206,6 +208,11 @@ impl DesktopApp {
             collab_avatars: collab_avatar_host::CollabAvatarHost::new(),
             image_decodes: image_decode_host::ImageDecodeHost::new(),
             mcp_wake_proxy: None,
+            file_dialogs: crate::file_dialog::FileDialogHost::new(),
+            pending_close_after_save: false,
+            pending_save_as_after: None,
+            pending_replace_after_save: None,
+            pending_git_reload_follow_up: None,
             collab_runtime: crate::collab_runtime::DesktopCollabRuntime::new(),
             forwarded_files: single_instance::ForwardQueue::default(),
             iconify_job: None,
@@ -396,11 +403,10 @@ impl DesktopApp {
     /// Confirm the adjacent `.op` destination before disturbing any active
     /// import. Cancel therefore leaves the current worker and document intact.
     pub(crate) fn begin_figma_import(&mut self, path: PathBuf) -> bool {
-        self.begin_figma_import_with(path, |app, target| {
-            crate::persistence_replace_guard::confirm_external_open_for_app(app, target)
-        })
+        self.begin_figma_import_async(path)
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_figma_import_with(
         &mut self,
         path: PathBuf,
@@ -438,12 +444,34 @@ impl DesktopApp {
 
     /// Start an HTML/ZIP whole-document import after a current-phase gate and
     /// the same unsaved-changes + background-save drain guard as File ▸ Open.
+    /// A dirty document starts the replace prompt and returns `false`; the
+    /// import resumes from `ReplaceFollowUp::HtmlImport` after Don't Save or
+    /// a successful Save.
     pub(crate) fn begin_html_import(&mut self, path: PathBuf) -> bool {
-        self.begin_html_import_with(path, |app, target| {
-            crate::persistence_replace_guard::confirm_external_open_for_app(app, target)
-        })
+        self.bind_dialog_context();
+        if !self.host.gate_collaboration_action(
+            op_editor_core::CollabGateAction::ReplaceDocument,
+            op_editor_core::CollabEditSource::Import,
+        ) {
+            return false;
+        }
+        if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
+            return false;
+        }
+        if !crate::persistence_replace_guard::confirm_replace_for_app(
+            self,
+            crate::persistence_replace_guard::ReplaceFollowUp::HtmlImport(path.clone()),
+        ) {
+            if self.file_dialogs.is_pending() {
+                self.file_dialogs.pending_html_path = Some(path);
+            }
+            return false;
+        }
+        self.spawn_approved_html_import(path);
+        true
     }
 
+    #[cfg(test)]
     pub(crate) fn begin_html_import_with(
         &mut self,
         path: PathBuf,
@@ -473,6 +501,7 @@ impl DesktopApp {
         &mut self,
         action: op_editor_core::editor_ui_state::FileAction,
     ) -> op_host_services::doc_io::ActionOutcome {
+        self.bind_dialog_context();
         use op_editor_core::editor_ui_state::FileAction;
         if let FileAction::OpenRecent(index) = action {
             // Capture the target recent path BEFORE draining background
@@ -492,6 +521,12 @@ impl DesktopApp {
             if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
                 return op_host_services::doc_io::ActionOutcome::Noop;
             }
+            if !crate::persistence_replace_guard::confirm_replace_for_app(
+                self,
+                crate::persistence_replace_guard::ReplaceFollowUp::OpenRecent(target.clone()),
+            ) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
             return persistence::open_recent_path(
                 &mut self.host,
                 &mut self.current_path,
@@ -505,6 +540,62 @@ impl DesktopApp {
         ) && !crate::persistence_replace_guard::drain_before_replace_for_app(self)
         {
             return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if matches!(action, FileAction::New) {
+            if !crate::persistence_replace_guard::confirm_replace_for_app(
+                self,
+                crate::persistence_replace_guard::ReplaceFollowUp::New,
+            ) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
+            return persistence::new_document(
+                &mut self.host,
+                &mut self.current_path,
+                self.window.as_ref(),
+            );
+        }
+        if matches!(action, FileAction::Save) {
+            self.host.commit_variable_row_focus_if_any_pub();
+            let _ = self.request_background_save();
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if matches!(action, FileAction::SaveAs) {
+            self.host.commit_variable_row_focus_if_any_pub();
+            let _ = self.request_background_save_as();
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if matches!(action, FileAction::Open) {
+            if !crate::persistence_replace_guard::confirm_replace_for_app(
+                self,
+                crate::persistence_replace_guard::ReplaceFollowUp::OpenDocument,
+            ) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
+            let _ = self.start_open_document_dialog();
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if matches!(action, FileAction::ImportHtml) {
+            if !self.host.gate_collaboration_action(
+                op_editor_core::CollabGateAction::ReplaceDocument,
+                op_editor_core::CollabEditSource::Import,
+            ) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
+            let _ = self.start_import_html_dialog();
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if matches!(action, FileAction::ImportFigma) {
+            if !self.host.gate_collaboration_action(
+                op_editor_core::CollabGateAction::ReplaceDocument,
+                op_editor_core::CollabEditSource::Import,
+            ) {
+                return op_host_services::doc_io::ActionOutcome::Noop;
+            }
+            let _ = self.start_import_figma_dialog();
+            return op_host_services::doc_io::ActionOutcome::Noop;
+        }
+        if let Some(outcome) = self.try_start_picker_action(action) {
+            return outcome;
         }
         persistence::run_action(
             action,
@@ -522,6 +613,7 @@ impl DesktopApp {
     /// document and logs any extras. Returns `true` when a document
     /// was opened. A no-op on non-macOS (the buffer is always empty).
     pub(crate) fn drain_opened_files(&mut self) -> bool {
+        self.bind_dialog_context();
         #[cfg(target_os = "macos")]
         {
             let mut opened = false;
@@ -579,6 +671,7 @@ impl DesktopApp {
     /// analogue of `drain_opened_files` (which only covers the macOS
     /// Apple-event path). Returns true when a document was opened.
     pub(crate) fn drain_forwarded_files(&mut self) -> bool {
+        self.bind_dialog_context();
         let paths: Vec<PathBuf> = match self.forwarded_files.lock() {
             Ok(mut queue) => queue.drain(..).collect(),
             Err(_) => return false,
@@ -628,6 +721,7 @@ impl DesktopApp {
     /// Unsaved-changes guard for documents handed in from outside the
     /// window (drop, second launch, Finder double-click).
     pub(crate) fn confirm_external_open(&mut self, path: &std::path::Path) -> ExternalOpen {
+        let _ = crate::message_dialog::ask_three;
         crate::persistence_replace_guard::confirm_external_open_for_app(self, path)
     }
 
@@ -638,94 +732,6 @@ impl DesktopApp {
         if let Some(window) = self.window.as_ref() {
             window.set_minimized(false);
             window.focus_window();
-        }
-    }
-
-    /// Show the save-changes prompt when the document has unsaved
-    /// edits. Returns `true` when it is safe to close — no edits, or
-    /// the user chose Save (which succeeded) or Don't Save — and
-    /// `false` to abort the close (Cancel, or a Save that failed or
-    /// was itself cancelled). Called from the cancellable close
-    /// paths: the window close button and the Quit menu item.
-    /// Guard a document-reloading Git action (branch switch, merge
-    /// abort / complete) against unsaved in-memory edits — the reload
-    /// would silently discard them. Returns `true` to proceed (no
-    /// edits, or the user chose Save / Discard), `false` to abort
-    /// (Cancel, or a Save that failed / was itself cancelled).
-    pub(crate) fn confirm_document_reload(&mut self) -> bool {
-        // Flush any in-progress text-input draft into the document
-        // first — otherwise an unflushed draft would not count toward
-        // `document_is_dirty` and the reload would drop it silently.
-        self.host.commit_pending_input_pub();
-        if self.save_session.is_active() && !self.finish_background_saves() {
-            return false;
-        }
-        if !self.document_is_dirty() {
-            return true;
-        }
-        let locale = self.host.editor_state().editor_ui.locale;
-        let choice = crate::message_dialog::ask_three(
-            op_i18n::translate(locale, "git.reload.confirmTitle"),
-            op_i18n::translate(locale, "git.reload.confirmBody"),
-            rfd::MessageLevel::Warning,
-            crate::message_dialog::ThreeButtons {
-                yes: op_i18n::translate(locale, "topbar.save"),
-                no: op_i18n::translate(locale, "topbar.dontSave"),
-                cancel: op_i18n::translate(locale, "common.cancel"),
-            },
-        );
-        match choice {
-            // Yes — or no dialog backend on this system (`None`): fail
-            // safe by saving before the reload may proceed.
-            Some(crate::message_dialog::Choice::Yes) | None => {
-                self.host.commit_variable_row_focus_if_any_pub();
-                self.request_background_save() && self.finish_background_saves()
-            }
-            Some(crate::message_dialog::Choice::No) => true,
-            Some(crate::message_dialog::Choice::Cancel) => false,
-        }
-    }
-
-    pub(crate) fn confirm_close(&mut self) -> bool {
-        // A Save-As may be writing an otherwise-clean document to a new path.
-        // Finish it before the process can exit and abandon the worker.
-        if self.save_session.is_active() && !self.finish_background_saves() {
-            return false;
-        }
-        if !self.document_is_dirty() {
-            return true;
-        }
-        let locale = self.host.editor_state().editor_ui.locale;
-        let name = self
-            .current_path
-            .as_ref()
-            .and_then(|p| p.file_name())
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| op_i18n::translate(locale, "dialog.untitledDocument").to_string());
-        let body = op_i18n::translate(locale, "dialog.closeBody").replace("{{name}}", &name);
-        let choice = crate::message_dialog::ask_three(
-            op_i18n::translate(locale, "dialog.unsavedTitle"),
-            &body,
-            rfd::MessageLevel::Warning,
-            crate::message_dialog::ThreeButtons {
-                yes: op_i18n::translate(locale, "topbar.save"),
-                no: op_i18n::translate(locale, "topbar.dontSave"),
-                cancel: op_i18n::translate(locale, "common.cancel"),
-            },
-        );
-        match choice {
-            // Yes — or no dialog backend on this system (`None`): the
-            // close must never be silently swallowed (#197), so fail
-            // safe by saving (Save-As runs through the portal file
-            // dialog, which works without zenity) and then closing.
-            Some(crate::message_dialog::Choice::Yes) | None => {
-                // Save, then close only if the document actually
-                // persisted (a cancelled Save-As must abort the close).
-                self.host.commit_variable_row_focus_if_any_pub();
-                self.request_background_save() && self.finish_background_saves()
-            }
-            Some(crate::message_dialog::Choice::No) => true,
-            Some(crate::message_dialog::Choice::Cancel) => false,
         }
     }
 }

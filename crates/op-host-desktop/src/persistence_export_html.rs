@@ -12,17 +12,27 @@ use std::path::Path;
 /// Default file name offered by the save picker.
 const DEFAULT_FILE_NAME: &str = "openpencil-slides.html";
 
-/// Run the whole flow: save picker → export → report.
-pub fn handle_export_slideshow_html(host: &mut WidgetHostNative) {
-    let locale = host.editor_state().editor_ui.locale;
-    let Some(path) = rfd::FileDialog::new()
-        .set_title(op_i18n::translate(locale, "dialog.slideshowHtmlTitle"))
-        .add_filter("HTML", &["html"])
-        .set_file_name(DEFAULT_FILE_NAME)
-        .save_file()
-    else {
+/// Start the slideshow HTML save picker.
+pub fn start_export_slideshow_html(app: &mut crate::DesktopApp) {
+    let locale = app.host.editor_state().editor_ui.locale;
+    let title = op_i18n::translate(locale, "dialog.slideshowHtmlTitle").to_string();
+    let _ = app.start_save_file(
+        crate::file_dialog::DialogPurpose::ExportSlideshowHtml,
+        Some(title),
+        vec![("HTML".to_string(), vec!["html".to_string()])],
+        Some(DEFAULT_FILE_NAME.to_string()),
+    );
+}
+
+/// Export after the save picker returns. Cancel is silent.
+pub fn finish_export_slideshow_html(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
+    let locale = host.editor_state().editor_ui.locale;
 
     match export_deck_html(host.editor_state(), &path) {
         // The dialog reports slides only. The export's structured /

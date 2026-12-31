@@ -67,11 +67,19 @@ impl DesktopApp {
     /// imports nothing).
     fn import_kit_file(&mut self) {
         let locale = self.host.editor_state().editor_ui.locale;
-        let picked = rfd::FileDialog::new()
-            .set_title(op_i18n::translate(locale, "componentBrowser.importKit"))
-            .add_filter("OP Studio File", &["op", "pen", "json"])
-            .pick_file();
-        let Some(path) = picked else {
+        let title = op_i18n::translate(locale, "componentBrowser.importKit").to_string();
+        let _ = self.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportKit,
+            Some(title),
+            vec![(
+                "OP Studio File".to_string(),
+                vec!["op".to_string(), "pen".to_string(), "json".to_string()],
+            )],
+        );
+    }
+
+    pub(crate) fn finish_import_kit(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(path) = result else {
             return;
         };
         let src = match std::fs::read_to_string(&path) {
@@ -106,20 +114,37 @@ impl DesktopApp {
             .name
             .clone()
             .unwrap_or_else(|| "My Kit".to_string());
-        let Some(kit_doc) = uikit_io::build_kit_document(&state.doc, &[], &kit_name) else {
+        if uikit_io::build_kit_document(&state.doc, &[], &kit_name).is_none() {
             // No reusable components — TS returns false silently.
             return;
-        };
+        }
         let locale = state.editor_ui.locale;
-        let picked = rfd::FileDialog::new()
-            .set_title(op_i18n::translate(locale, "componentBrowser.exportKit"))
-            .add_filter(
-                op_editor_ui::PRODUCT_NAME,
-                crate::persistence::DOCUMENT_EXTENSIONS,
-            )
-            .set_file_name(uikit_io::kit_export_file_name(&kit_name))
-            .save_file();
-        let Some(path) = picked else {
+        let title = op_i18n::translate(locale, "componentBrowser.exportKit").to_string();
+        let _ = self.start_save_file(
+            crate::file_dialog::DialogPurpose::ExportKit,
+            Some(title),
+            vec![(
+                op_editor_ui::PRODUCT_NAME.to_string(),
+                crate::persistence::DOCUMENT_EXTENSIONS
+                    .iter()
+                    .map(|ext| (*ext).to_string())
+                    .collect(),
+            )],
+            Some(uikit_io::kit_export_file_name(&kit_name)),
+        );
+    }
+
+    pub(crate) fn finish_export_kit(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(path) = result else {
+            return;
+        };
+        let state = self.host.editor_state();
+        let kit_name = state
+            .doc
+            .name
+            .clone()
+            .unwrap_or_else(|| "My Kit".to_string());
+        let Some(kit_doc) = uikit_io::build_kit_document(&state.doc, &[], &kit_name) else {
             return;
         };
         let json = match serde_json::to_string_pretty(&kit_doc) {

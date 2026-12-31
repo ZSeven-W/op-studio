@@ -68,17 +68,21 @@ impl DesktopApp {
             // the session and the open document can't diverge (`open_path`
             // updates `current_path` on success, leaves it on failure; the
             // canonical rebind follows it either way).
-            if self.confirm_document_reload()
-                && persistence::open_path(
+            if self.confirm_document_reload(crate::git_host::GitReloadFollowUp::TrackAndOpen {
+                path: path.to_string_lossy().into_owned(),
+            }) {
+                if persistence::open_path(
                     &mut self.host,
                     path,
                     &mut self.current_path,
                     self.window.as_ref(),
-                )
-            {
-                self.mark_document_saved();
+                ) {
+                    self.mark_document_saved();
+                }
+                self.rebind_git_session_for_current_path();
+            } else if !self.file_dialogs.is_pending() {
+                self.rebind_git_session_for_current_path();
             }
-            self.rebind_git_session_for_current_path();
         } else {
             // "Track only" — bind the session to `path` without touching the
             // editor document (TS `bindTrackedFile` with no open follow-up).

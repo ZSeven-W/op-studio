@@ -355,18 +355,27 @@ impl DesktopApp {
         ) {
             return true;
         }
-        let picked = rfd::FileDialog::new()
-            .set_title(op_i18n::translate(locale, "designMd.import"))
-            .add_filter("Markdown", &["md", "markdown"])
-            .pick_file();
-        let Some(path) = picked else {
-            return false;
+        let title = op_i18n::translate(locale, "designMd.import").to_string();
+        let _ = self.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportDesignMd,
+            Some(title),
+            vec![(
+                "Markdown".to_string(),
+                vec!["md".to_string(), "markdown".to_string()],
+            )],
+        );
+        true
+    }
+
+    pub(crate) fn finish_import_design_md(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(path) = result else {
+            return;
         };
         let markdown = match std::fs::read_to_string(&path) {
             Ok(text) => text,
             Err(err) => {
                 eprintln!("openpencil-desktop: design.md import failed: {err}");
-                return false;
+                return;
             }
         };
         // The native picker yielded the event loop; re-check the live role
@@ -377,7 +386,7 @@ impl DesktopApp {
             ),
             op_editor_core::CollabEditSource::Import,
         ) {
-            return true;
+            return;
         }
         let spec = op_editor_core::parse_design_md(&markdown);
         // Snapshot first so the import is a single undo step.
@@ -387,7 +396,6 @@ impl DesktopApp {
         state.editor_ui.design_md_panel.scroll.offset = 0.0;
         state.history_push_past(snap);
         self.host.mark_editor_state_dirty();
-        true
     }
 
     /// Generate a fresh design.md from the open `.op` document using
@@ -509,6 +517,25 @@ impl DesktopApp {
     /// Write the open document's design.md to a `.md` file. The
     /// original markdown (`DesignMdSpec::raw`) round-trips verbatim.
     fn export_design_md(&mut self, locale: op_editor_core::Locale) -> bool {
+        if self.host.editor_state().doc.design_md.is_none() {
+            // Nothing to export — the panel's export button is only
+            // meaningful once a brief exists.
+            return false;
+        }
+        let title = op_i18n::translate(locale, "designMd.export").to_string();
+        let _ = self.start_save_file(
+            crate::file_dialog::DialogPurpose::ExportDesignMd,
+            Some(title),
+            vec![("Markdown".to_string(), vec!["md".to_string()])],
+            Some("design.md".to_string()),
+        );
+        false
+    }
+
+    pub(crate) fn finish_export_design_md(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(path) = result else {
+            return;
+        };
         let Some(raw) = self
             .host
             .editor_state()
@@ -517,22 +544,11 @@ impl DesktopApp {
             .as_ref()
             .map(|s| s.raw.clone())
         else {
-            // Nothing to export — the panel's export button is only
-            // meaningful once a brief exists.
-            return false;
-        };
-        let picked = rfd::FileDialog::new()
-            .set_title(op_i18n::translate(locale, "designMd.export"))
-            .add_filter("Markdown", &["md"])
-            .set_file_name("design.md")
-            .save_file();
-        let Some(path) = picked else {
-            return false;
+            return;
         };
         if let Err(err) = std::fs::write(&path, raw) {
             eprintln!("openpencil-desktop: design.md export failed: {err}");
         }
-        false
     }
 }
 

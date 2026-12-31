@@ -11,34 +11,48 @@
 use crate::fonts::{FontStore, MAX_FONT_BYTES};
 use op_host_native::WidgetHostNative;
 
-/// Drain a pending font import / removal. Blocking (rfd / disk IO),
-/// like `theme_preset_host::drain_preset_io`. Returns `true` when an
-/// action ran so the caller requests a redraw.
-pub fn drain_font_requests(host: &mut WidgetHostNative) -> bool {
-    let mut ran = false;
-    if let Some(row) = host.take_missing_fonts_import_row() {
-        import_missing_font_dialog(host, row);
-        ran = true;
-    }
-    // Import first: opening the dialog is the user-visible action.
-    if host.take_font_import_request() {
-        import_font_dialog(host);
-        ran = true;
-    }
-    if let Some(family) = host.take_font_remove_request() {
-        remove_font(host, &family);
-        ran = true;
-    }
-    ran
+fn font_filters() -> Vec<(String, Vec<String>)> {
+    vec![(
+        "Font".to_string(),
+        vec!["ttf".to_string(), "otf".to_string()],
+    )]
 }
 
-/// Pick and import a font for one missing-family row, retaining a mismatch
-/// note when the file declares another family.
-fn import_missing_font_dialog(host: &mut WidgetHostNative, row: usize) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("Font", &["ttf", "otf"])
-        .pick_file()
-    else {
+/// Drain a pending font import / removal. Starts an async picker and
+/// returns immediately. Returns `true` when an action ran so the caller
+/// requests a redraw.
+pub fn drain_font_requests(app: &mut crate::DesktopApp) -> bool {
+    if let Some(row) = app.host.take_missing_fonts_import_row() {
+        let _ = app.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportMissingFont { row },
+            None,
+            font_filters(),
+        );
+        return true;
+    }
+    // Import first: opening the dialog is the user-visible action.
+    if app.host.take_font_import_request() {
+        let _ = app.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportFont,
+            None,
+            font_filters(),
+        );
+        return true;
+    }
+    if let Some(family) = app.host.take_font_remove_request() {
+        remove_font(&mut app.host, &family);
+        return true;
+    }
+    false
+}
+
+/// Import a font for one missing-family row after the picker returns.
+pub(crate) fn finish_import_missing_font(
+    host: &mut WidgetHostNative,
+    row: usize,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     if let Ok(meta) = std::fs::metadata(&path) {
@@ -80,13 +94,13 @@ fn import_missing_font_dialog(host: &mut WidgetHostNative, row: usize) {
     }
 }
 
-/// Pick a `.ttf` / `.otf` file and register it through `FontStore`.
+/// Register a picked `.ttf` / `.otf` through `FontStore`.
 /// Cancel silently returns; a read / parse failure pops an error dialog.
-fn import_font_dialog(host: &mut WidgetHostNative) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("Font", &["ttf", "otf"])
-        .pick_file()
-    else {
+pub(crate) fn finish_import_font(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     // Reject an oversize file by its metadata BEFORE reading it into

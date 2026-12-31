@@ -34,6 +34,7 @@ impl DesktopApp {
             self.update_prompt_shown = true;
             if let op_editor_core::UpdateStatus::Available { version } = &status {
                 let locale = self.host.editor_state().editor_ui.locale;
+                self.bind_dialog_context();
                 prompt_update_available(locale, version);
             }
         }
@@ -81,7 +82,11 @@ impl DesktopApp {
                             ) != base
                         })
                         .unwrap_or(false);
-                    if !edited_during_pull || self.confirm_document_reload() {
+                    if !edited_during_pull
+                        || self.confirm_document_reload(
+                            crate::git_host::GitReloadFollowUp::PostPullReload,
+                        )
+                    {
                         self.reload_tracked_document();
                     }
                 }

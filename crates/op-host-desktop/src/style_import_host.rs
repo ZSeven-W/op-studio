@@ -45,9 +45,9 @@ fn drain_pending_file_pick(app: &mut DesktopApp) -> bool {
         return false;
     }
     // The press that raised the request has not been painted yet — this drain
-    // runs at the top of the redraw, before the frame. `rfd::FileDialog` then
-    // blocks the loop, so without a synchronous frame here the button the user
-    // just clicked stays un-pressed underneath the dialog for its whole life.
+    // runs at the top of the redraw, before the frame. Without a synchronous
+    // frame here the button the user just clicked stays un-pressed underneath
+    // the dialog for its whole life.
     if let Some(renderer) = app.renderer.as_mut() {
         let _ = frame::paint(
             renderer,
@@ -57,12 +57,22 @@ fn drain_pending_file_pick(app: &mut DesktopApp) -> bool {
         );
     }
     let locale = app.host.editor_state().editor_ui.locale;
-    let picked = rfd::FileDialog::new()
-        .set_title(op_i18n::translate(locale, "assetCenter.style.importTitle"))
-        .add_filter("Markdown", &["md", "markdown"])
-        .pick_file();
-    let Some(path) = picked else {
-        return true;
+    let title = op_i18n::translate(locale, "assetCenter.style.importTitle").to_string();
+    let _ = app.start_pick_file(
+        crate::file_dialog::DialogPurpose::ImportStyle,
+        Some(title),
+        vec![(
+            "Markdown".to_string(),
+            vec!["md".to_string(), "markdown".to_string()],
+        )],
+    );
+    true
+}
+
+/// Apply a picked style-guide file. Cancel is silent.
+pub(crate) fn finish_style_import(app: &mut DesktopApp, result: crate::file_dialog::DialogResult) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
     };
     let state = app.host.editor_state_mut();
     match std::fs::read_to_string(&path) {
@@ -82,7 +92,6 @@ fn drain_pending_file_pick(app: &mut DesktopApp) -> bool {
         }
     }
     app.host.mark_editor_state_dirty();
-    true
 }
 
 /// Write guides the shared flow registered but could not store.

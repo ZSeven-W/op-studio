@@ -12,32 +12,34 @@ use op_editor_host_core::codegen_export::{
 };
 use op_host_native::WidgetHostNative;
 
+#[cfg(test)]
 use crate::codegen_session::CodegenResults;
 
 /// Drain pending Download / Export-Bundle requests from the Code panel.
 /// Returns true when either action ran (the cleared flag changed state, so
 /// the caller repaints the button's reset state).
-pub fn drain_codegen_file_actions(host: &mut WidgetHostNative, results: &CodegenResults) -> bool {
+pub fn drain_codegen_file_actions(app: &mut crate::DesktopApp) -> bool {
     let mut ran = false;
-    if host.editor_state().codegen.pending_download {
-        host.editor_state_mut().codegen.pending_download = false;
+    if app.host.editor_state().codegen.pending_download {
+        app.host.editor_state_mut().codegen.pending_download = false;
         ran = true;
-        handle_download(host, results);
+        handle_download(app);
+        return ran;
     }
-    if host.editor_state().codegen.pending_export_bundle {
-        host.editor_state_mut().codegen.pending_export_bundle = false;
+    if app.host.editor_state().codegen.pending_export_bundle {
+        app.host.editor_state_mut().codegen.pending_export_bundle = false;
         ran = true;
-        handle_export_bundle(host);
+        handle_export_bundle(app);
     }
     ran
 }
 
 /// Save the generated code: a single file when there are no assets, or a
 /// `.zip` (`component.<ext>` + `assets/<...>`) when image assets came back.
-fn handle_download(host: &WidgetHostNative, results: &CodegenResults) {
-    let Some(result) = results.get(
-        crate::codegen_session::document_identity(host),
-        host.editor_state().codegen.framework,
+fn handle_download(app: &mut crate::DesktopApp) {
+    let Some(result) = app.codegen_results.get(
+        crate::codegen_session::document_identity(&app.host),
+        app.host.editor_state().codegen.framework,
     ) else {
         return;
     };
@@ -45,11 +47,11 @@ fn handle_download(host: &WidgetHostNative, results: &CodegenResults) {
         Ok(Some(artifact)) => artifact,
         Ok(None) => return,
         Err(error) => {
-            show_save_error(host, None, &error.to_string());
+            show_save_error(&app.host, None, &error.to_string());
             return;
         }
     };
-    save_artifact(host, artifact);
+    start_save_artifact(app, artifact);
 }
 
 /// Save the AI structure bundle (`manifest.json` + raw/sanitized views +
@@ -58,33 +60,44 @@ fn handle_download(host: &WidgetHostNative, results: &CodegenResults) {
 /// TS parity (`handleDownloadStructureBundle` calls `getTargetNodes()`);
 /// no completed generation is required and a stale generation-time
 /// selection is never exported.
-fn handle_export_bundle(host: &WidgetHostNative) {
-    let artifact = match live_bundle_artifact(host.editor_state()) {
+fn handle_export_bundle(app: &mut crate::DesktopApp) {
+    let artifact = match live_bundle_artifact(app.host.editor_state()) {
         Ok(Some(artifact)) => artifact,
         Ok(None) => return,
         Err(error) => {
-            show_save_error(host, None, &error.to_string());
+            show_save_error(&app.host, None, &error.to_string());
             return;
         }
     };
-    save_artifact(host, artifact);
+    start_save_artifact(app, artifact);
 }
 
-fn save_artifact(host: &WidgetHostNative, artifact: CodegenArtifact) {
+fn start_save_artifact(app: &mut crate::DesktopApp, artifact: CodegenArtifact) {
     let extension = std::path::Path::new(&artifact.file_name)
         .extension()
         .and_then(std::ffi::OsStr::to_str)
         .unwrap_or("bin")
         .to_string();
     let filter_label = if extension == "zip" { "zip" } else { "code" };
-    let Some(path) = rfd::FileDialog::new()
-        .set_file_name(artifact.file_name)
-        .add_filter(filter_label, &[extension.as_str()])
-        .save_file()
-    else {
+    let _ = app.start_save_file(
+        crate::file_dialog::DialogPurpose::ExportCodegen {
+            bytes: artifact.bytes,
+        },
+        None,
+        vec![(filter_label.to_string(), vec![extension])],
+        Some(artifact.file_name),
+    );
+}
+
+pub(crate) fn finish_export_codegen(
+    host: &WidgetHostNative,
+    bytes: Vec<u8>,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
-    if let Err(error) = std::fs::write(&path, artifact.bytes) {
+    if let Err(error) = std::fs::write(&path, bytes) {
         show_save_error(host, Some(&path), &error.to_string());
     }
 }

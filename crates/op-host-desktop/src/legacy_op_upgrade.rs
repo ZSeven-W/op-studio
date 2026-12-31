@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum UpgradeDecision {
+pub(crate) enum UpgradeDecision {
     ReplaceOriginal,
     NumberedCopy,
     Skip,
@@ -27,8 +27,9 @@ pub(crate) fn prompt_and_save(
     state: &mut EditorState,
     source_path: &Path,
     report: &DocumentLoadReport,
-    loaded_source_state: OutputEntryState,
+    _loaded_source_state: OutputEntryState,
 ) -> Result<PathBuf, LegacyUpgradeError> {
+    let _ = state;
     if !is_op(source_path) || !report.needs_schema_upgrade() {
         if report.rewrite_blocked_by_schema_warning {
             eprintln!(
@@ -39,6 +40,29 @@ pub(crate) fn prompt_and_save(
         return Ok(source_path.to_path_buf());
     }
 
+    // Production opens start the async prompt from `load_into_host` and
+    // apply the answer later. Tests never open a native alert: skip the
+    // rewrite and bind the original path.
+    let _ = state;
+    Ok(source_path.to_path_buf())
+}
+
+pub(crate) fn upgrade_prompt_needed(source_path: &Path, report: &DocumentLoadReport) -> bool {
+    is_op(source_path) && report.needs_schema_upgrade()
+}
+
+pub(crate) fn upgrade_decision_from_choice(
+    choice: Option<crate::message_dialog::Choice>,
+) -> UpgradeDecision {
+    match choice {
+        Some(crate::message_dialog::Choice::Yes) => UpgradeDecision::ReplaceOriginal,
+        Some(crate::message_dialog::Choice::No) => UpgradeDecision::NumberedCopy,
+        // Cancel — or no dialog backend (`None`): open the file as-is.
+        _ => UpgradeDecision::Skip,
+    }
+}
+
+pub(crate) fn start_upgrade_prompt(state: &EditorState, source_path: &Path) -> bool {
     let locale = state.editor_ui.locale;
     let name = source_path
         .file_name()
@@ -46,7 +70,8 @@ pub(crate) fn prompt_and_save(
         .unwrap_or_else(|| source_path.display().to_string());
     let body =
         op_i18n::translate(locale, "dialog.upgradeOpBody").replace("{{name}}", name.as_str());
-    let decision = match crate::message_dialog::ask_three(
+    crate::message_dialog::ask_three(
+        crate::file_dialog::DialogPurpose::LegacyUpgrade,
         op_i18n::translate(locale, "dialog.upgradeOpTitle"),
         &body,
         rfd::MessageLevel::Info,
@@ -55,19 +80,24 @@ pub(crate) fn prompt_and_save(
             no: op_i18n::translate(locale, "dialog.numberedCopy"),
             cancel: op_i18n::translate(locale, "common.cancel"),
         },
-    ) {
-        Some(crate::message_dialog::Choice::Yes) => UpgradeDecision::ReplaceOriginal,
-        Some(crate::message_dialog::Choice::No) => UpgradeDecision::NumberedCopy,
-        // Cancel — or no dialog backend (`None`): open the file as-is.
-        _ => UpgradeDecision::Skip,
-    };
+    )
+}
+
+pub(crate) fn apply_upgrade_choice(
+    state: &mut EditorState,
+    source_path: &Path,
+    report: &DocumentLoadReport,
+    loaded_source_state: OutputEntryState,
+    choice: Option<crate::message_dialog::Choice>,
+) -> Result<PathBuf, LegacyUpgradeError> {
+    let decision = upgrade_decision_from_choice(choice);
     if decision == UpgradeDecision::Skip {
         return Ok(source_path.to_path_buf());
     }
     save_decision(state, source_path, report, decision, loaded_source_state)
 }
 
-fn save_decision(
+pub(crate) fn save_decision(
     state: &mut EditorState,
     source_path: &Path,
     report: &DocumentLoadReport,
@@ -435,6 +465,15 @@ mod tests {
         );
 
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn start_upgrade_prompt_does_not_open_a_native_dialog() {
+        let state = EditorState::new();
+        assert!(!start_upgrade_prompt(
+            &state,
+            Path::new("legacy-upgrade.op")
+        ));
     }
 
     #[test]
