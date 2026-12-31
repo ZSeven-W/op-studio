@@ -476,7 +476,7 @@ fn antigravity_and_grok_use_documented_one_shot_flags() {
     let antigravity = canvas_template(CliName::Antigravity).unwrap();
     assert!(antigravity.binary.ends_with("agy"));
     assert_eq!(antigravity.args, ["--sandbox", "--print-timeout", "280s"]);
-    assert_eq!(antigravity.prompt_mode, PromptMode::FlagArg("-p"));
+    assert_eq!(antigravity.prompt_mode, PromptMode::Stdin);
     assert_eq!(antigravity.model_flag, Some("--model"));
 
     let grok = canvas_template(CliName::GrokBuild).unwrap();

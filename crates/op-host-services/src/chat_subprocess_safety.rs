@@ -56,12 +56,8 @@ const ANTIGRAVITY_DENY_RULES: &[&str] = &[
 ];
 
 pub fn antigravity_args(purpose: TurnPurpose) -> Vec<String> {
-    // Antigravity's verified one-shot interface accepts the prompt through
-    // `-p`; unlike Grok Build, it exposes no prompt-file option. The caller
-    // therefore has to put the guarded prompt in argv for the lifetime of the
-    // child. Keep the remaining containment layers (private cwd, filtered
-    // environment, sandbox, and wall-clock timeout) even though argv privacy
-    // cannot be provided for this CLI.
+    // Without `-p`, piped stdin is the one-shot prompt. It must not go in argv:
+    // a generation prompt is longer than a Windows command line allows.
     let mut args = vec![
         "--sandbox".into(),
         "--print-timeout".into(),
