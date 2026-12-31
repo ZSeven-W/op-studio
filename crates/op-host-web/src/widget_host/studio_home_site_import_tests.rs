@@ -136,3 +136,27 @@ fn a_stale_reply_is_dropped() {
     assert!(!host.finish_home_site_import(generation, Ok(import)));
     assert!(!host.editor_state.editor_ui.workspace.active);
 }
+
+#[test]
+fn a_live_session_refuses_the_import_at_the_press_and_at_the_landing() {
+    let active = op_editor_core::CollabConnectionPhase::Active;
+    let mut host = home_with_link("https://acme.example");
+    host.editor_state.editor_ui.collab.set_phase(active);
+    assert!(host.home_send());
+    assert!(host.take_home_site_import_request().is_none());
+
+    // The session started while the daemon was fetching the site.
+    let mut host = home_with_link("https://acme.example");
+    assert!(host.home_send());
+    let (generation, _) = host.take_home_site_import_request().expect("queued");
+    host.editor_state.editor_ui.collab.set_phase(active);
+    let before = serde_json::to_string(&host.editor_state.doc).unwrap();
+    let import = parse_site_import_reply(200, &daemon_reply()).unwrap();
+    assert!(host.finish_home_site_import(generation, Ok(import)));
+    assert_eq!(
+        serde_json::to_string(&host.editor_state.doc).unwrap(),
+        before
+    );
+    assert!(host.editor_state.editor_ui.home.visible);
+    assert!(!host.editor_state.editor_ui.workspace.active);
+}

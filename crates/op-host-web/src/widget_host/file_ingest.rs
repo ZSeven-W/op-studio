@@ -24,7 +24,14 @@ impl WidgetHost {
     /// carried over (theme / locale / agent settings / open panels);
     /// the import-progress flag clears and the imported state's
     /// `file_name_display` + `preserve_authored_geometry` win.
-    pub fn install_ingested_state(&mut self, mut state: op_editor_core::EditorState) {
+    ///
+    /// Returns `false`, keeping the document, when a session that started
+    /// while the file was being read refuses the replacement.
+    pub fn install_ingested_state(&mut self, mut state: op_editor_core::EditorState) -> bool {
+        if !self.collab_allows_user_action(op_editor_core::CollabGateAction::ReplaceDocument) {
+            self.editor_state.editor_ui.figma_import_in_progress = false;
+            return false;
+        }
         // A replacement document can reuse both the old id and revision.
         self.editor_state.editor_ui.model_orbit = None;
         let mut preserved = self.editor_state.editor_ui.clone();
@@ -40,6 +47,7 @@ impl WidgetHost {
         self.replace_editor_state(state);
         self.leave_studio_for_opened_document();
         self.arm_missing_fonts_detection();
+        true
     }
 
     /// An opened / imported document lands on the canvas: hide Studio Home
@@ -60,9 +68,12 @@ impl WidgetHost {
     /// uses `install_ingested_state` directly and remains clean; imports need
     /// one explicit content revision so Save/close prompts cannot mistake the
     /// fresh `0:0` state for an already persisted file.
-    pub fn install_unsaved_ingested_state(&mut self, state: op_editor_core::EditorState) {
-        self.install_ingested_state(state);
+    pub fn install_unsaved_ingested_state(&mut self, state: op_editor_core::EditorState) -> bool {
+        if !self.install_ingested_state(state) {
+            return false;
+        }
         self.editor_state.mark_document_changed();
+        true
     }
 
     /// Insert nodes parsed from the Figma clipboard, centred on the

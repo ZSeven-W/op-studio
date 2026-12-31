@@ -44,7 +44,7 @@ use document_io::read_open_document_file;
 use figma_import::{import_figma, ingest_figma_file};
 use import_generation::{
     begin_document_import, clear_document_import_if_owned, document_import_activity,
-    document_import_is_current,
+    document_import_is_current, document_replacement_allowed,
 };
 
 type InnerRc<C> = Rc<RefCell<C>>;
@@ -198,6 +198,9 @@ fn mint_web_kit_id() -> String {
 /// Pick loose saved-page files or one ZIP project. Loose selections are indexed
 /// together, then only the entry and referenced resources are read.
 fn import_html_file<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
+    if !document_replacement_allowed(inner) {
+        return;
+    }
     let inner = inner.clone();
     open_html_project_picker(Box::new(move |files| {
         import_html_batch(&inner, files);
@@ -219,7 +222,9 @@ fn import_html_batch<C: RepaintContext + 'static>(inner: &InnerRc<C>, files: Vec
                 ));
                 return;
             }
-            let generation = begin_html_document_import(inner);
+            let Some(generation) = begin_html_document_import(inner) else {
+                return;
+            };
             let inner2 = inner.clone();
             let files = files
                 .into_iter()
@@ -240,7 +245,9 @@ fn import_html_batch<C: RepaintContext + 'static>(inner: &InnerRc<C>, files: Vec
             let Some(file) = files.into_iter().next() else {
                 return;
             };
-            let generation = begin_html_document_import(inner);
+            let Some(generation) = begin_html_document_import(inner) else {
+                return;
+            };
             let inner2 = inner.clone();
             html_zip_session::start(
                 file,
@@ -264,7 +271,7 @@ fn import_html_batch<C: RepaintContext + 'static>(inner: &InnerRc<C>, files: Vec
     }
 }
 
-fn begin_html_document_import<C: RepaintContext + 'static>(inner: &InnerRc<C>) -> u64 {
+fn begin_html_document_import<C: RepaintContext + 'static>(inner: &InnerRc<C>) -> Option<u64> {
     begin_document_import(inner, ImportSource::Html)
 }
 
@@ -311,7 +318,10 @@ fn install_ingested_document<C: RepaintContext + 'static>(
     }
     let diagnostics = ingested.diagnostics;
     let mut b = inner.borrow_mut();
-    b.host_mut().install_unsaved_ingested_state(ingested.state);
+    if !b.host_mut().install_unsaved_ingested_state(ingested.state) {
+        let _ = b.repaint();
+        return;
+    }
     // After the install, so the fresh state carries the report rather than
     // having it wiped by the replacement.
     b.host_mut().show_html_import_diagnostics(diagnostics);
@@ -685,7 +695,9 @@ fn handle_drop_event<C: RepaintContext + 'static>(inner: &InnerRc<C>, evt: &web_
             }
         }),
     ) {
-        directory_generation.set(begin_html_document_import(inner));
+        if let Some(generation) = begin_html_document_import(inner) {
+            directory_generation.set(generation);
+        }
         return;
     }
     let Some(files) = dt.files() else {

@@ -332,6 +332,15 @@ impl WidgetHost {
         if !self.home_visible() {
             return None;
         }
+        if op_editor_ui::widgets::editor_toast_flow::press(
+            &mut self.editor_state,
+            self.toast_rect,
+            Point2D::new(x, y),
+            self.now_ms,
+        ) {
+            self.mark_dirty();
+            return Some(true);
+        }
         let ui = &self.editor_state.editor_ui;
         if ui.agent_settings_open {
             self.dispatch_agent_settings_press(x, y, viewport_width, viewport_height);
@@ -500,6 +509,15 @@ impl WidgetHost {
         self.paint_home_account_menu(backend, viewport_width);
         self.paint_login_modal_overlay(backend, viewport_width, viewport_height);
         self.paint_agent_settings_overlay(backend, viewport_width, viewport_height);
+        self.toast_rect = op_editor_ui::widgets::editor_toast_flow::paint(
+            &mut PaintCx {
+                backend: &mut *backend,
+            },
+            &self.editor_state,
+            viewport_width,
+            viewport_height,
+            self.now_ms,
+        );
         // The entrance choreography, the card hover lift and the example art
         // crossfade run on the clock with no input behind them. The caret
         // blink is deliberately not folded in: the web host has no blink

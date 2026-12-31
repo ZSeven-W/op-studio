@@ -23,6 +23,9 @@
 //!   send with the swap allowed; cancelling leaves Home, the brief and the
 //!   document exactly as they were.
 //!
+//! A live session refuses the swap before anything is asked: the new page
+//! would sync to every peer.
+//!
 //! A Retry from a stopped run replaces only that run's partial boards, which
 //! is what the user asked for, so it swaps without asking.
 //!
@@ -36,7 +39,7 @@ use op_editor_core::scene_template_append::template_boards;
 use op_editor_core::scene_template_catalog::{
     scene_template_by_id, scene_template_document, scene_template_document_route,
 };
-use op_editor_core::{HomeSendMode, Tool};
+use op_editor_core::{CollabGateAction, HomeSendMode, Tool};
 use op_editor_ui::widgets::studio_home_flow as home_flow;
 
 /// A Home send waiting for the user to agree to discard unsaved work.
@@ -79,6 +82,12 @@ impl WidgetHost {
 
     /// Queue the typed brief as a whole-design run in a fresh workspace.
     pub(in crate::widget_host) fn queue_home_send(&mut self) -> bool {
+        // A brief sent on the untouched starter keeps that page.
+        if !op_editor_core::blank_starter::active_page_is_blank_starter(&self.editor_state)
+            && !self.collab_allows_user_action(CollabGateAction::ReplaceDocument)
+        {
+            return true;
+        }
         self.queue_home_send_with(false)
     }
 
@@ -229,6 +238,9 @@ impl WidgetHost {
     /// Start from the active task's example. The example is written into the
     /// box first, so what runs is visibly what the user was shown.
     fn start_home_from_example(&mut self, example: &str) -> bool {
+        if !self.collab_allows_user_action(CollabGateAction::ReplaceDocument) {
+            return true;
+        }
         self.editor_state.editor_ui.home.set_draft(example);
         if let Some(template) = self.editor_state.editor_ui.home.example_draft_template() {
             if self.open_home_template_draft(template, false) {

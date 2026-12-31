@@ -314,6 +314,26 @@ fn saved_work_is_swapped_for_a_fresh_page_without_asking() {
 }
 
 #[test]
+fn a_live_session_refuses_a_send_that_would_replace_the_document() {
+    let mut host = served_home_host();
+    page_with_work(&mut host);
+    host.editor_state
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+    let epoch = host.document_epoch();
+    type_brief(&mut host, "event poster");
+
+    assert!(host.apply_send(), "handled, so the notice paints");
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(host.take_home_replace_confirm().is_none(), "nothing to ask");
+    assert!(host.editor_state.chat.pending_send.is_none());
+    assert!(host.home_visible());
+    assert_eq!(host.editor_state.editor_ui.home.draft, "event poster");
+}
+
+#[test]
 fn professional_leaves_home_for_the_canvas_and_remembers_it() {
     let mut host = home_host();
     let professional = home_layout(&host).professional;

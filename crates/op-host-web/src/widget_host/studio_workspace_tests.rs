@@ -416,6 +416,28 @@ fn retrying_a_stopped_run_redraws_on_a_fresh_page_inside_the_same_workspace() {
     );
 }
 
+#[test]
+fn a_live_session_keeps_the_partial_boards_of_a_stopped_run() {
+    let mut host = running_host();
+    launch(&mut host, 3);
+    land_boards(&mut host);
+    assert!(host.stop_workspace_run());
+    host.editor_state.chat.pending_send = None;
+    host.editor_state
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+    let epoch = host.document_epoch();
+
+    host.retry_workspace_brief();
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(host.editor_state.chat.pending_send.is_none());
+    let ui = &host.editor_state.editor_ui;
+    assert_eq!(ui.workspace.phase, WorkspacePhase::Stopped);
+    assert!(ui.editor_toast.is_some());
+}
+
 fn audited_report(note: &str) -> op_editor_core::QualityReport {
     let mut report = op_editor_core::QualityReport::default();
     report.ingest_repairs(

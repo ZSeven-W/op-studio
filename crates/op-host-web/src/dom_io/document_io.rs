@@ -7,7 +7,9 @@ use crate::file_actions;
 use crate::listener::now_unix_secs;
 use crate::repaint_ctx::RepaintContext;
 
-use super::import_generation::{begin_document_replacement, document_replacement_is_current};
+use super::import_generation::{
+    begin_document_replacement, document_replacement_allowed, document_replacement_is_current,
+};
 use super::{
     console_error, console_warn, import_figma, import_html_file, import_image_or_svg,
     open_file_picker, pick_fill_image, read_file, relink_image, InnerRc, ReadMode,
@@ -169,7 +171,9 @@ pub(super) fn open_recent_document<C: RepaintContext + 'static>(inner: &InnerRc<
         return;
     };
     let body = serde_json::json!({ "path": path.clone() }).to_string();
-    let generation = begin_document_replacement(inner);
+    let Some(generation) = begin_document_replacement(inner) else {
+        return;
+    };
     let base = crate::daemon_base::daemon_base();
     let inner_for_response = inner.clone();
     let path_for_response = path.clone();
@@ -211,19 +215,10 @@ pub(super) fn open_recent_document<C: RepaintContext + 'static>(inner: &InnerRc<
 
 /// File → New: fresh starter document, app preferences carried over,
 /// viewport fit to the blank starter frame (desktop `FileAction::New`).
-/// Refused during a live session, which would sync the blank page to every peer.
 pub(super) fn new_document<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
-    {
-        let mut b = inner.borrow_mut();
-        if !b
-            .host_mut()
-            .collab_allows_user_action(op_editor_core::CollabGateAction::ReplaceDocument)
-        {
-            let _ = b.repaint();
-            return;
-        }
+    if begin_document_replacement(inner).is_none() {
+        return;
     }
-    begin_document_replacement(inner);
     let mut b = inner.borrow_mut();
     let mut state = op_editor_core::EditorState::starter();
     file_actions::preserve_app_preferences(b.host().editor_state(), &mut state);
@@ -589,6 +584,9 @@ fn export_motion<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
 /// File → Open: hidden `.op` / `.pen` picker → canonical ingest →
 /// state swap → viewport fit.
 pub(super) fn open_document<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
+    if !document_replacement_allowed(inner) {
+        return;
+    }
     let inner = inner.clone();
     open_file_picker(
         ".op,.pen",
@@ -604,7 +602,9 @@ pub(super) fn read_open_document_file<C: RepaintContext + 'static>(
     file: web_sys::File,
 ) {
     let name = file.name();
-    let generation = begin_document_replacement(inner);
+    let Some(generation) = begin_document_replacement(inner) else {
+        return;
+    };
     let inner = inner.clone();
     read_file(
         file,
@@ -642,7 +642,10 @@ fn apply_opened_document<C: RepaintContext + 'static>(
             // Use the shared ingestion path so an opened `.op` / `.pen` gets
             // the same cache invalidation and missing-font detection as Figma
             // and HTML document imports.
-            b.host_mut().install_ingested_state(state);
+            if !b.host_mut().install_ingested_state(state) {
+                let _ = b.repaint();
+                return;
+            }
             let (w, h) = b.viewport_size();
             b.host_mut().fit_content_to_viewport(w, h);
             let _ = b.repaint();

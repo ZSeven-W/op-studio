@@ -5,7 +5,9 @@ use op_editor_core::figma_import_state::ImportSource;
 use crate::file_actions;
 use crate::repaint_ctx::RepaintContext;
 
-use super::import_generation::{begin_document_import, document_import_is_current};
+use super::import_generation::{
+    begin_document_import, document_import_is_current, document_replacement_allowed,
+};
 use super::{
     console_warn, finish_document_import, js_bytes, open_file_picker, read_file, InnerRc, ReadMode,
 };
@@ -43,6 +45,9 @@ impl std::error::Error for FigmaImportError {}
 
 /// Figma modal drop-zone → hidden `.fig` picker → isolated conversion Worker.
 pub(super) fn import_figma<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
+    if !document_replacement_allowed(inner) {
+        return;
+    }
     let inner = inner.clone();
     open_file_picker(
         ".fig",
@@ -58,7 +63,9 @@ pub(super) fn ingest_figma_file<C: RepaintContext + 'static>(
     file: web_sys::File,
 ) {
     let name = file.name();
-    let generation = begin_document_import(inner, ImportSource::Figma);
+    let Some(generation) = begin_document_import(inner, ImportSource::Figma) else {
+        return;
+    };
     let stem = file_actions::file_stem(&name).to_string();
     let session_id = figma_temp_session_id(generation);
     let inner2 = inner.clone();
