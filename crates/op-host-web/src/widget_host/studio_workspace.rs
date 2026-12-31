@@ -158,6 +158,9 @@ impl WidgetHost {
         if self.editor_state.editor_ui.workspace.phase == op_editor_core::WorkspacePhase::Stopped
             && !op_editor_core::blank_starter::active_page_is_blank_starter(&self.editor_state)
         {
+            if !self.collab_allows_user_action(op_editor_core::CollabGateAction::ReplaceDocument) {
+                return;
+            }
             // The swap resets the workspace; restore the run it belongs to.
             let saved = self.editor_state.editor_ui.workspace.clone();
             self.start_fresh_document_for_home();

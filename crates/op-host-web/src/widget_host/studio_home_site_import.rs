@@ -14,7 +14,7 @@
 //! actually succeeded, so a failed fetch leaves the page as it was.
 
 use super::{HomeReplaceIntent, WidgetHost};
-use op_editor_core::SiteImportResult;
+use op_editor_core::{CollabGateAction, SiteImportResult};
 use op_editor_ui::widgets::host_residual_bridge::HostResidualExt;
 use op_editor_ui::widgets::studio_home_flow as home_flow;
 
@@ -27,6 +27,9 @@ impl WidgetHost {
         else {
             return false;
         };
+        if !self.collab_allows_user_action(CollabGateAction::ReplaceDocument) {
+            return true;
+        }
         let blank = op_editor_core::blank_starter::active_page_is_blank_starter(&self.editor_state);
         if !discard_confirmed && !blank && self.editor_state.is_dirty() {
             self.home_replace_confirm = Some(HomeReplaceIntent::ImportSite);
@@ -41,8 +44,12 @@ impl WidgetHost {
         result: Result<SiteImportResult, String>,
     ) -> bool {
         self.finish_home_site_import_shared(generation, result, |host, import| {
-            host.open_imported_site(import);
-            true
+            // A session may have started while the daemon fetched the site.
+            let allowed = host.collab_allows_user_action(CollabGateAction::ReplaceDocument);
+            if allowed {
+                host.open_imported_site(import);
+            }
+            allowed
         })
     }
 

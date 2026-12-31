@@ -62,10 +62,29 @@ fn clear_host_document_import_if_owned(
     true
 }
 
+/// Whether the open document may be replaced. A live session refuses, since the
+/// new document would sync to every peer; the refusal repaints its notice.
+pub(super) fn document_replacement_allowed<C: RepaintContext + 'static>(
+    inner: &InnerRc<C>,
+) -> bool {
+    let mut shell = inner.borrow_mut();
+    let allowed = shell
+        .host_mut()
+        .collab_allows_user_action(op_editor_core::CollabGateAction::ReplaceDocument);
+    if !allowed {
+        let _ = shell.repaint();
+    }
+    allowed
+}
+
+/// `None` when a live session refuses the replacement.
 pub(super) fn begin_document_import<C: RepaintContext + 'static>(
     inner: &InnerRc<C>,
     source: ImportSource,
-) -> u64 {
+) -> Option<u64> {
+    if !document_replacement_allowed(inner) {
+        return None;
+    }
     let generation = {
         let mut shell = inner.borrow_mut();
         let generation = begin_host_document_import(shell.host_mut(), source);
@@ -76,10 +95,16 @@ pub(super) fn begin_document_import<C: RepaintContext + 'static>(
     // Advance ownership before cancellation. The canceled Worker's deferred
     // callback then observes a stale generation and cannot start its fallback.
     crate::figma_temp_bridge::cancel_all();
-    generation
+    Some(generation)
 }
 
-pub(super) fn begin_document_replacement<C: RepaintContext + 'static>(inner: &InnerRc<C>) -> u64 {
+/// `None` when a live session refuses the replacement.
+pub(super) fn begin_document_replacement<C: RepaintContext + 'static>(
+    inner: &InnerRc<C>,
+) -> Option<u64> {
+    if !document_replacement_allowed(inner) {
+        return None;
+    }
     let generation = {
         let mut shell = inner.borrow_mut();
         let generation = begin_host_document_replacement(shell.host_mut());
@@ -88,7 +113,7 @@ pub(super) fn begin_document_replacement<C: RepaintContext + 'static>(inner: &In
         generation
     };
     crate::figma_temp_bridge::cancel_all();
-    generation
+    Some(generation)
 }
 
 pub(super) fn document_import_is_current<C: RepaintContext + 'static>(

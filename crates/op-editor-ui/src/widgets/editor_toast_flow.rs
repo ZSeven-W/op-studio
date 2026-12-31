@@ -17,7 +17,7 @@ use op_editor_core::editor_ui_state::EditorUiState;
 use op_editor_core::EditorState;
 
 use crate::widgets::editor_toast::{EditorToast, EditorToastHit, TOAST_HEIGHT};
-use crate::widgets::{AlignToolbar, PaintCx};
+use crate::widgets::{AlignToolbar, PaintCx, HOME_TOPBAR_H};
 use crate::{Point2D, Rect};
 
 /// Where the banner paints this frame, if at all.
@@ -33,6 +33,13 @@ pub fn toast_rect<'a>(
     now_ms: u64,
 ) -> Option<(EditorToast<'a>, Rect)> {
     let toast = EditorToast::for_editor(state, now_ms)?;
+    if state.editor_ui.home.visible {
+        // Home covers the rails, so the banner centres on its whole page.
+        let height = (viewport_height - HOME_TOPBAR_H).max(0.0);
+        let page = Rect::xywh(0.0, HOME_TOPBAR_H, viewport_width, height);
+        let rect = EditorToast::rect_in_canvas(page, toast.width(cx), false)?;
+        return Some((toast, rect));
+    }
     let mut canvas =
         crate::widgets::host_canvas_geometry::canvas_rect(state, viewport_width, viewport_height);
     if let Some(rect) = crate::widgets::missing_fonts_notice::MissingFontsNotice::for_editor(state)

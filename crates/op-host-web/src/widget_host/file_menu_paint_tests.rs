@@ -51,3 +51,29 @@ fn file_menu_recent_age_uses_web_host_time() {
         backend.texts
     );
 }
+
+/// Home owns its whole frame, so it paints the toast and takes its press too.
+#[test]
+fn a_toast_over_home_paints_and_dismisses() {
+    let mut host = WidgetHost::new();
+    host.editor_state.editor_ui.locale = Locale::EnUs;
+    host.editor_state.editor_ui.home.visible = true;
+    host.editor_state.editor_ui.show_toast(
+        "collab.gate.leaveSessionFirst",
+        Vec::new(),
+        op_editor_core::editor_toast::EditorToastLevel::Warn,
+        0,
+    );
+    let mut backend = TextCaptureBackend::default();
+    host.paint_editor(&mut backend, 1200.0, 800.0);
+    assert!(backend
+        .texts
+        .iter()
+        .any(|text| text.starts_with("Leave the collaboration session")));
+
+    let toast = host.toast_rect.expect("painted over Home");
+    let x = toast.origin.x + toast.size.x - 26.0;
+    assert!(host.apply_press(x, toast.origin.y + toast.size.y / 2.0, 1200.0, 800.0));
+    assert!(host.editor_state.editor_ui.editor_toast.is_none());
+    assert!(host.home_visible());
+}

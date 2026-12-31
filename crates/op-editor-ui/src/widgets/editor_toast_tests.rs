@@ -80,6 +80,18 @@ fn the_banner_sits_at_the_top_of_the_canvas_clear_of_the_tool_column() {
 }
 
 #[test]
+fn over_home_the_banner_centres_on_the_page_whatever_the_rails_do() {
+    let mut state = state_with_toast(0);
+    state.editor_ui.home.visible = true;
+    for sidebar_open in [true, false] {
+        state.editor_ui.sidebar_open = sidebar_open;
+        let rect = painted_rect(&state, 0).expect("a banner");
+        assert_eq!(rect.origin.x + rect.size.x / 2.0, VIEWPORT.0 / 2.0);
+        assert!(rect.origin.y > super::HOME_TOPBAR_H);
+    }
+}
+
+#[test]
 fn a_canvas_too_narrow_for_the_banner_paints_none_rather_than_a_clipped_one() {
     // Same rule the align toolbar follows: a clipped surface would carry
     // hit-test geometry that disagrees with what the user can see.

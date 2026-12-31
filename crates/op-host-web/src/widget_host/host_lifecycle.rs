@@ -291,7 +291,7 @@ impl WidgetHost {
     }
 
     /// Whether the session policy admits a user `action`; a refusal shows its
-    /// reason as a panel notice. Mirrors the native host's method.
+    /// reason as a panel notice, or as a toast when no panel is on screen.
     pub(crate) fn collab_allows_user_action(
         &mut self,
         action: op_editor_core::CollabGateAction,
@@ -301,6 +301,14 @@ impl WidgetHost {
             return true;
         };
         collab.set_notice(reason.notice_kind(), self.now_ms);
+        if !collab.panel.open || self.home_visible() {
+            self.editor_state.editor_ui.show_toast(
+                reason.i18n_key(),
+                Vec::new(),
+                op_editor_core::editor_toast::EditorToastLevel::Warn,
+                self.now_ms,
+            );
+        }
         self.mark_dirty();
         false
     }

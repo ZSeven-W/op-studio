@@ -260,6 +260,61 @@ fn drain_file_action_new_keeps_the_document_of_a_live_session() {
     assert_eq!(b.repaint_count, 1);
 }
 
+/// The pickers would panic here (no DOM), so returning at all is the refusal.
+#[test]
+fn file_actions_that_replace_the_document_are_refused_in_a_live_session() {
+    for action in [
+        FileAction::Open,
+        FileAction::OpenRecent(0),
+        FileAction::ImportFigma,
+        FileAction::ImportHtml,
+    ] {
+        let mut host = WidgetHost::new();
+        host.editor_state.editor_ui.recent_files = vec![RecentFile {
+            path: "/tmp/a.op".to_string(),
+            modified_at: 1,
+        }];
+        host.editor_state
+            .editor_ui
+            .collab
+            .set_phase(op_editor_core::CollabConnectionPhase::Active);
+        host.editor_state.editor_ui.pending_file_action = Some(action);
+        let inner = Rc::new(RefCell::new(TestRepaintContext::new(host)));
+
+        crate::dom_io::drain_pending_file_action(&inner);
+
+        let b = inner.borrow();
+        let toast = b.host.editor_state.editor_ui.editor_toast.as_ref();
+        assert_eq!(
+            toast.map(|toast| toast.i18n_key.as_str()),
+            Some("collab.gate.leaveSessionFirst"),
+            "{action:?}"
+        );
+        assert_eq!(b.repaint_count, 1, "{action:?}");
+    }
+}
+
+#[test]
+fn an_import_that_lands_in_a_live_session_keeps_the_shared_document() {
+    let mut host = WidgetHost::new();
+    host.editor_state.editor_ui.file_name_display = Some("shared.op".to_string());
+    host.editor_state.editor_ui.figma_import_in_progress = true;
+    let collab = &mut host.editor_state.editor_ui.collab;
+    collab.set_phase(op_editor_core::CollabConnectionPhase::Active);
+    collab.panel.open = true;
+    let epoch = host.document_epoch();
+
+    assert!(!host.install_unsaved_ingested_state(op_editor_core::EditorState::starter()));
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(!host.editor_state.is_dirty());
+    let ui = &host.editor_state.editor_ui;
+    assert_eq!(ui.file_name_display.as_deref(), Some("shared.op"));
+    assert!(!ui.figma_import_in_progress, "progress overlay clears");
+    assert!(ui.collab.notice.is_some());
+    assert!(ui.editor_toast.is_none(), "the open panel already says it");
+}
+
 #[test]
 fn drain_design_md_auto_generate_consumes_empty_document_request() {
     let mut host = WidgetHost::new();
