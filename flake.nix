@@ -43,7 +43,7 @@
       flake = false;
     };
     jian = {
-      url = "github:ZSeven-W/jian/2edfc361cff3f6f33174746c048002607d691d1c";
+      url = "github:ZSeven-W/jian/9f041f14a302621ff3158643c58d7cfd6ad02aff";
       flake = false;
     };
   };
