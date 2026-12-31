@@ -141,6 +141,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn design_agent_receives_screenshot_as_an_image_observation() {
+        use base64::Engine as _;
+        let doc = jian_ops_schema::load_str(
+            r#"{"version":"1.1","children":[{"type":"rectangle","id":"card","width":20,"height":12}]}"#,
+        )
+        .unwrap()
+        .value;
+        let mut state = EditorState::from_document(doc);
+        let (result, mutated) =
+            execute_design_tool(&mut state, "get_screenshot", r#"{"nodeId":"card"}"#);
+        assert!(!mutated && !result.is_error, "{result:?}");
+        let encoded =
+            op_chat_agent::chat_agent_context::screenshot_image_base64("get_screenshot", &result)
+                .expect("the built-in agent must still receive a PNG");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .unwrap();
+        assert_eq!(reader.info().size(), (20, 12));
+    }
+
+    #[test]
     fn design_agent_can_apply_a_preset_and_receive_an_ordered_contact_sheet() {
         let doc = jian_ops_schema::load_str(
             r##"{"version":"1.1","children":[{"type":"rectangle","id":"box","width":20,"height":12,

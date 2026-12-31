@@ -356,6 +356,10 @@ fn screenshot_color(server: &mut McpLiveServer, state: &mut EditorState) -> [u8;
     use base64::Engine as _;
     let reply = request(server, state, "get_screenshot", json!({"nodeId":"card"}));
     let content = reply["result"]["content"].as_array().unwrap();
+    let metadata: serde_json::Value =
+        serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(metadata["nodeId"], "card");
+    assert!(metadata.get("image_base64").is_none());
     let encoded = content.iter().find(|part| part["type"] == "image").unwrap()["data"]
         .as_str()
         .unwrap();

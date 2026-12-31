@@ -242,7 +242,19 @@ fn get_screenshot_renders_an_image_and_exports_on_request() {
     let (mut state, frame) = fixture();
     let (response, _) = call(&mut state, "get_screenshot", json!({"nodeId": "root"}));
     assert!(!is_error(&response), "{response}");
-    assert!(response.contains(r#""type":"image""#), "{response}");
+    let reply: Value = serde_json::from_str(&response).unwrap();
+    let content = reply["result"]["content"].as_array().unwrap();
+    assert_eq!(content.len(), 2);
+    assert_eq!(content[0]["type"], "image");
+    assert_eq!(content[0]["mimeType"], "image/png");
+    let encoded = content[0]["data"].as_str().unwrap();
+    assert!(encoded.starts_with("iVBOR"));
+    assert_eq!(response.matches(encoded).count(), 1);
+    assert_eq!(content[1]["type"], "text");
+    let metadata: Value = serde_json::from_str(content[1]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(metadata["nodeId"], frame);
+    assert_eq!(metadata["format"], "png");
+    assert!(metadata.get("image_base64").is_none());
 
     let (response, _) = call(
         &mut state,

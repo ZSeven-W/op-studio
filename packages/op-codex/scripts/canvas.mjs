@@ -50,12 +50,16 @@ export async function runCanvas(args = process.argv.slice(2)) {
           // megabytes of base64 that would be truncated by their shell tool.
           reply.result.content[index] = { type: 'text', text: JSON.stringify({ imagePath: path, mimeType: item.mimeType }) };
         }
+        const screenshotPath = message.params?.name === 'get_screenshot' && imagePaths.size === 1
+          ? imagePaths.values().next().value : undefined;
         for (const item of reply?.result?.content || []) {
           if (item.type !== 'text') continue;
           try {
             const value = JSON.parse(item.text);
-            if (imagePaths.has(value.image_base64)) {
-              value.imagePath = imagePaths.get(value.image_base64);
+            const imagePath = typeof value.nodeId === 'string' && value.image_base64 === undefined
+              ? screenshotPath : imagePaths.get(value.image_base64);
+            if (imagePath) {
+              value.imagePath = imagePath;
               delete value.image_base64;
               item.text = JSON.stringify(value);
             }

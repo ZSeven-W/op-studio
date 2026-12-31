@@ -105,9 +105,6 @@ fn image(bytes: &[u8], node_id: &str) -> ToolOutcome {
     let metadata = serde_json::json!({
         "nodeId": node_id,
         "format": "png",
-        // include image_base64 in metadata for the in-app chat agent path —
-        // the MCP path uses the `image` field on ToolResponse::Ok separately
-        "image_base64": image_base64,
     });
     ToolOutcome::OkImageContent {
         image_base64,
@@ -209,12 +206,11 @@ mod tests {
                 assert!(!image_base64.is_empty(), "image_base64 must not be empty");
                 let bytes = decode_base64(&image_base64);
                 assert_eq!(&bytes[..8], PNG_MAGIC, "must be a PNG payload");
-                // Metadata carries nodeId + format + image_base64 (for chat agent path).
                 let meta: serde_json::Value =
                     serde_json::from_str(&metadata_json.expect("metadata")).expect("valid JSON");
                 assert_eq!(meta["format"], "png");
                 assert_eq!(meta["nodeId"], "n1");
-                assert!(!meta["image_base64"].as_str().unwrap_or("").is_empty());
+                assert!(meta.get("image_base64").is_none());
             }
             other => panic!("expected OkImageContent, got {other:?}"),
         }

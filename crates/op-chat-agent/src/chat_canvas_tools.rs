@@ -200,10 +200,7 @@ pub fn execute_with_registry(
                     .unwrap_or(serde_json::Value::String(raw)),
                 None => serde_json::to_value(&result).unwrap_or(serde_json::Value::Null),
             };
-            // Motion contact sheets carry the PNG separately on the MCP wire.
-            // The in-process model loop consumes image observations through
-            // the same JSON envelope as its screenshot tool.
-            if name == "get_motion_frames" {
+            if crate::chat_agent_context::is_image_observation_tool(name) {
                 if let (Some(image), Some(payload)) = (image, data.as_object_mut()) {
                     payload.insert("image_base64".into(), serde_json::Value::String(image.data));
                     payload.insert("format".into(), "png".into());

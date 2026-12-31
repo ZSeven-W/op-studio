@@ -65,7 +65,10 @@ try {
   const preview = await call('get_screenshot', { nodeId: 'terminal-board' });
   assert.ok(!JSON.stringify(preview).includes('image_base64'), 'Terminal replies must not duplicate huge base64 payloads.');
   const images = preview.content.map(item => { try { return JSON.parse(item.text); } catch { return {}; } }).filter(item => item.imagePath);
-  assert.ok(images.length);
+  const board = images.find(item => item.nodeId === 'terminal-board');
+  assert.ok(board, 'Screenshot metadata must associate the node with its preview file.');
+  assert.equal(board.imagePath, images[0].imagePath);
+  assert.equal(board.format, 'png');
   assert.equal((await readFile(images[0].imagePath)).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
   await call('canvas_save', { filePath: file });
   const saved = await readFile(file, 'utf8');
