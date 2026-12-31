@@ -46,22 +46,68 @@ impl EmbedHost {
     }
 }
 
-/// A press on the TopBar's engine-painted window-control dots, raised for
+/// A press on the TopBar's engine-painted window controls, raised for
 /// the platform shell to execute.
 ///
-/// The widget layer owns no window, so the dots can only record an intent.
-/// The desktop runner reads the dots directly through
-/// `TopBar::window_control_at` and never sets this; the embedded mobile
+/// The widget layer owns no window, so the controls can only record an
+/// intent. The desktop runner reads them directly through
+/// `TopBar::window_control_at` and never raises one; the embedded mobile
 /// hosts (whose shells own the window) drain it through the C ABI's
 /// shell-action channel instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowControlRequest {
-    /// Red dot — close the window.
+    /// Close the window.
     Close,
-    /// Yellow dot — minimise the window.
+    /// Minimise the window.
     Minimize,
-    /// Green dot — toggle maximised / restored.
+    /// Toggle maximised / restored.
     Zoom,
+}
+
+/// How the painted window controls look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WindowControlStyle {
+    /// macOS-style coloured dots.
+    #[default]
+    Dots,
+    /// Windows caption buttons: flat, full-height, red close on hover.
+    Caption,
+    /// GNOME header-bar buttons: a glyph on a round plate.
+    Gnome,
+}
+
+/// Look and placement of the painted window controls. The desktop host sets
+/// it from the OS; every other host keeps the default dots.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowControls {
+    pub style: WindowControlStyle,
+    /// Controls at the window's left edge, left to right.
+    pub left: Vec<WindowControlRequest>,
+    /// Controls at the window's right edge, left to right.
+    pub right: Vec<WindowControlRequest>,
+}
+
+impl Default for WindowControls {
+    fn default() -> Self {
+        use WindowControlRequest::{Close, Minimize, Zoom};
+        Self {
+            style: WindowControlStyle::Dots,
+            left: vec![Close, Minimize, Zoom],
+            right: Vec::new(),
+        }
+    }
+}
+
+impl WindowControls {
+    /// Minimise, maximise, close at the right edge.
+    pub fn trailing(style: WindowControlStyle) -> Self {
+        use WindowControlRequest::{Close, Minimize, Zoom};
+        Self {
+            style,
+            left: Vec::new(),
+            right: vec![Minimize, Zoom, Close],
+        }
+    }
 }
 
 /// File-menu actions the host runner has to handle (rfd dialogs +

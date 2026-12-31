@@ -266,6 +266,7 @@ pub fn preserve_app_preferences(previous: &EditorState, next: &mut EditorState) 
     next.editor_ui.composer_collapsed = previous.editor_ui.composer_collapsed;
     next.editor_ui.pencil_cursor_style = previous.editor_ui.pencil_cursor_style;
     next.editor_ui.agent_swarm_enabled = previous.editor_ui.agent_swarm_enabled;
+    next.editor_ui.window_controls = previous.editor_ui.window_controls.clone();
     next.editor_ui.account_ui_available = previous.editor_ui.account_ui_available;
     next.editor_ui.account = previous.editor_ui.account.clone();
     next.editor_ui.locale = previous.editor_ui.locale;
@@ -461,6 +462,8 @@ mod tests {
         previous.editor_ui.system_font_families = std::sync::Arc::new(vec!["PingFang SC".into()]);
         previous.editor_ui.bundled_font_families = std::sync::Arc::new(vec!["Inter".into()]);
         previous.editor_ui.imported_font_families = std::sync::Arc::new(vec!["Brand Sans".into()]);
+        previous.editor_ui.window_controls =
+            op_editor_core::WindowControls::trailing(op_editor_core::WindowControlStyle::Gnome);
         let mut next = EditorState::new();
 
         preserve_app_preferences(&previous, &mut next);
@@ -474,6 +477,10 @@ mod tests {
         assert_eq!(&*next.editor_ui.system_font_families, &["PingFang SC"]);
         assert_eq!(&*next.editor_ui.bundled_font_families, &["Inter"]);
         assert_eq!(&*next.editor_ui.imported_font_families, &["Brand Sans"]);
+        assert_eq!(
+            next.editor_ui.window_controls,
+            previous.editor_ui.window_controls
+        );
     }
 
     #[test]

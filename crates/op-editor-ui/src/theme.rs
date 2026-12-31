@@ -87,8 +87,10 @@ pub struct Theme {
     /// Secondary neutral surface + its foreground (shadcn `--secondary`).
     pub secondary: Color,
     pub secondary_foreground: Color,
-    /// Form-field border (shadcn `--input`) — input box + switch off-track.
+    /// Form-field color (shadcn `--input`).
     pub input: Color,
+    /// Unchecked switch track. Workspace input surfaces can match the thumb.
+    pub switch_track_off: Color,
     /// Focus-visible ring color (shadcn `--ring`).
     pub ring: Color,
     /// Solid background of an icon-only toolbar button on hover.
@@ -146,6 +148,7 @@ impl Theme {
             secondary: rgb(0x2a, 0x2a, 0x2a),
             secondary_foreground: rgb(0xfa, 0xfa, 0xfa),
             input: rgb(0x34, 0x34, 0x34),
+            switch_track_off: rgb(0x72, 0x7b, 0x8a),
             ring: rgb(0x3b, 0x82, 0xf6),
             button_hover: rgba(0xff, 0xff, 0xff, 0.06),
             row_selected: rgb(0x30, 0x30, 0x30),
@@ -186,6 +189,7 @@ impl Theme {
             secondary: rgb(0xea, 0xea, 0xec),
             secondary_foreground: rgb(0x1d, 0x1d, 0x1f),
             input: rgb(0xe1, 0xe1, 0xe4),
+            switch_track_off: rgb(0x7b, 0x82, 0x90),
             ring: rgb(0x3b, 0x82, 0xf6),
             button_hover: rgba(0x00, 0x00, 0x00, 0.06),
             row_selected: rgb(0xe4, 0xe4, 0xe7),
@@ -225,6 +229,7 @@ impl Theme {
             secondary: rgb(0x18, 0x18, 0x18),
             secondary_foreground: rgb(0xff, 0xff, 0xff),
             input: rgb(0xc8, 0xc8, 0xc8),
+            switch_track_off: rgb(0xc8, 0xc8, 0xc8),
             ring: rgb(0xff, 0xe6, 0x00),
             button_hover: rgba(0xff, 0xff, 0xff, 0.16),
             row_selected: rgb(0x24, 0x24, 0x24),
@@ -260,6 +265,7 @@ impl Theme {
             secondary: rgb(0xe8, 0xe8, 0xe8),
             secondary_foreground: rgb(0x00, 0x00, 0x00),
             input: rgb(0x33, 0x33, 0x33),
+            switch_track_off: rgb(0x33, 0x33, 0x33),
             ring: rgb(0x00, 0x33, 0x99),
             button_hover: rgba(0x00, 0x00, 0x00, 0.14),
             row_selected: rgb(0xd4, 0xd4, 0xd8),

@@ -45,7 +45,7 @@ impl WidgetHostNative {
             size: Point2D::new(viewport_width, op_editor_ui::widgets::TOP_BAR_HEIGHT),
         };
         let anchor =
-            TopBar::file_menu_rect(top_bar_rect, self.editor_state.editor_ui.window_fullscreen);
+            TopBar::for_editor_ui(&self.editor_state.editor_ui).file_menu_rect_for(top_bar_rect);
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())

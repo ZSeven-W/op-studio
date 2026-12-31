@@ -429,7 +429,7 @@ impl WidgetHostNative {
     pub fn update_rail_hint(&mut self, x: f32, y: f32, width: f32, height: f32) -> bool {
         let ui = &self.editor_state.editor_ui;
         if ui.topbar_button_hover.is_some()
-            || ui.topbar_traffic_hover
+            || ui.topbar_traffic_hover.is_some()
             || ui.chat_header_hover.is_some()
             || ui.chat_footer_hover.is_some()
         {
@@ -481,7 +481,7 @@ impl WidgetHostNative {
             self.mark_dirty();
             return true;
         }
-        let changed = self.route_cursor_move(x, y);
+        let changed = self.hover_window_controls(x, y) | self.route_cursor_move(x, y);
         let flow_changed = op_editor_ui::widgets::canvas_prototype_connections::tooltip::update(
             &mut self.editor_state,
             &self.layout_scene,
@@ -651,7 +651,7 @@ impl WidgetHostNative {
         if let Some(consumed) = self.cursor_move_status_align_picker_tiers(&mut ctx) {
             return consumed;
         }
-        // Tier 7 — TopBar traffic cluster + chrome-button hover wash.
+        // Tier 7 — TopBar chrome-button hover wash.
         if let Some(consumed) = self.cursor_move_topbar_tiers(&mut ctx) {
             return consumed;
         }

@@ -61,12 +61,12 @@ pub(super) const COLLAB_AVATAR_OVERLAP: f32 = 5.0;
 pub(super) const TRAFFIC_DOT: f32 = 12.0;
 /// Centre-to-centre spacing of the 3 window-control dots.
 pub(super) const TRAFFIC_STEP: f32 = 20.0;
-/// Horizontal span the window-control cluster reserves at the
+/// Horizontal span the window-control dots reserve at the
 /// TopBar's left edge before the app's own icons. macOS uses the
 /// *native* traffic-light buttons — they sit at the system
 /// position and end ~x=70, so reserve enough that the app icons
-/// clear them with a comfortable gap. Windows / Linux paint the
-/// custom dots from `PAD`, so the reservation is just the dot
+/// clear them with a comfortable gap. Other hosts paint the
+/// dots from `PAD`, so the reservation is just the dot
 /// cluster + a small gap.
 pub(super) const TRAFFIC_CLUSTER_W: f32 = if cfg!(target_os = "macos") {
     66.0
@@ -136,12 +136,13 @@ pub struct TopBar {
     pub label_agents_and_mcp: &'static str,
     pub label_agent_singular: &'static str,
     pub label_agent_plural: &'static str,
-    /// Cursor is over the window-control cluster — the 3 dots paint
-    /// their close / minimise / maximise glyphs.
-    pub traffic_hover: bool,
+    /// Window control under the cursor.
+    pub traffic_hover: Option<op_editor_core::WindowControlRequest>,
     pub maximized: bool,
+    /// Look and placement of the window controls.
+    pub window_controls: op_editor_core::WindowControls,
     /// Whether this host shows window controls in the top bar. Desktop
-    /// hosts keep the reservation / custom dots; the web host has no
+    /// hosts keep the reservation / controls; the web host has no
     /// window controls and starts app chrome at the left padding.
     pub show_traffic_controls: bool,
     /// Window is fullscreen — drops the left-edge window-control
@@ -201,8 +202,9 @@ impl TopBar {
             label_agents_and_mcp: "Agents & MCP",
             label_agent_singular: "agent",
             label_agent_plural: "agents",
-            traffic_hover: false,
+            traffic_hover: None,
             maximized: false,
+            window_controls: Default::default(),
             show_traffic_controls: true,
             fullscreen: false,
             theme_mode: op_editor_core::ThemeMode::Dark,
@@ -273,6 +275,7 @@ impl TopBar {
             label_agent_plural: translate(ui, "topbar.agentPlural"),
             traffic_hover: ui.topbar_traffic_hover,
             maximized: ui.window_maximized,
+            window_controls: ui.window_controls.clone(),
             show_traffic_controls: true,
             fullscreen: ui.window_fullscreen,
             theme_mode: ui.effective_theme_mode(),
@@ -293,7 +296,7 @@ impl TopBar {
     pub fn with_traffic_controls(mut self, show: bool) -> Self {
         self.show_traffic_controls = show;
         if !show {
-            self.traffic_hover = false;
+            self.traffic_hover = None;
         }
         self
     }
@@ -490,7 +493,7 @@ impl TopBar {
         // → toggle fullscreen. Hidden inside a VS Code embed — the
         // container's own window chrome owns fullscreen.
         if self.fullscreen_button_visible() {
-            let right = rect.origin.x + rect.size.x;
+            let right = self.right_edge(rect);
             let maximize_rect = Rect {
                 origin: Point2D::new(right - PAD - ICON_BUTTON, icon_y),
                 size: Point2D::new(ICON_BUTTON, ICON_BUTTON),

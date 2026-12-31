@@ -175,31 +175,27 @@ impl DesktopApp {
             }
         }
         // Custom window chrome — the native title bar is
-        // hidden, so a press on the TopBar's window-control
-        // dots drives the window, and a press on the bar's
+        // hidden, so a press on the painted window controls
+        // drives the window, and a press on the bar's
         // blank area starts a window drag.
-        // Home paints the same dots, centred on its own taller header.
-        let controls_bar_h = if self.host.editor_state().editor_ui.home.visible {
-            op_editor_ui::widgets::HOME_TOPBAR_H
-        } else {
-            op_editor_ui::widgets::TOP_BAR_HEIGHT
-        };
-        if self.cursor_y < controls_bar_h {
-            use op_editor_ui::widgets::{TopBar, WindowControl};
+        // Home and the workspace paint the controls on taller headers.
+        let controls_bar = op_editor_ui::widgets::window_control_bar(
+            self.host.editor_state(),
+            self.viewport_width,
+        );
+        if self.cursor_y < controls_bar.size.y {
+            use op_editor_core::WindowControlRequest;
+            use op_editor_ui::widgets::TopBar;
             use op_editor_ui::{Point2D, Rect};
             let tb_rect = Rect {
                 origin: Point2D::new(0.0, 0.0),
                 size: Point2D::new(self.viewport_width, op_editor_ui::widgets::TOP_BAR_HEIGHT),
             };
-            let controls_rect = Rect {
-                origin: Point2D::new(0.0, 0.0),
-                size: Point2D::new(self.viewport_width, controls_bar_h),
-            };
             let tb = TopBar::for_editor_ui(&self.host.editor_state().editor_ui);
             let p = Point2D::new(self.cursor_x, self.cursor_y);
-            if let Some(ctl) = tb.window_control_at(controls_rect, p) {
+            if let Some(ctl) = tb.window_control_at(controls_bar, p) {
                 match ctl {
-                    WindowControl::Close => {
+                    WindowControlRequest::Close => {
                         // Mirror `WindowEvent::CloseRequested`:
                         // finalize-lifecycle invariant BEFORE the
                         // unsaved-changes prompt (same ordering
@@ -217,12 +213,12 @@ impl DesktopApp {
                             event_loop.exit();
                         }
                     }
-                    WindowControl::Minimize => {
+                    WindowControlRequest::Minimize => {
                         if let Some(w) = self.window.as_ref() {
                             w.set_minimized(true);
                         }
                     }
-                    WindowControl::Maximize => {
+                    WindowControlRequest::Zoom => {
                         if let Some(w) = self.window.as_ref() {
                             w.set_maximized(!w.is_maximized());
                         }

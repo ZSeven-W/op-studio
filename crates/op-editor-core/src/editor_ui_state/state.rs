@@ -362,9 +362,8 @@ pub struct EditorUiState {
     pub component_browser_select_all: bool,
 
     // --- Window chrome ---------------------------------------------
-    /// Cursor is over the TopBar's window-control (traffic-light)
-    /// cluster — reveals the close / minimise / maximise glyphs.
-    pub topbar_traffic_hover: bool,
+    /// Window control under the cursor.
+    pub topbar_traffic_hover: Option<WindowControlRequest>,
     /// Which TopBar chrome button the cursor is over — drives the
     /// `theme.button_hover` wash on the sidebar / file-menu / figma /
     /// theme / locale / fullscreen / git / agent-chip buttons.
@@ -385,6 +384,7 @@ pub struct EditorUiState {
     /// lights then, so the TopBar drops its left-edge reservation.
     pub window_fullscreen: bool,
     pub window_maximized: bool,
+    pub window_controls: WindowControls,
     /// Raised when the TopBar fullscreen button is clicked. The host
     /// runner (which owns the window) consumes it next frame to toggle
     /// the actual window fullscreen, then clears it.

@@ -16,24 +16,11 @@ impl TopBar {
     /// Anchor rect for the file-menu dropdown overlay (folder +
     /// chevron compound). Host anchors the dropdown directly under
     /// this rect when `Document.ui.file_menu_open == true`.
-    pub fn file_menu_rect(top_bar_rect: Rect, fullscreen: bool) -> Rect {
+    pub fn file_menu_rect_for(&self, top_bar_rect: Rect) -> Rect {
         // Mirror the paint layout: panel button │ divider │ file-menu.
         // The divider span (gap + width + gap) pushes the file-menu
         // right of the sidebar toggle — keep this anchor in sync so
         // the dropdown opens under the folder button, not left of it.
-        let divider_span = DIVIDER_GAP + DIVIDER_W + DIVIDER_GAP;
-        let file_menu_x = top_bar_rect.origin.x
-            + PAD
-            + Self::left_inset_for(fullscreen)
-            + ICON_BUTTON
-            + divider_span;
-        Rect {
-            origin: Point2D::new(file_menu_x, top_bar_rect.origin.y + 8.0),
-            size: Point2D::new(FILE_MENU_BUTTON_WIDTH, ICON_BUTTON),
-        }
-    }
-
-    pub fn file_menu_rect_for(&self, top_bar_rect: Rect) -> Rect {
         let divider_span = DIVIDER_GAP + DIVIDER_W + DIVIDER_GAP;
         let file_menu_x =
             top_bar_rect.origin.x + PAD + self.left_inset() + ICON_BUTTON + divider_span;
@@ -127,7 +114,7 @@ impl TopBar {
     /// so it needs no visibility predicate; paint, hit-test, and the
     /// dropdown anchor all route through here.
     pub fn export_button_rect(&self, top_bar_rect: Rect) -> Rect {
-        let right = top_bar_rect.origin.x + top_bar_rect.size.x;
+        let right = self.right_edge(top_bar_rect);
         Rect {
             origin: Point2D::new(
                 right - PAD - ICON_BUTTON * (self.right_icon_slots_after_export() + 1.0),
@@ -269,7 +256,7 @@ impl TopBar {
     /// Maximize), or rightmost when Maximize is hidden in a VS Code embed.
     /// Shared by paint + hit-test so they can't drift.
     pub(super) fn preview_button_rect(&self, top_bar_rect: Rect) -> Rect {
-        let right = top_bar_rect.origin.x + top_bar_rect.size.x;
+        let right = self.right_edge(top_bar_rect);
         let icon_y = top_bar_rect.origin.y + 8.0;
         let fullscreen_slot = if self.fullscreen_button_visible() {
             1.0
@@ -386,7 +373,7 @@ impl TopBar {
             return None;
         }
         let icon_y = top_bar_rect.origin.y + 8.0;
-        let right = top_bar_rect.origin.x + top_bar_rect.size.x;
+        let right = self.right_edge(top_bar_rect);
         let rect = match button {
             B::ToggleSidebar => Rect {
                 origin: Point2D::new(top_bar_rect.origin.x + PAD + self.left_inset(), icon_y),

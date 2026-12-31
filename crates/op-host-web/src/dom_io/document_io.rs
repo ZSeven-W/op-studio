@@ -211,7 +211,18 @@ pub(super) fn open_recent_document<C: RepaintContext + 'static>(inner: &InnerRc<
 
 /// File → New: fresh starter document, app preferences carried over,
 /// viewport fit to the blank starter frame (desktop `FileAction::New`).
+/// Refused during a live session, which would sync the blank page to every peer.
 pub(super) fn new_document<C: RepaintContext + 'static>(inner: &InnerRc<C>) {
+    {
+        let mut b = inner.borrow_mut();
+        if !b
+            .host_mut()
+            .collab_allows_user_action(op_editor_core::CollabGateAction::ReplaceDocument)
+        {
+            let _ = b.repaint();
+            return;
+        }
+    }
     begin_document_replacement(inner);
     let mut b = inner.borrow_mut();
     let mut state = op_editor_core::EditorState::starter();

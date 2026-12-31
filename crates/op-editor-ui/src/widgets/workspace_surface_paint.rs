@@ -9,6 +9,7 @@
 use super::workspace_enter;
 use super::{StudioPalette, WorkspaceLayout, WorkspaceSurface};
 use crate::widgets::icons::{draw_icon, Icon};
+use crate::widgets::top_bar_window_control::paint_header_window_controls;
 use crate::widgets::PaintCx;
 use crate::{Color, Density, Point2D, Rect, Theme};
 use jian_kit::paint_bridge::paint_element_into;
@@ -235,6 +236,11 @@ fn paint_header(
         palette.topbar_line,
         kit_theme,
     );
+    // The hosts that keep the default dots route no window-control press on
+    // this header, so it only paints the ones the desktop runner handles.
+    if surface.ui.window_controls.style != op_editor_core::WindowControlStyle::Dots {
+        paint_header_window_controls(cx, surface.ui, layout.header, palette.ink);
+    }
 
     // ← back circle.
     let back_hovered = surface.state.hover == Some(WorkspaceHit::Back);

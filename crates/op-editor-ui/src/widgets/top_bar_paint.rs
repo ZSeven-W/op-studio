@@ -9,7 +9,7 @@ use crate::theme::Theme;
 use crate::widgets::icons::{draw_icon, Icon};
 use crate::widgets::text_metrics;
 use crate::widgets::top_bar::*;
-use crate::widgets::top_bar_window_control::paint_window_control_dots;
+use crate::widgets::top_bar_window_control::paint_window_controls;
 use crate::widgets::PaintCx;
 use crate::{Color, Point2D, Rect, TextLayout};
 use op_editor_core::TopBarButton;
@@ -38,14 +38,19 @@ impl TopBar {
         );
 
         let center_y = rect.origin.y + rect.size.y / 2.0;
-        // ── Window-control dots ────────────────────────────────
-        // macOS keeps the *native* traffic-light buttons (the
-        // transparent title bar preserves them), so the custom
-        // dots paint only on Windows / Linux — whose
-        // `decorations(false)` window ships none. The desktop
-        // runner wires custom-dot clicks via `window_control_at`.
-        if self.show_traffic_controls && !cfg!(target_os = "macos") {
-            paint_window_control_dots(cx, rect, self.traffic_hover, self.maximized);
+        // ── Window controls ────────────────────────────────────
+        // Painted only where the window has no native ones (see
+        // `control_cells`). The desktop runner wires their clicks
+        // via `window_control_at`.
+        if self.show_traffic_controls {
+            paint_window_controls(
+                cx,
+                &self.window_controls,
+                rect,
+                self.traffic_hover,
+                self.maximized,
+                self.theme.foreground,
+            );
         }
         if !self.preview_active {
             self.paint_editing_controls(cx, rect, center_y);
@@ -206,7 +211,7 @@ impl TopBar {
         // Right → left: Maximize (hidden in a VS Code embed) | Play
         // (native only) | Download | Sun | Globe+Chevron. Globe is a wider
         // compound button (signals the dropdown affordance).
-        let mut rx = rect.origin.x + rect.size.x - PAD;
+        let mut rx = self.right_edge(rect) - PAD;
 
         // Fullscreen — hidden inside a VS Code embed (the container's own
         // window chrome owns fullscreen). When hidden, Play/Sun/Globe

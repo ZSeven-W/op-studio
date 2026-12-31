@@ -269,7 +269,6 @@ impl DesktopApp {
             self.host.mark_editor_state_dirty();
             self.redraw_dirty = true;
         }
-        #[cfg(target_os = "windows")]
         if self.host.editor_state().editor_ui.window_maximized != self.win_maximized {
             self.host.editor_state_mut().editor_ui.window_maximized = self.win_maximized;
             self.host.mark_editor_state_dirty();

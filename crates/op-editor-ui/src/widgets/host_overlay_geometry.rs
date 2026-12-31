@@ -195,7 +195,10 @@ pub fn close_import_menu(state: &mut EditorState) {
 pub fn locale_picker_rect(state: &EditorState, viewport_w: f32) -> Rect {
     let ui = &state.editor_ui;
     let globe = if ui.home.visible {
-        super::home_surface::layout::language_button_rect(viewport_w, ui.compact_layout())
+        super::home_surface::layout::language_button_rect(
+            viewport_w - super::top_bar_window_control::home_control_shift(ui),
+            ui.compact_layout(),
+        )
     } else {
         TopBar::for_editor_ui(ui).globe_rect(top_bar_rect(viewport_w))
     };
@@ -408,7 +411,7 @@ pub fn icon_picker_panel_rect(
 
 /// Open File-menu dropdown rect, or `None` when closed.
 ///
-/// `traffic_controls` controls whether macOS window-control inset is reserved
+/// `traffic_controls` controls whether the window-control inset is reserved
 /// on the TopBar (`true` for desktop/native, `false` for browser/web).
 pub fn file_menu_rect(
     state: &EditorState,
@@ -421,13 +424,9 @@ pub fn file_menu_rect(
         return None;
     }
     let bar = top_bar_rect(viewport_w);
-    let anchor = if traffic_controls {
-        TopBar::file_menu_rect(bar, state.editor_ui.window_fullscreen)
-    } else {
-        TopBar::for_editor_ui(&state.editor_ui)
-            .with_traffic_controls(false)
-            .file_menu_rect_for(bar)
-    };
+    let anchor = TopBar::for_editor_ui(&state.editor_ui)
+        .with_traffic_controls(traffic_controls)
+        .file_menu_rect_for(bar);
     let menu = FileMenu::from_editor_ui(&state.editor_ui, now_secs);
     Some(menu.rect_at(anchor))
 }

@@ -79,7 +79,7 @@ pub fn clear_hover_below_collab_panel(
         changed |= ui.statusbar_hover.take().is_some();
         changed |= ui.topbar_button_hover.take().is_some();
         if include_native_chrome {
-            changed |= std::mem::take(&mut ui.topbar_traffic_hover);
+            changed |= ui.topbar_traffic_hover.take().is_some();
         }
         changed |= ui.chat_model_picker.hover.take().is_some();
         changed |= ui.chat_header_hover.take().is_some();
@@ -126,7 +126,7 @@ pub fn clear_hover_below_chat_panel(state: &mut EditorState, include_topbar: boo
         changed |= ui.fill_type_picker.hover.take().is_some();
         if include_topbar {
             changed |= ui.topbar_button_hover.take().is_some();
-            changed |= std::mem::take(&mut ui.topbar_traffic_hover);
+            changed |= ui.topbar_traffic_hover.take().is_some();
         }
     }
     changed |= state.codegen.framework_hover.take().is_some();
@@ -182,7 +182,7 @@ pub fn clear_lower_overlay_hover(
         }
         changed |= ui.topbar_button_hover.take().is_some();
         if include_native_chrome {
-            changed |= std::mem::take(&mut ui.topbar_traffic_hover);
+            changed |= ui.topbar_traffic_hover.take().is_some();
         }
         changed |= ui.collab.panel.hover.take().is_some();
         if clear_chat_model_picker {

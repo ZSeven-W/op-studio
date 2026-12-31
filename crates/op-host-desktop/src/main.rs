@@ -118,6 +118,8 @@ mod user_template_store;
 mod video_host;
 mod voiceover_host;
 mod voiceover_preview;
+#[cfg(not(target_os = "macos"))]
+mod window_controls;
 mod window_resize;
 mod window_state;
 #[cfg(target_os = "windows")]

@@ -415,7 +415,7 @@ fn system_auto_update_switch_uses_light_thumb() {
 }
 
 #[test]
-fn system_auto_update_switch_matches_ts_unchecked_geometry_and_track() {
+fn system_auto_update_switch_uses_unchecked_track_and_left_thumb() {
     let mut state = EditorState::default();
     state.editor_ui.theme_mode = ThemeMode::Light;
     state.editor_ui.agent_settings.tab = AgentSettingsTab::System;
@@ -436,9 +436,8 @@ fn system_auto_update_switch_matches_ts_unchecked_geometry_and_track() {
         backend
             .round_fills
             .iter()
-            .any(|(r, color)| rect_eq(*r, track) && color_eq(*color, panel.theme.input)),
-        "unchecked settings switch off-track should use the shadcn `input` token \
-         (distinct from `border` now that the light theme gives input its own value)"
+            .any(|(r, color)| rect_eq(*r, track) && color_eq(*color, panel.theme.switch_track_off)),
+        "unchecked settings switches should use the dedicated off-track color"
     );
     assert!(
         backend
@@ -447,6 +446,48 @@ fn system_auto_update_switch_matches_ts_unchecked_geometry_and_track() {
             .any(|(r, color)| rect_eq(*r, knob) && color_eq(*color, panel.theme.primary_foreground)),
         "unchecked settings switch thumb should be 16px with 2px inset like the TS Switch"
     );
+}
+
+#[test]
+fn unchecked_builtin_switch_contrasts_with_its_thumb_and_panel() {
+    let mut state = EditorState::default();
+    state.editor_ui.agent_settings.tab = AgentSettingsTab::Agents;
+    state
+        .editor_ui
+        .agent_settings
+        .add_builtin_agent_with_defaults("MiniMax", "sk-test", "MiniMax-M2.7");
+    state.editor_ui.agent_settings.builtin_agents[0].enabled = false;
+    state.editor_ui.agent_settings.hover_builtin_agent = 0;
+
+    for workspace in [true, false] {
+        state.editor_ui.workspace.active = workspace;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            state.editor_ui.theme_mode = mode;
+            let panel = AgentSettingsPanel::for_editor(&state);
+            let rect = panel.rect(1200.0, 800.0);
+            let track = builtin_agent_switch_rect(rect);
+            let knob = ts_switch_knob_rect(track, false);
+            let mut backend = CaptureBackend::default();
+            panel.paint(
+                &mut PaintCx {
+                    backend: &mut backend,
+                },
+                rect,
+            );
+
+            let color_at = |fills: &[(Rect, Color)], target| {
+                fills.iter().find(|(r, _)| rect_eq(*r, target)).unwrap().1
+            };
+            let fill = color_at(&backend.round_fills, track);
+            let thumb = color_at(&backend.ovals, knob);
+            for other in [thumb, panel.theme.card] {
+                assert!(
+                    crate::Theme::wcag_contrast_ratio(fill, other) >= 3.0,
+                    "unchecked switch in {mode:?}, workspace={workspace}: {fill:?} vs {other:?}"
+                );
+            }
+        }
+    }
 }
 
 #[test]

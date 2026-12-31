@@ -263,11 +263,11 @@ impl<'a> AIChatPlaceholder<'a> {
             if point.y >= toolbar_top {
                 let footer = self.footer_layout(rect, input_rect, toolbar_top);
                 let streaming = self.is_streaming();
-                if (footer.model).contains(point) {
+                if footer.model.size.x > 0.0 && footer.model.contains(point) {
                     return Some(if can_use_model {
                         AIChatHit::ToggleModelPicker
                     } else {
-                        AIChatHit::FocusInput
+                        AIChatHit::ConnectMoreModels
                     });
                 }
                 if (footer.prompt_center).contains(point) {
@@ -613,7 +613,7 @@ impl<'a> AIChatPlaceholder<'a> {
         }
         let footer = self.footer_layout(rect, input_rect, toolbar_top);
         let streaming = self.is_streaming();
-        if !self.state.available_models.is_empty() && (footer.model).contains(point) {
+        if footer.model.size.x > 0.0 && footer.model.contains(point) {
             return Some(op_editor_core::ChatFooterButton::ModelPicker);
         }
         if (footer.prompt_center).contains(point) {
@@ -629,11 +629,7 @@ impl<'a> AIChatPlaceholder<'a> {
         if (footer.speed).contains(point) {
             return Some(op_editor_core::ChatFooterButton::SpeedChip);
         }
-        // agent_team is zero-width, which does NOT make it inert on its own —
-        // see the press path. This is the branch the gap was reachable
-        // through: the model-pill check above is gated on having models, so
-        // with none connected the pill stopped shadowing the column and a
-        // hover was reported for a chip that is never painted.
+        // The retired agent-team slot is zero-width. Ignore its inclusive edge.
         if footer.agent_team.size.x > 0.0 && (footer.agent_team).contains(point) {
             return Some(op_editor_core::ChatFooterButton::AgentTeam);
         }

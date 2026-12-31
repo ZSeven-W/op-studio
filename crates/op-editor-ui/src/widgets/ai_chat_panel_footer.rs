@@ -394,6 +394,7 @@ pub(crate) fn paint_bottom_toolbar(
     cx.backend.save();
     cx.backend.clip_rect(footer.model);
     let selected = widget.state.selected_model_entry();
+    let has_models = !widget.state.available_models.is_empty();
     let chip_color = widget.theme.muted_foreground;
     let logo_y = toolbar_center_y - 7.0;
     let logo_x = footer.model.origin.x + 8.0;
@@ -417,7 +418,7 @@ pub(crate) fn paint_bottom_toolbar(
         ),
         None => draw_icon(
             cx.backend,
-            Icon::Sparkles,
+            Icon::Settings,
             Point2D::new(logo_x, logo_y),
             14.0,
             chip_color,
@@ -428,8 +429,10 @@ pub(crate) fn paint_bottom_toolbar(
     let model_name: &str = selected
         .map(|m| m.display_name.as_str())
         .unwrap_or(widget.label_no_models.as_str());
-    // Reserve space for the chevron-down on the right of the pill.
-    let label_w = (footer.model.origin.x + footer.model.size.x - 18.0 - model_label_x).max(0.0);
+    // Only the model picker needs a chevron. The settings shortcut uses
+    // that space for the disconnected label on narrow panels.
+    let trailing = if has_models { 18.0 } else { 8.0 };
+    let label_w = (footer.model.origin.x + footer.model.size.x - trailing - model_label_x).max(0.0);
     let model_name_fit = fit_footer_label(cx.backend, model_name, 11.0, label_w);
     let model_label = TextLayout::single_run(
         &model_name_fit,
@@ -442,17 +445,19 @@ pub(crate) fn paint_bottom_toolbar(
         &model_label,
         Point2D::new(model_label_x, footer_label_baseline(toolbar_center_y, 11.0)),
     );
-    draw_icon(
-        cx.backend,
-        Icon::ChevronDown,
-        Point2D::new(
-            footer.model.origin.x + footer.model.size.x - 14.0,
-            toolbar_center_y - 6.0,
-        ),
-        12.0,
-        widget.theme.muted_foreground,
-        1.4,
-    );
+    if has_models {
+        draw_icon(
+            cx.backend,
+            Icon::ChevronDown,
+            Point2D::new(
+                footer.model.origin.x + footer.model.size.x - 14.0,
+                toolbar_center_y - 6.0,
+            ),
+            12.0,
+            widget.theme.muted_foreground,
+            1.4,
+        );
+    }
     cx.backend.restore();
 
     // --- Prompt Center library button ---

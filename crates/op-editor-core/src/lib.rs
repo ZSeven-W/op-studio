@@ -448,8 +448,8 @@ pub use editor_ui_state::{
     PreviewDeviceKind, PromptCenterFocus, PromptCenterState, PromptFilter, PropertyTab, RecentFile,
     SceneFilter, SceneTemplateCenterState, SceneTemplateFocus, SizeToggleState, SlideRatio,
     SlidesDrag, SlidesPanelState, SlidesPanelTarget, StyleImportState, TaskDraft, ThemeMode,
-    UpdateStatus, VariableRowFocus, WindowControlRequest, CHAT_TAB_MIN_WIDTH,
-    LAYER_PANEL_MAX_WIDTH, LAYER_PANEL_MIN_WIDTH,
+    UpdateStatus, VariableRowFocus, WindowControlRequest, WindowControlStyle, WindowControls,
+    CHAT_TAB_MIN_WIDTH, LAYER_PANEL_MAX_WIDTH, LAYER_PANEL_MIN_WIDTH,
 };
 pub use export_dialog_state::ExportDialogButton;
 pub use export_quick_menu_state::ExportQuickRow;

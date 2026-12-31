@@ -17,7 +17,7 @@
 
 use super::*;
 use op_editor_core::WindowControlRequest;
-use op_editor_ui::widgets::{TopBar, WindowControl, TOP_BAR_HEIGHT};
+use op_editor_ui::widgets::{TopBar, TOP_BAR_HEIGHT};
 use op_editor_ui::{Point2D, Rect};
 
 const VIEWPORT_W: f32 = 1400.0;
@@ -40,7 +40,7 @@ fn top_bar_rect() -> Rect {
 /// A point inside the dot that resolves to `control`, found through the same
 /// hit-test the paint pass is aligned to — so the test cannot drift away from
 /// the painted geometry.
-fn dot_point(host: &WidgetHostNative, control: WindowControl) -> Point2D {
+fn dot_point(host: &WidgetHostNative, control: WindowControlRequest) -> Point2D {
     let bar = TopBar::for_editor_ui(&host.editor_state().editor_ui);
     let rect = top_bar_rect();
     let y = rect.size.y / 2.0;
@@ -57,10 +57,10 @@ fn dot_point(host: &WidgetHostNative, control: WindowControl) -> Point2D {
 
 #[test]
 fn each_dot_raises_its_own_window_request() {
-    for (control, expected) in [
-        (WindowControl::Close, WindowControlRequest::Close),
-        (WindowControl::Minimize, WindowControlRequest::Minimize),
-        (WindowControl::Maximize, WindowControlRequest::Zoom),
+    for control in [
+        WindowControlRequest::Close,
+        WindowControlRequest::Minimize,
+        WindowControlRequest::Zoom,
     ] {
         let mut host = hosted();
         let point = dot_point(&host, control);
@@ -70,8 +70,8 @@ fn each_dot_raises_its_own_window_request() {
         );
         assert_eq!(
             host.editor_state().editor_ui.pending_window_control,
-            Some(expected),
-            "{control:?} must raise {expected:?}"
+            Some(control),
+            "{control:?} must raise its own request"
         );
     }
 }
@@ -82,7 +82,7 @@ fn touch_chrome_leaves_the_window_to_the_platform() {
     // the tier must not fire there — otherwise a tap near the bar's left
     // edge would minimise or close the app.
     let mut host = hosted();
-    let point = dot_point(&host, WindowControl::Close);
+    let point = dot_point(&host, WindowControlRequest::Close);
     host.editor_state_mut().editor_ui.touch = true;
     host.apply_press(point.x, point.y, VIEWPORT_W, VIEWPORT_H);
     assert_eq!(host.editor_state().editor_ui.pending_window_control, None);
@@ -109,4 +109,21 @@ fn the_apps_own_top_bar_buttons_are_untouched() {
         before,
         "the sidebar toggle must still own its own press"
     );
+}
+
+#[test]
+fn hovering_a_control_highlights_it_on_home_too() {
+    // Home claims the pointer over its own header before the TopBar tiers.
+    let mut host = hosted();
+    let point = dot_point(&host, WindowControlRequest::Minimize);
+    for home_visible in [false, true] {
+        host.editor_state_mut().editor_ui.home.visible = home_visible;
+        host.apply_cursor_move(point.x, point.y);
+        assert_eq!(
+            host.editor_state().editor_ui.topbar_traffic_hover,
+            Some(WindowControlRequest::Minimize)
+        );
+        host.apply_cursor_move(VIEWPORT_W / 2.0, VIEWPORT_H / 2.0);
+        assert_eq!(host.editor_state().editor_ui.topbar_traffic_hover, None);
+    }
 }

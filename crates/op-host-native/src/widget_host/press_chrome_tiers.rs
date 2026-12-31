@@ -142,17 +142,7 @@ impl WidgetHostNative {
         // the embedded hosts, whose shells drain the request over the FFI.
         if !self.editor_state.editor_ui.touch_chrome() {
             if let Some(ctl) = top_bar.window_control_at(top_bar_rect, Point2D::new(x, y)) {
-                self.editor_state.editor_ui.pending_window_control = Some(match ctl {
-                    op_editor_ui::widgets::WindowControl::Close => {
-                        op_editor_core::WindowControlRequest::Close
-                    }
-                    op_editor_ui::widgets::WindowControl::Minimize => {
-                        op_editor_core::WindowControlRequest::Minimize
-                    }
-                    op_editor_ui::widgets::WindowControl::Maximize => {
-                        op_editor_core::WindowControlRequest::Zoom
-                    }
-                });
+                self.editor_state.editor_ui.pending_window_control = Some(ctl);
                 self.mark_dirty();
                 return Some(true);
             }

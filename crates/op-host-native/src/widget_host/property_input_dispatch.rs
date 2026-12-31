@@ -62,10 +62,8 @@ impl WidgetHostNative {
         viewport_width: f32,
     ) {
         self.refresh_layout_scene();
-        let anchor = TopBar::file_menu_rect(
-            overlay_geometry::top_bar_rect(viewport_width),
-            self.editor_state.editor_ui.window_fullscreen,
-        );
+        let anchor = TopBar::for_editor_ui(&self.editor_state.editor_ui)
+            .file_menu_rect_for(overlay_geometry::top_bar_rect(viewport_width));
         let now_secs = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())

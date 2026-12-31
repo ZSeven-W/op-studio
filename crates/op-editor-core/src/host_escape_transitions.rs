@@ -376,7 +376,7 @@ impl EditorUiState {
         self.control_hint = None;
         self.hint_pointer_down = false;
         self.align_toolbar_hover = None;
-        self.topbar_traffic_hover = false;
+        self.topbar_traffic_hover = None;
         self.topbar_button_hover = None;
         self.topbar_hover_since_ms = None;
         self.statusbar_hover = None;

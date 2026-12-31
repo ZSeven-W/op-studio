@@ -7,7 +7,7 @@ use super::{
     DesignMdPanelState, EditorUiState, EmbedHost, EntrySurface, ExportFormat, FlexLayout,
     GitPanelState, HomeState, Locale, PencilCursorStyle, PreviewState, PromptCenterState,
     PropertyTab, SaveNameDialogState, SceneTemplateCenterState, SizeToggleState, ThemeMode,
-    UpdateStatus, WorkspaceState,
+    UpdateStatus, WindowControls, WorkspaceState,
 };
 use crate::tool::Tool;
 use std::collections::HashSet;
@@ -127,12 +127,13 @@ impl Default for EditorUiState {
             parallel_agents_picker_hover: None,
             pressed_button: None,
             component_browser_select_all: false,
-            topbar_traffic_hover: false,
+            topbar_traffic_hover: None,
             topbar_button_hover: None,
             topbar_hover_since_ms: None,
             statusbar_hover: None,
             window_fullscreen: false,
             window_maximized: false,
+            window_controls: WindowControls::default(),
             pending_fullscreen_toggle: false,
             pending_close_chat_tab: None,
             embed: EmbedHost::None,

@@ -15,7 +15,23 @@ use op_editor_ui::widgets::{AIChatPlaceholder, PropertyPanel};
 use op_editor_ui::{Point2D, Rect};
 
 impl WidgetHostNative {
-    /// TopBar traffic-light cluster + chrome-button hover wash.
+    /// Track the window control under the cursor. Runs ahead of the tiers:
+    /// Home and the workspace claim the pointer over their own headers.
+    pub(in crate::widget_host) fn hover_window_controls(&mut self, x: f32, y: f32) -> bool {
+        let over = op_editor_ui::widgets::window_control_at(
+            &self.editor_state,
+            self.last_viewport_w,
+            Point2D::new(x, y),
+        );
+        let changed = self.editor_state.editor_ui.topbar_traffic_hover != over;
+        if changed {
+            self.editor_state.editor_ui.topbar_traffic_hover = over;
+            self.mark_dirty();
+        }
+        changed
+    }
+
+    /// TopBar chrome-button hover wash.
     /// `None` — the TopBar did not consume the move.
     pub(in crate::widget_host) fn cursor_move_topbar_tiers(
         &mut self,
@@ -23,26 +39,6 @@ impl WidgetHostNative {
     ) -> Option<bool> {
         let (x, y) = (ctx.x, ctx.y);
         let chat_surface_owns_point = ctx.chat_surface_owns_point;
-        // TopBar window-control cluster — hovering it reveals the
-        // close / minimise / maximise glyphs on the 3 dots.
-        {
-            use op_editor_ui::widgets::{TopBar, TOP_BAR_HEIGHT};
-            let tb_rect = Rect {
-                origin: Point2D::new(0.0, 0.0),
-                size: Point2D::new(self.last_viewport_w, TOP_BAR_HEIGHT),
-            };
-            let over = !chat_surface_owns_point
-                && (TopBar::traffic_cluster_rect(tb_rect)).contains(Point2D::new(x, y));
-            if over != self.editor_state.editor_ui.topbar_traffic_hover {
-                self.editor_state.editor_ui.topbar_traffic_hover = over;
-                self.mark_dirty();
-                if chat_surface_owns_point {
-                    ctx.upper_hover_changed = true;
-                } else {
-                    return Some(true);
-                }
-            }
-        }
         // TopBar chrome-button hover wash (sidebar / file-menu / figma /
         // theme / locale / fullscreen / git / agent chip). Reuses the
         // click hit-test so paint + hover can never drift.

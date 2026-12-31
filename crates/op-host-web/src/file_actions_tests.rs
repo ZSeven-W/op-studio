@@ -92,6 +92,30 @@ fn app_preferences_preserve_the_pencil_cursor_and_agent_swarm() {
 }
 
 #[test]
+fn app_preferences_preserve_the_account_and_collaboration_chrome() {
+    let mut previous = EditorState::new();
+    previous.editor_ui.account_ui_available = true;
+    previous.editor_ui.account = op_editor_core::AccountState::SignedIn {
+        display_name: "Ada".into(),
+        username: "ada".into(),
+    };
+    previous
+        .editor_ui
+        .collab
+        .set_availability(op_editor_core::CollabAvailability::Ready);
+    let mut next = EditorState::starter();
+
+    preserve_app_preferences(&previous, &mut next);
+
+    assert!(next.editor_ui.account_ui_available);
+    assert_eq!(next.editor_ui.account, previous.editor_ui.account);
+    assert_eq!(
+        next.editor_ui.collab.availability,
+        op_editor_core::CollabAvailability::Ready
+    );
+}
+
+#[test]
 fn app_preferences_preserve_runtime_font_availability() {
     let mut previous = EditorState::new();
     previous.editor_ui.font_import_supported = true;

@@ -232,6 +232,35 @@ fn drain_file_action_clear_recent_matches_desktop_state_change() {
 }
 
 #[test]
+fn drain_file_action_new_keeps_the_document_of_a_live_session() {
+    let mut host = WidgetHost::new();
+    host.editor_state.editor_ui.file_name_display = Some("shared.op".to_string());
+    host.editor_state
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+    host.editor_state.editor_ui.pending_file_action = Some(FileAction::New);
+    let epoch = host.document_epoch();
+    let inner = Rc::new(RefCell::new(TestRepaintContext::new(host)));
+
+    crate::dom_io::drain_pending_file_action(&inner);
+
+    let b = inner.borrow();
+    let ui = &b.host.editor_state.editor_ui;
+    assert_eq!(b.host.document_epoch(), epoch);
+    assert_eq!(ui.file_name_display.as_deref(), Some("shared.op"));
+    assert_eq!(
+        ui.collab.phase,
+        op_editor_core::CollabConnectionPhase::Active
+    );
+    assert_eq!(
+        ui.collab.notice.map(|notice| notice.kind),
+        Some(op_editor_core::CollabGateReason::LeaveSessionFirst.notice_kind())
+    );
+    assert_eq!(b.repaint_count, 1);
+}
+
+#[test]
 fn drain_design_md_auto_generate_consumes_empty_document_request() {
     let mut host = WidgetHost::new();
     host.editor_state.doc.children.clear();

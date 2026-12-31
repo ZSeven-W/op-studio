@@ -8,9 +8,11 @@ use super::copy::{self, SANS};
 use super::paint::cards::{paint_marker, text, text_weighted};
 use super::palette::fade;
 use super::{
-    layout::tab_copy_gap, HomeEnterBlock, HomeLayout, HomeSurface, StudioPalette, HOME_TOPBAR_H,
+    layout::{tab_copy_gap, TOPBAR_PAD_X},
+    HomeEnterBlock, HomeLayout, HomeSurface, StudioPalette, HOME_TOPBAR_H,
 };
 use crate::widgets::icons::{draw_icon, Icon};
+use crate::widgets::top_bar_window_control::{header_control_spans, paint_header_window_controls};
 use crate::widgets::PaintCx;
 use crate::{Point2D, Rect};
 use op_editor_core::HomeHit;
@@ -193,21 +195,18 @@ fn paint_top_bar(
     );
     // Windows / Linux run a borderless window whose only window controls
     // are the ones the app paints. Home owns the whole top strip, so it
-    // paints the same dots the canvas TopBar does, in the 80 px it keeps
-    // clear for the macOS traffic lights (issue #268).
-    if !cfg!(target_os = "macos") && !surface.ui.touch_chrome() {
-        crate::widgets::paint_window_control_dots(
-            cx,
-            Rect::xywh(0.0, 0.0, width, HOME_TOPBAR_H),
-            surface.ui.topbar_traffic_hover,
-            surface.ui.window_maximized,
-        );
-    }
+    // paints the same controls the canvas TopBar does (issue #268).
+    paint_header_window_controls(
+        cx,
+        surface.ui,
+        Rect::xywh(0.0, 0.0, width, HOME_TOPBAR_H),
+        palette.ink,
+    );
     // Official mark, 34×34 (the PNG carries internal padding, so its
-    // layout box overshoots the visible glyph). 80 px in from the left:
-    // the macOS traffic lights own the first ~70 px of a borderless
-    // window, so the prototype's 30 px would put the mark under them.
-    let mark = Rect::xywh(80.0, (HOME_TOPBAR_H - 34.0) / 2.0, 34.0, 34.0);
+    // layout box overshoots the visible glyph), clear of any window
+    // controls at the left edge.
+    let mark_x = header_control_spans(surface.ui).0.max(TOPBAR_PAD_X);
+    let mark = Rect::xywh(mark_x, (HOME_TOPBAR_H - 34.0) / 2.0, 34.0, 34.0);
     if !crate::widgets::login_modal::paint_brand_logo_png(cx.backend, mark) {
         cx.backend
             .fill_round_rect(mark, 7.0, fade(palette.blue, 0.25));

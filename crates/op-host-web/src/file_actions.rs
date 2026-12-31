@@ -389,6 +389,11 @@ pub fn preserve_app_preferences(previous: &EditorState, next: &mut EditorState) 
     next.editor_ui.pending_locale = previous.editor_ui.pending_locale;
     next.editor_ui.locale_persistence_override = previous.editor_ui.locale_persistence_override;
     next.editor_ui.host_locale_override = previous.editor_ui.host_locale_override;
+    // Account and collaboration mirror the daemon, not the document; an idle
+    // collaboration state is only pulled again when it changes there.
+    next.editor_ui.account_ui_available = previous.editor_ui.account_ui_available;
+    next.editor_ui.account = previous.editor_ui.account.clone();
+    next.editor_ui.collab = previous.editor_ui.collab.clone();
     next.editor_ui.recent_files = previous.editor_ui.recent_files.clone();
     next.editor_ui.font_import_supported = previous.editor_ui.font_import_supported;
     next.editor_ui.scene_template_center.save_current_supported = previous

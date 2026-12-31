@@ -260,6 +260,9 @@ impl<'a> HomeSurface<'a> {
         if focused {
             layout::compact::collapse_for_focused_composer(&mut layout);
         }
+        if !compact {
+            super::top_bar_window_control::adapt_home_layout(&mut layout, self.ui);
+        }
         connect::adapt_connect_card(&mut layout, self.ui);
         recent_names::adapt_layout(&mut layout, self.recent_files.len(), self.ui.locale);
         if self.works_page() {

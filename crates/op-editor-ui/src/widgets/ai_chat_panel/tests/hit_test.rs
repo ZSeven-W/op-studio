@@ -111,16 +111,44 @@ fn short_panel_drops_occluded_example_pills_from_hit_testing() {
 }
 
 #[test]
-fn no_model_disables_model_picker_toggle() {
-    let mut s = EditorState::new();
-    // The expanded panel only exists where the conversation lives:
-    // the rail's Agent tab. Elsewhere the chat is composer-only.
-    s.editor_ui.enter_chat_tab();
-    let panel = AIChatPlaceholder::from_editor(&s);
-    let rect = Rect::xywh(0.0, 0.0, AI_CHAT_WIDTH, AI_CHAT_HEIGHT);
-    let p = Point2D::new(PAD + 8.0, toolbar_center_y());
+fn disconnected_model_chip_opens_agent_settings_and_keeps_the_draft() {
+    use op_editor_core::{AgentSettingsTab, ChatFooterButton, HomeFamily};
 
-    assert_eq!(panel.hit_test(rect, p), Some(AIChatHit::FocusInput));
+    for workspace in [true, false] {
+        let mut s = EditorState::new();
+        if workspace {
+            s.editor_ui.workspace.open_for_reading(HomeFamily::AppUi, 1);
+        } else {
+            s.editor_ui.enter_chat_tab();
+        }
+        s.editor_ui.agent_settings.tab = AgentSettingsTab::System;
+        s.editor_ui.agent_settings.scroll_y.offset = 180.0;
+        s.chat.set_input_text("update the title");
+        s.chat.focus_input_at_end(1);
+        let panel = AIChatPlaceholder::from_editor(&s);
+        let rect = Rect::xywh(0.0, 0.0, 360.0, AI_CHAT_HEIGHT);
+        let input = panel.input_rect(rect);
+        let chip = panel
+            .footer_layout(rect, input, input.origin.y + INPUT_AREA_HEIGHT)
+            .model;
+        let point = chip.origin + chip.size * 0.5;
+        let hit = panel.hit_test(rect, point).unwrap();
+        assert_eq!(hit, AIChatHit::ConnectMoreModels);
+        assert_eq!(
+            panel.footer_hover_at(rect, point),
+            Some(ChatFooterButton::ModelPicker)
+        );
+
+        let outcome = crate::widgets::host_input_flow::run_chat_click_step(&mut s, hit, 2);
+        assert_eq!(outcome.handled, Some(true));
+        assert!(outcome.dirty);
+        assert!(s.editor_ui.agent_settings_open);
+        assert_eq!(s.editor_ui.agent_settings.tab, AgentSettingsTab::Agents);
+        assert_eq!(s.editor_ui.agent_settings.scroll_y.offset, 0.0);
+        assert!(!s.editor_ui.chat_model_picker.open);
+        assert!(!s.chat.focused);
+        assert_eq!(s.chat.input.text(), "update the title");
+    }
 }
 
 #[test]

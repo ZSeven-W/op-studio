@@ -581,10 +581,8 @@ fn hovering_the_thinking_toggle_names_the_mode_it_is_in() {
 fn the_zero_width_agent_team_slot_is_not_a_live_target() {
     // `Rect::contains` is inclusive on BOTH edges, so a zero-width rect still
     // owns the single pixel column at its origin — the retired ⚡-team chip is
-    // laid out as one of those for schema compat. In the press path the model
-    // pill (which ends on that same column) shadows it, but `footer_hover_at`
-    // gates the model pill on having models, so with nothing connected that
-    // column reported a hover for a control that is not painted at all.
+    // laid out as one of those for schema compat. The model pill owns that
+    // column even when it links to settings.
     let mut s = EditorState::new();
     // The expanded panel only exists where the conversation lives:
     // the rail's Agent tab. Elsewhere the chat is composer-only.

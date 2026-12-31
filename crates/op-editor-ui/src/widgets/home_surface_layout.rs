@@ -160,8 +160,15 @@ pub struct HomeLayout {
     pub nav_items: [Rect; 3],
 }
 
+/// Side padding of the desktop top bar.
+pub(crate) const TOPBAR_PAD_X: f32 = 30.0;
+
 pub(crate) fn language_button_rect(width: f32, compact: bool) -> Rect {
-    let (padding, size) = if compact { (8.0, 44.0) } else { (30.0, 38.0) };
+    let (padding, size) = if compact {
+        (8.0, 44.0)
+    } else {
+        (TOPBAR_PAD_X, 38.0)
+    };
     Rect::xywh(
         width - padding - size,
         (HOME_TOPBAR_H - size) / 2.0,

@@ -37,7 +37,7 @@ use jian_core::motion::ease_out_cubic;
 /// unclickable (the window buttons swallow the press). Home solved
 /// this by starting its brand mark at 80; the workspace header uses
 /// the same gutter so the two chromes line up as well.
-const BACK_INSET: f32 = 80.0;
+pub(super) const BACK_INSET: f32 = 80.0;
 /// Vertical inset of the back circle, kept independent of the left
 /// gutter so the circle stays centred in the 64 px header.
 const BACK_INSET_Y: f32 = 14.0;
@@ -49,7 +49,7 @@ const HEADER_BUTTON_H: f32 = 32.0;
 const HEADER_BUTTON_Y: f32 = 16.0;
 const EXPORT_BUTTON_W: f32 = 68.0;
 const PROFESSIONAL_BUTTON_W: f32 = 104.0;
-const HEADER_RIGHT_INSET: f32 = 14.0;
+pub(super) const HEADER_RIGHT_INSET: f32 = 14.0;
 /// Toolbar icon-button size (toggle / prev / next / zoom).
 const TOOLBAR_ICON: f32 = 28.0;
 const TOOLBAR_BUTTON_H: f32 = 28.0;
@@ -397,6 +397,7 @@ impl<'a> WorkspaceSurface<'a> {
             drawer_mode || !self.ui.sidebar_open,
             self.boards.len(),
         );
+        super::top_bar_window_control::adapt_workspace_layout(&mut layout, self.ui);
         // Keep translated labels inside their actual hit targets. Paint uses
         // measured text for centering; this conservative estimate reserves space.
         let views = family_views(self.state.family);

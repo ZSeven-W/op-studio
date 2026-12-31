@@ -66,7 +66,9 @@ pub fn chat_button_press_target(hit: &AIChatHit) -> Option<ButtonPressTarget> {
     }
     let footer = match hit {
         AIChatHit::OpenPromptCenter => ChatFooterButton::PromptCenter,
-        AIChatHit::ToggleModelPicker => ChatFooterButton::ModelPicker,
+        AIChatHit::ToggleModelPicker | AIChatHit::ConnectMoreModels => {
+            ChatFooterButton::ModelPicker
+        }
         // The ⚡ chip is now the Parallel Agents chip — pressed state uses SpeedChip.
         AIChatHit::ToggleParallelAgentsPicker => ChatFooterButton::SpeedChip,
         AIChatHit::CycleAgentTeam => ChatFooterButton::AgentTeam,
@@ -225,11 +227,11 @@ pub fn apply_chat_hit(state: &mut EditorState, hit: AIChatHit, now_ms: u64) -> C
             ChatClickStep::Dirty
         }
         AIChatHit::ConnectMoreModels => {
-            // Same destination Home's picker sends it to: the agent
-            // settings, on the tab that lists agents.
+            state.chat.blur_input(now_ms);
             state.editor_ui.close_chat_model_picker();
             state.editor_ui.agent_settings_open = true;
             state.editor_ui.agent_settings.tab = op_editor_core::AgentSettingsTab::Agents;
+            state.editor_ui.agent_settings.scroll_y.offset = 0.0;
             ChatClickStep::Dirty
         }
         AIChatHit::ClearModelSearch => {

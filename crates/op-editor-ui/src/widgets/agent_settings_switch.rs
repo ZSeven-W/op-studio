@@ -8,8 +8,7 @@ pub(super) const SETTINGS_SWITCH_W: f32 = 36.0;
 pub(super) const SETTINGS_SWITCH_H: f32 = 20.0;
 const KNOB_INSET: f32 = 2.0;
 
-/// Build a retained [`jian_kit::Switch`] themed for the settings modal
-/// (`status_success` ON track, `input` OFF track).
+/// Build a retained [`jian_kit::Switch`] with the settings track colors.
 #[allow(dead_code)]
 pub(super) fn build_kit_settings_switch(
     id: &'static str,
@@ -19,13 +18,12 @@ pub(super) fn build_kit_settings_switch(
 ) -> Switch {
     let mut switch_theme = kit_theme(theme);
     switch_theme.accent = theme.status_success;
-    switch_theme.surface_elevated = theme.input;
+    switch_theme.surface_elevated = theme.switch_track_off;
+    switch_theme.border_strong = theme.switch_track_off;
     Switch::new(id, label, enabled).theme(switch_theme)
 }
 
-/// Paint the settings switch track through `jian-kit`'s `paint_element_into`
-/// bridge (`36x20` pill: `status_success` ON / `input` OFF) and the 16 px
-/// circular `primary_foreground` thumb with 2 px inset.
+/// Paint the 36×20 settings switch with a 16 px thumb and 2 px inset.
 pub(super) fn paint_settings_switch(
     cx: &mut PaintCx<'_>,
     theme: &Theme,
@@ -35,7 +33,7 @@ pub(super) fn paint_settings_switch(
     let track_color = if enabled {
         theme.status_success
     } else {
-        theme.input
+        theme.switch_track_off
     };
     paint_kit_surface(
         cx.backend,

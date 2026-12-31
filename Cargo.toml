@@ -10,6 +10,7 @@ exclude = [
   "vendor/agent",
   "vendor/anthropic-agent-sdk",
   "vendor/casement",
+  "vendor/eventsource-stream",
   "vendor/jian",
   "node_modules",
 ]
@@ -53,7 +54,10 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # replaces. With no wasm32 skia consumer left, `skia-safe` / `skia-bindings`
 # resolve to upstream crates.io 0.97.0 — used only by the native desktop host
 # (`op-host-desktop`) + `jian-skia`, where the fork was byte-identical anyway.
-# No `[patch.crates-io]` needed.
+
+[patch.crates-io]
+# RUSTSEC-2026-0733 has no fixed release yet. Cover both agent and async-openai.
+eventsource-stream = { path = "vendor/eventsource-stream" }
 
 # Release profile. Previously unset → Rust defaults (no LTO, codegen-units=16,
 # symbols kept), which shipped a ~70 MB desktop binary. This governs every

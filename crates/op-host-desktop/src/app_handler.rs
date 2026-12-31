@@ -111,7 +111,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         // and rounded corners / shadow / edge-resize / key-window
         // responsiveness all come for free. The TopBar insets its
         // left cluster so the app icons clear the native buttons.
-        // Windows / Linux drop decorations (custom dots cover them).
+        // Windows / Linux drop decorations and paint their own controls.
         #[cfg(target_os = "macos")]
         {
             use winit::platform::macos::WindowAttributesExtMacOS;
@@ -138,6 +138,8 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         #[cfg(not(target_os = "macos"))]
         {
             attrs = attrs.with_decorations(false);
+            self.host.editor_state_mut().editor_ui.window_controls =
+                crate::window_controls::detect();
         }
         #[cfg(target_os = "windows")]
         {

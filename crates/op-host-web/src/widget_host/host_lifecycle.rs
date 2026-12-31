@@ -290,6 +290,21 @@ impl WidgetHost {
         self.collab_id_allocator.is_some()
     }
 
+    /// Whether the session policy admits a user `action`; a refusal shows its
+    /// reason as a panel notice. Mirrors the native host's method.
+    pub(crate) fn collab_allows_user_action(
+        &mut self,
+        action: op_editor_core::CollabGateAction,
+    ) -> bool {
+        let collab = &mut self.editor_state.editor_ui.collab;
+        let Err(reason) = collab.gate(action, op_editor_core::CollabEditSource::User) else {
+            return true;
+        };
+        collab.set_notice(reason.notice_kind(), self.now_ms);
+        self.mark_dirty();
+        false
+    }
+
     /// Surface an exhausted / invalid namespace as a panel notice.
     ///
     /// An allocation failure during a session is not something the user can act
