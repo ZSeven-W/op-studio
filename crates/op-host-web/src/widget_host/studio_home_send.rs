@@ -168,6 +168,11 @@ impl WidgetHost {
         if !self.home_visible() {
             return false;
         }
+        // The confirmation belongs to the earlier press. Recheck the active
+        // session before resuming a parked brief, template or site import.
+        if !self.collab_allows_user_action(CollabGateAction::ReplaceDocument) {
+            return true;
+        }
         match intent {
             HomeReplaceIntent::Brief => self.queue_home_send_with(true),
             HomeReplaceIntent::TemplateDraft(template) => {

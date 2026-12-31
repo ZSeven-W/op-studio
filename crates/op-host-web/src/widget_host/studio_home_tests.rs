@@ -685,3 +685,23 @@ fn home_explore_preview_is_read_only_until_use_and_restores_scroll() {
     );
     assert_eq!(home.scroll_y, 0.);
 }
+
+#[test]
+fn a_session_started_before_confirmation_keeps_the_document_and_brief() {
+    let mut host = served_home_host();
+    page_with_work(&mut host);
+    type_brief(&mut host, "event poster");
+    assert!(!host.apply_send());
+    let intent = host.take_home_replace_confirm().expect("parked");
+    let epoch = host.document_epoch();
+    host.editor_state
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+    assert!(host.confirm_home_replace(intent));
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(!host.take_daemon_file_unbind());
+    assert!(host.editor_state.chat.pending_send.is_none());
+    assert_eq!(host.editor_state.editor_ui.home.draft, "event poster");
+    assert!(host.home_visible());
+}
