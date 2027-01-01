@@ -755,7 +755,7 @@ fn main() {
         eprintln!("openpencil-desktop: run_app exited with error: {err}");
         std::process::exit(1);
     }
-    if let Some(err) = app.error {
+    if let Some(err) = app.error.take() {
         eprintln!("openpencil-desktop: fatal error during run: {err}");
         std::process::exit(1);
     }

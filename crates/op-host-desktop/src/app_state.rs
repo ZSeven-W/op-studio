@@ -736,6 +736,12 @@ impl DesktopApp {
     }
 }
 
+impl Drop for DesktopApp {
+    fn drop(&mut self) {
+        crate::message_dialog::unbind_dialog_context(&self.file_dialogs);
+    }
+}
+
 #[cfg(test)]
 mod home_routing_tests {
     use super::should_show_home;

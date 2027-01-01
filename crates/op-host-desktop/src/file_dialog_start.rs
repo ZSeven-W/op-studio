@@ -8,6 +8,7 @@ use op_host_services::doc_io::ActionOutcome;
 
 impl crate::DesktopApp {
     pub(crate) fn start_dialog(&mut self, request: DialogRequest, purpose: DialogPurpose) -> bool {
+        self.bind_dialog_context();
         self.file_dialogs
             .start(self.window.as_ref(), request, purpose)
     }

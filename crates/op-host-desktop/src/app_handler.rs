@@ -202,6 +202,9 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         }
 
         self.window = Some(window);
+        // First resume binds before the window exists. Rebind now so the
+        // startup open / legacy-upgrade prompt has a parent handle.
+        self.bind_dialog_context();
         // Replay last session's CLI connections (silent probes, one at a
         // time) so the user isn't greeted by five "Connect" buttons on
         // every launch.

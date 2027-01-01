@@ -19,6 +19,34 @@ impl crate::DesktopApp {
         let Some((purpose, result)) = self.file_dialogs.poll() else {
             return;
         };
+        let completed_identity = self
+            .file_dialogs
+            .completed_identity()
+            .unwrap_or_else(|| self.live_document_identity());
+        if purpose.document_bound() && completed_identity != self.live_document_identity() {
+            return;
+        }
+        if purpose.mutates_document() {
+            let edit = self.collab_runtime.open_background_edit(&mut self.host);
+            if edit == op_collab_host::BackgroundEdit::Busy {
+                self.file_dialogs
+                    .restore_completed(purpose, result, completed_identity);
+                return;
+            }
+            self.apply_dialog_completion(purpose, result);
+            if !self
+                .collab_runtime
+                .close_background_edit(edit, &mut self.host)
+            {
+                self.redraw_dirty = true;
+            }
+        } else {
+            self.apply_dialog_completion(purpose, result);
+        }
+        self.request_redraw(true);
+    }
+
+    fn apply_dialog_completion(&mut self, purpose: DialogPurpose, result: DialogResult) {
         match purpose {
             DialogPurpose::ConfirmClose
             | DialogPurpose::ConfirmReplace { .. }
@@ -69,6 +97,7 @@ impl crate::DesktopApp {
             }
             DialogPurpose::ImportFont => {
                 crate::font_import_host::finish_import_font(&mut self.host, result);
+                self.host.refresh_missing_fonts_prompt();
             }
             DialogPurpose::ImportMissingFont { row } => {
                 crate::font_import_host::finish_import_missing_font(&mut self.host, row, result);
@@ -107,10 +136,11 @@ impl crate::DesktopApp {
                 crate::codegen_export::finish_export_codegen(&self.host, bytes, result);
             }
         }
-        self.request_redraw(true);
     }
 
     pub(crate) fn start_open_document_dialog(&mut self) -> bool {
+        self.bind_dialog_context();
+        self.capture_prompt_revision();
         self.start_pick_file_dialog(
             DialogPurpose::OpenDocument,
             vec![(
@@ -147,6 +177,7 @@ impl crate::DesktopApp {
         ) {
             return false;
         }
+        self.bind_dialog_context();
         let state = self.host.editor_state();
         let title =
             op_i18n::translate(state.editor_ui.locale, "dialog.pickerSaveTitle").to_string();
@@ -172,6 +203,7 @@ impl crate::DesktopApp {
         );
         if started {
             self.pending_save_as_after = Some(after);
+            self.file_dialogs.save_as_identity = Some(self.live_document_identity());
             if after == SaveAsAfter::CloseWindow {
                 self.pending_close_after_save = true;
             }
@@ -205,6 +237,14 @@ impl crate::DesktopApp {
         let DialogResult::Path(path) = result else {
             return;
         };
+        self.host.commit_pending_input_pub();
+        if self.prompt_has_newer_edits() {
+            let _ = crate::persistence_replace_guard::confirm_replace_for_app(
+                self,
+                ReplaceFollowUp::ExternalPath(path),
+            );
+            return;
+        }
         if persistence::handle_open(
             &mut self.host,
             &mut self.current_path,
@@ -267,6 +307,7 @@ impl crate::DesktopApp {
             self.pending_git_reload_follow_up = None;
             self.restore_pending_merge_resolve();
         }
+        self.file_dialogs.save_as_identity = None;
     }
 
     pub(crate) fn continue_after_save_as_write(&mut self, save_ok: bool) {
@@ -278,14 +319,38 @@ impl crate::DesktopApp {
             self.pending_save_as_after = None;
             return;
         }
+        if self
+            .file_dialogs
+            .save_as_identity
+            .is_some_and(|identity| identity != self.live_document_identity())
+        {
+            self.clear_save_as_follow_up(after);
+            return;
+        }
+        self.file_dialogs.save_as_identity = None;
         match after {
             SaveAsAfter::Stay => {}
             SaveAsAfter::CloseWindow => {
-                // Leave `pending_close_after_save` set so the event loop can
-                // exit the same way `on_close_requested` does. Tests observe
-                // the flag and must not call `event_loop.exit()`.
+                self.host.commit_pending_input_pub();
+                if self.document_is_dirty() {
+                    self.pending_close_after_save = false;
+                    let _ = self.confirm_close();
+                }
+                // Otherwise leave `pending_close_after_save` set so the event
+                // loop can exit the same way `on_close_requested` does.
             }
-            SaveAsAfter::OpenDocument => self.resume_replace_after_save(),
+            SaveAsAfter::OpenDocument => {
+                self.host.commit_pending_input_pub();
+                if self.document_is_dirty() {
+                    if let Some(follow_up) = self.pending_replace_after_save.clone() {
+                        let _ = crate::persistence_replace_guard::confirm_replace_for_app(
+                            self, follow_up,
+                        );
+                        return;
+                    }
+                }
+                self.resume_replace_after_save();
+            }
             SaveAsAfter::ReloadGit => {
                 if let Some(follow_up) = self.pending_git_reload_follow_up.take() {
                     self.resume_git_reload_follow_up(follow_up);
@@ -451,6 +516,10 @@ impl crate::DesktopApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "file_dialog_review_tests.rs"]
+mod review_tests;
 
 #[cfg(test)]
 mod tests {

@@ -8,9 +8,7 @@ const WINDOWS_ICON: &str = "assets/icon.ico";
 /// ComCtl32 v6 is required for rfd custom message-dialog button labels
 /// (`TaskDialogIndirect`). Windows loads v5 unless the exe manifest
 /// requests Common-Controls 6.0.
-const WINDOWS_MANIFEST: &str = r#"
-<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+const WINDOWS_MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

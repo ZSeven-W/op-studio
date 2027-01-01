@@ -199,8 +199,9 @@ fn load_into_host(
         #[cfg(not(test))]
         {
             let report = loaded.report.clone();
+            let locale_state_locale = state.editor_ui.locale;
             let mut slot = Some(state);
-            let started = crate::message_dialog::with_bound_host(|dialogs, _window| {
+            let parked = crate::message_dialog::with_bound_host(|dialogs, _window| {
                 dialogs.pending_legacy_open = Some(crate::file_dialog::PendingLegacyOpen {
                     state: slot.take().expect("loaded state"),
                     source_path: path.to_path_buf(),
@@ -208,27 +209,28 @@ fn load_into_host(
                     loaded_source_state,
                     open_in_normal_mode,
                 });
-                crate::legacy_op_upgrade::start_upgrade_prompt(
-                    &dialogs.pending_legacy_open.as_ref().unwrap().state,
-                    path,
-                )
             });
-            match started {
-                Some(true) => return Ok(None),
-                Some(false) => {
-                    if let Some(pending) = crate::message_dialog::with_bound_host(|dialogs, _| {
-                        dialogs.pending_legacy_open.take()
-                    })
-                    .flatten()
-                    {
-                        state = pending.state;
-                    } else {
-                        return Ok(None);
-                    }
+            if parked.is_some() {
+                // Start the prompt only after the host borrow ends.
+                // `start_upgrade_prompt` re-enters `with_bound_host`.
+                let started = crate::legacy_op_upgrade::start_upgrade_prompt_with_locale(
+                    locale_state_locale,
+                    path,
+                );
+                if started {
+                    return Ok(None);
                 }
-                None => {
-                    state = slot.take().expect("loaded state");
+                if let Some(pending) = crate::message_dialog::with_bound_host(|dialogs, _| {
+                    dialogs.pending_legacy_open.take()
+                })
+                .flatten()
+                {
+                    state = pending.state;
+                } else {
+                    return Ok(None);
                 }
+            } else {
+                state = slot.take().expect("loaded state");
             }
         }
         #[cfg(test)]

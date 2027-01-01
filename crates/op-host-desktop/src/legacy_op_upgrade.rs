@@ -62,8 +62,15 @@ pub(crate) fn upgrade_decision_from_choice(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn start_upgrade_prompt(state: &EditorState, source_path: &Path) -> bool {
-    let locale = state.editor_ui.locale;
+    start_upgrade_prompt_with_locale(state.editor_ui.locale, source_path)
+}
+
+pub(crate) fn start_upgrade_prompt_with_locale(
+    locale: op_editor_core::Locale,
+    source_path: &Path,
+) -> bool {
     let name = source_path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())

@@ -67,8 +67,10 @@ pub(crate) fn confirm_replace_for_app(
     app.bind_dialog_context();
     app.host.commit_pending_input_pub();
     if !replace_needs_confirmation(app.host.editor_state()) {
+        app.capture_prompt_revision();
         return true;
     }
+    app.capture_prompt_revision();
     let locale = app.host.editor_state().editor_ui.locale;
     let name = app
         .current_path

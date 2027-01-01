@@ -8,7 +8,31 @@ use crate::persistence_replace_guard::ReplaceFollowUp;
 
 impl crate::DesktopApp {
     pub(crate) fn bind_dialog_context(&mut self) {
+        self.file_dialogs
+            .set_document_identity(self.live_document_identity());
         crate::message_dialog::bind_dialog_context(&mut self.file_dialogs, self.window.as_ref());
+    }
+
+    pub(crate) fn live_document_identity(&self) -> crate::file_dialog::DocumentIdentity {
+        crate::file_dialog::DocumentIdentity {
+            epoch: self.host.document_epoch(),
+            generation: self.host.editor_state().document_generation(),
+        }
+    }
+
+    pub(crate) fn capture_prompt_revision(&mut self) {
+        self.file_dialogs.prompt_revision = Some((
+            self.live_document_identity(),
+            self.host.editor_state().document_revision(),
+        ));
+    }
+
+    pub(crate) fn prompt_has_newer_edits(&self) -> bool {
+        let Some((identity, revision)) = self.file_dialogs.prompt_revision else {
+            return false;
+        };
+        identity != self.live_document_identity()
+            || self.host.editor_state().document_revision() != revision
     }
 
     /// Guard a document-reloading Git action against unsaved in-memory edits.
@@ -27,6 +51,7 @@ impl crate::DesktopApp {
         if !self.document_is_dirty() {
             return true;
         }
+        self.capture_prompt_revision();
         let locale = self.host.editor_state().editor_ui.locale;
         let _ = crate::message_dialog::ask_three(
             crate::file_dialog::DialogPurpose::ConfirmReload { follow_up },
@@ -53,6 +78,7 @@ impl crate::DesktopApp {
         if !self.document_is_dirty() {
             return true;
         }
+        self.capture_prompt_revision();
         let locale = self.host.editor_state().editor_ui.locale;
         let name = self
             .current_path
@@ -173,9 +199,9 @@ impl crate::DesktopApp {
                 crate::message_dialog::message_dialog_async::stderr_alert(&title, &body);
             }
         }
-        if self.file_dialogs.exit_after_alert {
-            self.file_dialogs.exit_after_alert = false;
-        }
+        // Leave `exit_after_alert` set. `poll_file_dialog` runs this before
+        // `take_exit_after_alert()`, which is the only consumer that may
+        // clear the flag and exit after a fatal GPU-init alert.
     }
 
     fn finish_confirm_close(&mut self, choice: Option<Choice>) {
@@ -187,6 +213,10 @@ impl crate::DesktopApp {
                 }
             }
             Some(Choice::No) => {
+                if self.prompt_has_newer_edits() {
+                    let _ = self.confirm_close();
+                    return;
+                }
                 self.file_dialogs.exit_after_close_prompt = true;
             }
             Some(Choice::Cancel) => {}
@@ -218,7 +248,14 @@ impl crate::DesktopApp {
                     }
                 }
             }
-            Some(Choice::No) => self.apply_replace_follow_up(follow_up),
+            Some(Choice::No) => {
+                if self.prompt_has_newer_edits() {
+                    let _ =
+                        crate::persistence_replace_guard::confirm_replace_for_app(self, follow_up);
+                    return;
+                }
+                self.apply_replace_follow_up(follow_up);
+            }
             Some(Choice::Cancel) => self.clear_pending_import_replace(),
         }
     }
@@ -254,7 +291,13 @@ impl crate::DesktopApp {
                     }
                 }
             }
-            Some(Choice::No) => self.resume_confirmed_git_reload(follow_up),
+            Some(Choice::No) => {
+                if self.prompt_has_newer_edits() {
+                    let _ = self.confirm_document_reload(follow_up);
+                    return;
+                }
+                self.resume_confirmed_git_reload(follow_up);
+            }
             Some(Choice::Cancel) => self.restore_pending_merge_resolve(),
         }
     }

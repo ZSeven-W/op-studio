@@ -44,6 +44,20 @@ pub(crate) fn bind_dialog_context(host: &mut FileDialogHost, window: Option<&Win
     });
 }
 
+/// Drop the thread-local binding when it still points at `host`.
+/// Called from `DesktopApp`'s drop so a reused test thread cannot
+/// dereference a freed host.
+pub(crate) fn unbind_dialog_context(host: &FileDialogHost) {
+    let host_ptr = host as *const FileDialogHost as *mut FileDialogHost;
+    BOUND_HOST.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if *slot == Some(host_ptr) {
+            *slot = None;
+            BOUND_WINDOW.with(|window| window.set(std::ptr::null()));
+        }
+    });
+}
+
 pub(crate) fn with_bound_host<R>(
     f: impl FnOnce(&mut FileDialogHost, Option<&Window>) -> R,
 ) -> Option<R> {

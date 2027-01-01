@@ -51,6 +51,20 @@ pub(crate) fn finish_import(app: &mut DesktopApp, result: DialogResult) {
     let DialogResult::Path(path) = result else {
         return;
     };
+    if !app.host.gate_collaboration_action(
+        op_editor_core::CollabGateAction::Document(
+            op_editor_core::CollabDocumentMutation::NodeBatch,
+        ),
+        op_editor_core::CollabEditSource::Import,
+    ) {
+        apply_cad_result(
+            &mut app.host,
+            FileAction::Import,
+            Err("DXF import requires edit access".into()),
+        );
+        app.host.mark_editor_state_dirty();
+        return;
+    }
     let outcome = import_dxf(&mut app.host, path);
     apply_cad_result(&mut app.host, FileAction::Import, outcome);
     app.host.mark_editor_state_dirty();

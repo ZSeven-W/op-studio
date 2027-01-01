@@ -103,6 +103,27 @@ pub(crate) enum DialogPurpose {
     Alert,
 }
 
+impl DialogPurpose {
+    /// Completions that must not apply after MCP / forwarded launch
+    /// replaces the open document.
+    pub(crate) fn document_bound(&self) -> bool {
+        !matches!(self, Self::Alert | Self::UpdateAvailable { .. })
+    }
+
+    /// Imports that mutate the live document after the input gesture ended.
+    pub(crate) fn mutates_document(&self) -> bool {
+        matches!(
+            self,
+            Self::ImportImageOrSvg
+                | Self::PickFillImage
+                | Self::RelinkImage
+                | Self::ImportCadDxf
+                | Self::ImportThemePreset
+                | Self::ImportDesignMd
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SaveAsAfter {
     Stay,
@@ -117,9 +138,17 @@ enum PendingWork {
     Linux(std::sync::Arc<std::sync::Mutex<Option<DialogResult>>>),
 }
 
+/// Live document identity captured when a dialog starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DocumentIdentity {
+    pub epoch: u64,
+    pub generation: u64,
+}
+
 struct PendingDialog {
     purpose: DialogPurpose,
     work: PendingWork,
+    identity: DocumentIdentity,
 }
 
 pub(crate) struct PendingLegacyOpen {
@@ -134,6 +163,8 @@ pub(crate) struct FileDialogHost {
     wake_proxy: Option<EventLoopProxy<crate::DesktopEvent>>,
     pending: Option<PendingDialog>,
     completed: Option<(DialogPurpose, DialogResult)>,
+    completed_identity: Option<DocumentIdentity>,
+    document_identity: DocumentIdentity,
     pub(crate) pending_legacy_open: Option<PendingLegacyOpen>,
     pub(crate) pending_figma_path: Option<PathBuf>,
     pub(crate) pending_figma_output: Option<crate::figma_import_session::ImportOutputMode>,
@@ -143,6 +174,8 @@ pub(crate) struct FileDialogHost {
     pub(crate) exit_after_alert: bool,
     pub(crate) reload_preconfirmed: bool,
     pub(crate) pending_alert_text: Option<(String, String)>,
+    pub(crate) prompt_revision: Option<(DocumentIdentity, u64)>,
+    pub(crate) save_as_identity: Option<DocumentIdentity>,
     #[cfg(test)]
     test_result: Option<DialogResult>,
     #[cfg(test)]
@@ -157,6 +190,11 @@ impl FileDialogHost {
             wake_proxy: None,
             pending: None,
             completed: None,
+            completed_identity: None,
+            document_identity: DocumentIdentity {
+                epoch: 0,
+                generation: 0,
+            },
             pending_legacy_open: None,
             pending_figma_path: None,
             pending_figma_output: None,
@@ -166,6 +204,8 @@ impl FileDialogHost {
             exit_after_alert: false,
             reload_preconfirmed: false,
             pending_alert_text: None,
+            prompt_revision: None,
+            save_as_identity: None,
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
@@ -177,6 +217,25 @@ impl FileDialogHost {
 
     pub(crate) fn set_wake_proxy(&mut self, proxy: EventLoopProxy<crate::DesktopEvent>) {
         self.wake_proxy = Some(proxy);
+    }
+
+    pub(crate) fn set_document_identity(&mut self, identity: DocumentIdentity) {
+        self.document_identity = identity;
+    }
+
+    pub(crate) fn completed_identity(&self) -> Option<DocumentIdentity> {
+        self.completed_identity
+    }
+
+    /// Put a taken completion back so a busy collaboration capture can retry.
+    pub(crate) fn restore_completed(
+        &mut self,
+        purpose: DialogPurpose,
+        result: DialogResult,
+        identity: DocumentIdentity,
+    ) {
+        self.completed = Some((purpose, result));
+        self.completed_identity = Some(identity);
     }
 
     pub(crate) fn is_pending(&self) -> bool {
@@ -199,6 +258,7 @@ impl FileDialogHost {
         #[cfg(test)]
         if let Some(result) = self.test_result.take() {
             self.completed = Some((purpose, result));
+            self.completed_identity = Some(self.document_identity);
             self.send_dialog_ready();
             return true;
         }
@@ -242,6 +302,7 @@ impl FileDialogHost {
         self.pending = Some(PendingDialog {
             purpose,
             work: PendingWork::Future(future),
+            identity: self.document_identity,
         });
         // Register rfd's completion waker before returning to the idle loop.
         self.drive_pending();
@@ -257,7 +318,11 @@ impl FileDialogHost {
         if self.completed.is_none() {
             self.drive_pending();
         }
-        self.completed.take()
+        let completed = self.completed.take();
+        if completed.is_none() {
+            self.completed_identity = None;
+        }
+        completed
     }
 
     /// Start a parented async message dialog on the shared pending lock.
@@ -281,6 +346,7 @@ impl FileDialogHost {
                 if let Some(displayed) = self.test_alert.take() {
                     self.pending_alert_text = Some((request.title, request.body));
                     self.completed = Some((purpose, DialogResult::AlertDone { displayed }));
+                    self.completed_identity = Some(self.document_identity);
                     self.send_dialog_ready();
                     return true;
                 }
@@ -292,12 +358,14 @@ impl FileDialogHost {
             }
             if let Some(choice) = self.test_choice.take() {
                 self.completed = Some((purpose, DialogResult::Message(choice)));
+                self.completed_identity = Some(self.document_identity);
                 self.send_dialog_ready();
                 return true;
             }
             // Tests never open native alerts. Deliver None so the
             // continuation applies today's fail-safe policy.
             self.completed = Some((purpose, DialogResult::Message(None)));
+            self.completed_identity = Some(self.document_identity);
             self.send_dialog_ready();
             true
         }
@@ -315,16 +383,25 @@ impl FileDialogHost {
                             self.wake_proxy.clone(),
                         )
                     else {
-                        if let Some((title, body)) = self.pending_alert_text.take() {
-                            crate::message_dialog::message_dialog_async::stderr_alert(
-                                &title, &body,
-                            );
+                        if request.alert {
+                            if let Some((title, body)) = self.pending_alert_text.take() {
+                                crate::message_dialog::message_dialog_async::stderr_alert(
+                                    &title, &body,
+                                );
+                            }
+                            return false;
                         }
-                        return false;
+                        // No zenity/kdialog: deliver None so question
+                        // fallbacks (save-first / numbered-copy) still run.
+                        self.completed = Some((purpose, DialogResult::Message(None)));
+                        self.completed_identity = Some(self.document_identity);
+                        self.send_dialog_ready();
+                        return true;
                     };
                     self.pending = Some(PendingDialog {
                         purpose,
                         work: PendingWork::Linux(slot),
+                        identity: self.document_identity,
                     });
                     return true;
                 }
@@ -341,6 +418,7 @@ impl FileDialogHost {
             self.pending = Some(PendingDialog {
                 purpose,
                 work: PendingWork::Future(future),
+                identity: self.document_identity,
             });
             self.drive_pending();
             if self.completed.is_some() {
@@ -385,8 +463,10 @@ impl FileDialogHost {
         };
         if let Some(result) = result {
             let purpose = pending.purpose.clone();
+            let identity = pending.identity;
             self.pending = None;
             self.completed = Some((purpose, result));
+            self.completed_identity = Some(identity);
         }
     }
 
@@ -453,6 +533,7 @@ impl FileDialogHost {
         self.pending = Some(PendingDialog {
             purpose,
             work: PendingWork::Future(future),
+            identity: self.document_identity,
         });
         self.drive_pending();
         if self.completed.is_some() {
