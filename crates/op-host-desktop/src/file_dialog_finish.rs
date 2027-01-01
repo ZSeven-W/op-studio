@@ -24,6 +24,12 @@ impl crate::DesktopApp {
             .completed_identity()
             .unwrap_or_else(|| self.live_document_identity());
         if purpose.document_bound() && completed_identity != self.live_document_identity() {
+            if let DialogPurpose::SaveAs { after } = purpose {
+                // Identity changed: clear Save As follow-up, but do not
+                // restore merge UI onto the replacement document.
+                self.clear_save_as_follow_up_for_identity(after, false);
+            }
+            self.show_queued_alert_if_idle();
             return;
         }
         if purpose.mutates_document() {
@@ -43,7 +49,19 @@ impl crate::DesktopApp {
         } else {
             self.apply_dialog_completion(purpose, result);
         }
+        self.show_queued_alert_if_idle();
         self.request_redraw(true);
+    }
+
+    fn show_queued_alert_if_idle(&mut self) {
+        if self.file_dialogs.is_pending() {
+            return;
+        }
+        let Some(alert) = self.file_dialogs.take_queued_alert() else {
+            return;
+        };
+        self.bind_dialog_context();
+        crate::message_dialog::alert(&alert.title, &alert.body, alert.level);
     }
 
     fn apply_dialog_completion(&mut self, purpose: DialogPurpose, result: DialogResult) {
@@ -140,6 +158,9 @@ impl crate::DesktopApp {
 
     pub(crate) fn start_open_document_dialog(&mut self) -> bool {
         self.bind_dialog_context();
+        if self.file_dialogs.is_pending() {
+            return false;
+        }
         self.capture_prompt_revision();
         self.start_pick_file_dialog(
             DialogPurpose::OpenDocument,
@@ -238,11 +259,12 @@ impl crate::DesktopApp {
             return;
         };
         self.host.commit_pending_input_pub();
-        if self.prompt_has_newer_edits() {
-            let _ = crate::persistence_replace_guard::confirm_replace_for_app(
+        if self.prompt_has_newer_edits()
+            && !crate::persistence_replace_guard::confirm_replace_for_app(
                 self,
-                ReplaceFollowUp::ExternalPath(path),
-            );
+                ReplaceFollowUp::ExternalPath(path.clone()),
+            )
+        {
             return;
         }
         if persistence::handle_open(
@@ -291,6 +313,10 @@ impl crate::DesktopApp {
     }
 
     fn clear_save_as_follow_up(&mut self, after: SaveAsAfter) {
+        self.clear_save_as_follow_up_for_identity(after, true);
+    }
+
+    fn clear_save_as_follow_up_for_identity(&mut self, after: SaveAsAfter, restore_merge: bool) {
         if after == SaveAsAfter::CloseWindow {
             self.pending_close_after_save = false;
         }
@@ -305,7 +331,11 @@ impl crate::DesktopApp {
         }
         if after == SaveAsAfter::ReloadGit {
             self.pending_git_reload_follow_up = None;
-            self.restore_pending_merge_resolve();
+            if restore_merge {
+                self.restore_pending_merge_resolve();
+            } else {
+                self.file_dialogs.pending_merge_resolve = None;
+            }
         }
         self.file_dialogs.save_as_identity = None;
     }
@@ -400,6 +430,9 @@ impl crate::DesktopApp {
             }
             Some(ReplaceFollowUp::HtmlImport(path)) => {
                 self.spawn_approved_html_import(path);
+            }
+            Some(ReplaceFollowUp::LegacyUpgrade) => {
+                self.apply_replace_follow_up(ReplaceFollowUp::LegacyUpgrade);
             }
         }
         self.request_redraw(true);

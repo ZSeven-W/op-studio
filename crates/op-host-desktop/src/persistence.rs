@@ -208,6 +208,11 @@ fn load_into_host(
                     report,
                     loaded_source_state,
                     open_in_normal_mode,
+                    outgoing_identity: crate::file_dialog::DocumentIdentity {
+                        epoch: host.document_epoch(),
+                        generation: host.editor_state().document_generation(),
+                    },
+                    outgoing_revision: host.editor_state().document_revision(),
                 });
             });
             if parked.is_some() {

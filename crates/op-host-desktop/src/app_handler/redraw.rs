@@ -55,10 +55,16 @@ impl DesktopApp {
         if let Some(text) = self.host.editor_state_mut().chat.pending_copy_text.take() {
             crate::clipboard::set_text(&text);
         }
-        if self.renderer.is_none() && !self.try_init_render_context(event_loop) {
-            self.redraw_pending = false;
-            self.redraw_dirty = true;
-            return false;
+        if self.renderer.is_none() {
+            if self.error.is_some() || self.file_dialogs.exit_after_alert {
+                self.redraw_pending = false;
+                return false;
+            }
+            if !self.try_init_render_context(event_loop) {
+                self.redraw_pending = false;
+                self.redraw_dirty = true;
+                return false;
+            }
         }
         // Auth and catalog invalidation must precede every queued AI launch
         // and result pump so an expired Hosted selection cannot adopt fallback.

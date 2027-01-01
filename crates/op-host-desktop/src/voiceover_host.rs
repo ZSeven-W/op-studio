@@ -124,6 +124,14 @@ pub(crate) fn drain(app: &mut DesktopApp) -> bool {
             .take()
         {
             changed = true;
+            if import_audio_picker_pending(app) {
+                app.host
+                    .editor_state_mut()
+                    .editor_ui
+                    .motion_timeline
+                    .audio_request = Some(request);
+                return true;
+            }
             if request.document_generation != app.host.editor_state().document_generation()
                 || !allowed(app)
             {
@@ -182,7 +190,18 @@ pub(crate) fn finish_import_audio(
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
+    if app.voiceover_job.is_some() {
+        show_error(app, "An audio job is already running.");
+        return;
+    }
     spawn_audio_job(app, request, Some(path));
+}
+
+fn import_audio_picker_pending(app: &DesktopApp) -> bool {
+    matches!(
+        app.file_dialogs.active_purpose(),
+        Some(crate::file_dialog::DialogPurpose::ImportAudio { .. })
+    )
 }
 
 fn spawn_audio_job(
@@ -190,6 +209,10 @@ fn spawn_audio_job(
     request: NativeAudioRequest,
     path: Option<std::path::PathBuf>,
 ) {
+    if app.voiceover_job.is_some() {
+        show_error(app, "An audio job is already running.");
+        return;
+    }
     let (tx, rx) = mpsc::channel();
     let text = request.text.clone();
     let provider = request.provider;
@@ -232,4 +255,26 @@ fn spawn_audio_job(
         }
         Err(error) => show_error(app, &error.to_string()),
     }
+}
+
+#[cfg(test)]
+pub(crate) fn install_dummy_audio_job(app: &mut DesktopApp) {
+    let (_tx, rx) = mpsc::channel();
+    app.voiceover_job = Some(AudioJob {
+        epoch: app.host.document_epoch(),
+        request: NativeAudioRequest {
+            document_generation: app.host.editor_state().document_generation(),
+            node_id: "n".into(),
+            text: None,
+            provider: None,
+            start_ms: 0,
+            trigger: jian_core::motion::ClipTrigger::Mount,
+        },
+        result: rx,
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn audio_job_is_active(app: &DesktopApp) -> bool {
+    app.voiceover_job.is_some()
 }

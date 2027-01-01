@@ -157,6 +157,15 @@ pub(crate) struct PendingLegacyOpen {
     pub report: op_host_services::doc_io::DocumentLoadReport,
     pub loaded_source_state: crate::figma_import_session::OutputEntryState,
     pub open_in_normal_mode: bool,
+    /// Outgoing document captured when the upgrade prompt was parked.
+    pub outgoing_identity: DocumentIdentity,
+    pub outgoing_revision: u64,
+}
+
+pub(crate) struct QueuedAlert {
+    pub title: String,
+    pub body: String,
+    pub level: rfd::MessageLevel,
 }
 
 pub(crate) struct FileDialogHost {
@@ -176,6 +185,8 @@ pub(crate) struct FileDialogHost {
     pub(crate) pending_alert_text: Option<(String, String)>,
     pub(crate) prompt_revision: Option<(DocumentIdentity, u64)>,
     pub(crate) save_as_identity: Option<DocumentIdentity>,
+    pub(crate) queued_alerts: Vec<QueuedAlert>,
+    pub(crate) pending_legacy_choice: Option<Option<crate::message_dialog::Choice>>,
     #[cfg(test)]
     test_result: Option<DialogResult>,
     #[cfg(test)]
@@ -206,6 +217,8 @@ impl FileDialogHost {
             pending_alert_text: None,
             prompt_revision: None,
             save_as_identity: None,
+            queued_alerts: Vec::new(),
+            pending_legacy_choice: None,
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
@@ -240,6 +253,27 @@ impl FileDialogHost {
 
     pub(crate) fn is_pending(&self) -> bool {
         self.pending.is_some() || self.completed.is_some()
+    }
+
+    /// Purpose of the in-flight or just-completed dialog, if any.
+    pub(crate) fn active_purpose(&self) -> Option<&DialogPurpose> {
+        if let Some(pending) = self.pending.as_ref() {
+            Some(&pending.purpose)
+        } else {
+            self.completed.as_ref().map(|(purpose, _)| purpose)
+        }
+    }
+
+    pub(crate) fn queue_alert(&mut self, title: String, body: String, level: rfd::MessageLevel) {
+        self.queued_alerts.push(QueuedAlert { title, body, level });
+    }
+
+    pub(crate) fn take_queued_alert(&mut self) -> Option<QueuedAlert> {
+        if self.queued_alerts.is_empty() {
+            None
+        } else {
+            Some(self.queued_alerts.remove(0))
+        }
     }
 
     /// Returns false when a dialog is already pending, the window is missing,
@@ -377,13 +411,14 @@ impl FileDialogHost {
             #[cfg(target_os = "linux")]
             {
                 if crate::message_dialog::backend() != crate::message_dialog::Backend::Rfd {
+                    let alert = request.alert;
                     let Some(slot) =
                         crate::message_dialog::message_dialog_async::spawn_linux_message(
                             request,
                             self.wake_proxy.clone(),
                         )
                     else {
-                        if request.alert {
+                        if alert {
                             if let Some((title, body)) = self.pending_alert_text.take() {
                                 crate::message_dialog::message_dialog_async::stderr_alert(
                                     &title, &body,

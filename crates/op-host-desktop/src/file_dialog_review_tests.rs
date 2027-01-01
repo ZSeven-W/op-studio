@@ -242,3 +242,183 @@ fn document_bound_purposes_exclude_alerts_and_update_prompts() {
     assert!(DialogPurpose::ImportCadDxf.mutates_document());
     assert!(DialogPurpose::ImportDesignMd.mutates_document());
 }
+
+#[test]
+fn stale_save_as_drop_clears_pending_close() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/stale-save-as-close.op"));
+    app.file_dialogs.set_test_result(DialogResult::Cancelled);
+    assert!(app.start_save_as(SaveAsAfter::CloseWindow));
+    assert!(app.pending_close_after_save);
+    assert!(app
+        .host
+        .replace_editor_state(op_editor_core::EditorState::new()));
+    app.poll_file_dialog();
+    assert!(
+        !app.pending_close_after_save,
+        "dropping a stale CloseWindow Save As must clear pending_close_after_save"
+    );
+}
+
+#[test]
+fn busy_dialog_does_not_overwrite_prompt_revision() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/busy-prompt-revision.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
+    assert!(!app.confirm_close());
+    let captured = app.file_dialogs.prompt_revision;
+    assert!(captured.is_some());
+    app.host.editor_state_mut().mark_document_changed();
+    assert!(!app.confirm_close());
+    assert_eq!(
+        app.file_dialogs.prompt_revision, captured,
+        "a refused second prompt must leave the active revision baseline unchanged"
+    );
+    assert!(!crate::persistence_replace_guard::confirm_replace_for_app(
+        &mut app,
+        ReplaceFollowUp::New,
+    ));
+    assert_eq!(app.file_dialogs.prompt_revision, captured);
+}
+
+#[test]
+fn renewed_close_guard_that_returns_true_continues_dont_save() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/renewed-close-guard.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::No));
+    assert!(!app.confirm_close());
+    app.host.editor_state_mut().mark_document_changed();
+    app.host.editor_state_mut().mark_saved_revision();
+    assert!(!app.document_is_dirty());
+    app.poll_file_dialog();
+    assert!(
+        app.file_dialogs.exit_after_close_prompt,
+        "Don't Save must continue when the renewed close guard approves immediately"
+    );
+}
+
+#[test]
+fn update_prompt_is_not_marked_shown_when_host_is_busy() {
+    let mut app = crate::DesktopApp::new(None);
+    app.file_dialogs.set_test_result(DialogResult::Cancelled);
+    assert!(app.start_open_document_dialog());
+    app.host.editor_state_mut().editor_ui.update_status = op_editor_core::UpdateStatus::Available {
+        version: "9.9.9".into(),
+    };
+    app.poll_update_probe();
+    assert!(
+        !app.update_prompt_shown,
+        "a busy dialog host must not consume the update offer"
+    );
+    app.poll_file_dialog();
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::No));
+    app.poll_update_probe();
+    assert!(app.update_prompt_shown);
+    assert!(app.file_dialogs.is_pending());
+}
+
+#[test]
+fn audio_picker_completion_does_not_clobber_an_active_job() {
+    let mut app = crate::DesktopApp::new(None);
+    crate::voiceover_host::install_dummy_audio_job(&mut app);
+    assert!(crate::voiceover_host::audio_job_is_active(&app));
+    let generation = app.host.editor_state().document_generation();
+    crate::voiceover_host::finish_import_audio(
+        &mut app,
+        op_editor_core::audio_request::NativeAudioRequest {
+            document_generation: generation,
+            node_id: "n".into(),
+            text: None,
+            provider: None,
+            start_ms: 0,
+            trigger: jian_core::motion::ClipTrigger::Mount,
+        },
+        DialogResult::Path(PathBuf::from("/tmp/already-running.wav")),
+    );
+    assert!(
+        crate::voiceover_host::audio_job_is_active(&app),
+        "picker completion must keep the in-flight audio job"
+    );
+}
+
+#[test]
+fn linux_start_message_copies_alert_before_moving_request() {
+    let src = include_str!("file_dialog.rs");
+    let block = src
+        .split("spawn_linux_message")
+        .next()
+        .expect("linux spawn prefix");
+    assert!(
+        block.contains("let alert = request.alert;"),
+        "Linux fallback must copy request.alert before spawn_linux_message moves request"
+    );
+}
+
+#[test]
+fn queued_alert_waits_until_the_active_dialog_finishes() {
+    let mut app = crate::DesktopApp::new(None);
+    app.bind_dialog_context();
+    app.file_dialogs.set_test_result(DialogResult::Cancelled);
+    assert!(app.start_open_document_dialog());
+    crate::message_dialog::alert("queued", "later", rfd::MessageLevel::Info);
+    assert_eq!(app.file_dialogs.queued_alerts.len(), 1);
+    app.file_dialogs.set_test_alert(true);
+    app.poll_file_dialog();
+    assert!(
+        app.file_dialogs.queued_alerts.is_empty(),
+        "queued alert must start after the picker completes"
+    );
+    assert!(app.file_dialogs.is_pending());
+}
+
+#[test]
+fn saved_outgoing_document_installs_legacy_upgrade_after_guard_approves() {
+    let mut app = crate::DesktopApp::new(None);
+    app.bind_dialog_context();
+    let parked_path = PathBuf::from("/tmp/legacy-upgrade-saved-outgoing.op");
+    let outgoing_revision = app.host.editor_state().document_revision();
+    app.file_dialogs.pending_legacy_open = Some(crate::file_dialog::PendingLegacyOpen {
+        state: op_editor_core::EditorState::new(),
+        source_path: parked_path.clone(),
+        report: op_host_services::doc_io::DocumentLoadReport::default(),
+        loaded_source_state: crate::figma_import_session::capture_output_state(&parked_path)
+            .expect("missing parked path is a valid output snapshot"),
+        open_in_normal_mode: false,
+        outgoing_identity: app.live_document_identity(),
+        outgoing_revision,
+    });
+    app.host.editor_state_mut().mark_document_changed();
+    app.host.editor_state_mut().mark_saved_revision();
+    assert!(!app.document_is_dirty());
+    assert_ne!(
+        app.host.editor_state().document_revision(),
+        outgoing_revision,
+        "saved edits must move the live revision off the parked baseline"
+    );
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
+    assert!(app.file_dialogs.start_message(
+        None,
+        DialogPurpose::LegacyUpgrade,
+        crate::message_dialog::message_dialog_async::MessageRequest {
+            title: "t".into(),
+            body: "b".into(),
+            level: rfd::MessageLevel::Info,
+            buttons: None,
+            alert: false,
+        },
+    ));
+    app.poll_file_dialog();
+    assert_eq!(
+        app.current_path.as_deref(),
+        Some(parked_path.as_path()),
+        "a clean outgoing document must install the parked upgrade after the guard approves"
+    );
+    assert!(app.file_dialogs.pending_legacy_open.is_none());
+    assert!(app.file_dialogs.pending_legacy_choice.is_none());
+}

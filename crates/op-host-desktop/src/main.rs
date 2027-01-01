@@ -584,18 +584,18 @@ fn init_auth_runtime(host: &mut WidgetHostNative) {
 
 /// Pop a native dialog offering to open the download page when a
 /// newer release is found. Yes opens the GitHub releases page.
-fn prompt_update_available(locale: op_editor_core::Locale, version: &str) {
+fn prompt_update_available(locale: op_editor_core::Locale, version: &str) -> bool {
     let body = op_i18n::translate(locale, "dialog.updateBody")
         .replace("{{version}}", version)
         .replace("{{current}}", env!("CARGO_PKG_VERSION"));
-    let _ = message_dialog::ask_yes_no(
+    message_dialog::ask_yes_no(
         file_dialog::DialogPurpose::UpdateAvailable {
             version: version.to_string(),
         },
         op_i18n::translate(locale, "dialog.updateTitle"),
         &body,
         rfd::MessageLevel::Info,
-    );
+    )
 }
 
 /// Install a stderr tracing subscriber for debug-mode logging — orchestrator

@@ -80,7 +80,7 @@ impl DesktopApp {
                     self.mark_document_saved();
                 }
                 self.rebind_git_session_for_current_path();
-            } else if !self.file_dialogs.is_pending() {
+            } else if !self.reload_prompt_is_pending() {
                 self.rebind_git_session_for_current_path();
             }
         } else {

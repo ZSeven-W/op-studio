@@ -118,7 +118,11 @@ pub(crate) fn ask_yes_no(
 /// Start a one-button informational dialog. Degrades to stderr when
 /// the dialog could not be displayed so the message is never lost.
 pub(crate) fn alert(title: &str, body: &str, level: MessageLevel) {
-    let started = with_bound_host(|host, window| {
+    let outcome = with_bound_host(|host, window| {
+        if host.is_pending() {
+            host.queue_alert(title.to_string(), body.to_string(), level);
+            return true;
+        }
         host.start_message(
             window,
             DialogPurpose::Alert,
@@ -130,9 +134,8 @@ pub(crate) fn alert(title: &str, body: &str, level: MessageLevel) {
                 alert: true,
             },
         )
-    })
-    .unwrap_or(false);
-    if !started {
+    });
+    if !outcome.unwrap_or(false) {
         eprintln!("openpencil-desktop: {title}: {body}");
     }
 }
@@ -160,7 +163,7 @@ fn start_ask(
     .unwrap_or(false)
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(any(not(target_os = "linux"), test), allow(dead_code))]
 pub(crate) fn run_linux_ask(
     backend: Backend,
     title: &str,
@@ -209,7 +212,7 @@ pub(crate) fn run_linux_ask(
     }
 }
 
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(any(not(target_os = "linux"), test), allow(dead_code))]
 pub(crate) fn run_linux_alert(
     backend: Backend,
     title: &str,
@@ -320,6 +323,7 @@ fn tool_answers_version(tool: &str) -> bool {
 
 /// Blocking dialog-tool invocation; returns `(exit_code, stdout)`, or
 /// `None` when the tool could not be run at all.
+#[cfg_attr(any(not(target_os = "linux"), test), allow(dead_code))]
 fn run_tool(tool: &str, args: &[&str]) -> Option<(i32, String)> {
     let output = std::process::Command::new(tool)
         .args(args)

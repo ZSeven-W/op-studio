@@ -51,6 +51,9 @@ impl crate::DesktopApp {
         if !self.document_is_dirty() {
             return true;
         }
+        if self.file_dialogs.is_pending() {
+            return false;
+        }
         self.capture_prompt_revision();
         let locale = self.host.editor_state().editor_ui.locale;
         let _ = crate::message_dialog::ask_three(
@@ -67,6 +70,14 @@ impl crate::DesktopApp {
         false
     }
 
+    /// True when the in-flight dialog is this Git reload prompt.
+    pub(crate) fn reload_prompt_is_pending(&self) -> bool {
+        matches!(
+            self.file_dialogs.active_purpose(),
+            Some(crate::file_dialog::DialogPurpose::ConfirmReload { .. })
+        )
+    }
+
     /// Returns `true` when it is safe to close. Untitled Save starts Save As
     /// and returns `false` so the close path does not exit yet. A dirty
     /// document starts the unsaved-changes prompt and returns `false`.
@@ -77,6 +88,9 @@ impl crate::DesktopApp {
         }
         if !self.document_is_dirty() {
             return true;
+        }
+        if self.file_dialogs.is_pending() {
+            return false;
         }
         self.capture_prompt_revision();
         let locale = self.host.editor_state().editor_ui.locale;
@@ -205,16 +219,15 @@ impl crate::DesktopApp {
     }
 
     fn finish_confirm_close(&mut self, choice: Option<Choice>) {
+        self.host.commit_pending_input_pub();
         match choice {
             Some(Choice::Yes) | None => {
-                self.host.commit_variable_row_focus_if_any_pub();
                 if self.save_before_follow_up(SaveAsAfter::CloseWindow) {
                     self.file_dialogs.exit_after_close_prompt = true;
                 }
             }
             Some(Choice::No) => {
-                if self.prompt_has_newer_edits() {
-                    let _ = self.confirm_close();
+                if self.prompt_has_newer_edits() && !self.confirm_close() {
                     return;
                 }
                 self.file_dialogs.exit_after_close_prompt = true;
@@ -224,9 +237,13 @@ impl crate::DesktopApp {
     }
 
     fn finish_confirm_replace(&mut self, follow_up: ReplaceFollowUp, choice: Option<Choice>) {
+        self.host.commit_pending_input_pub();
         match choice {
             Some(Choice::Yes) | None => {
-                self.host.commit_variable_row_focus_if_any_pub();
+                if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
+                    self.clear_pending_import_replace();
+                    return;
+                }
                 if self.current_path.is_some() {
                     if matches!(
                         persistence::handle_save(
@@ -249,9 +266,12 @@ impl crate::DesktopApp {
                 }
             }
             Some(Choice::No) => {
-                if self.prompt_has_newer_edits() {
-                    let _ =
-                        crate::persistence_replace_guard::confirm_replace_for_app(self, follow_up);
+                if self.prompt_has_newer_edits()
+                    && !crate::persistence_replace_guard::confirm_replace_for_app(
+                        self,
+                        follow_up.clone(),
+                    )
+                {
                     return;
                 }
                 self.apply_replace_follow_up(follow_up);
@@ -271,9 +291,9 @@ impl crate::DesktopApp {
         follow_up: crate::git_host::GitReloadFollowUp,
         choice: Option<Choice>,
     ) {
+        self.host.commit_pending_input_pub();
         match choice {
             Some(Choice::Yes) | None => {
-                self.host.commit_variable_row_focus_if_any_pub();
                 if self.current_path.is_some() {
                     if self.request_background_save() && self.finish_background_saves() {
                         self.resume_confirmed_git_reload(follow_up);
@@ -292,8 +312,8 @@ impl crate::DesktopApp {
                 }
             }
             Some(Choice::No) => {
-                if self.prompt_has_newer_edits() {
-                    let _ = self.confirm_document_reload(follow_up);
+                if self.prompt_has_newer_edits() && !self.confirm_document_reload(follow_up.clone())
+                {
                     return;
                 }
                 self.resume_confirmed_git_reload(follow_up);
@@ -355,6 +375,9 @@ impl crate::DesktopApp {
             ReplaceFollowUp::HtmlImport(path) => {
                 self.spawn_approved_html_import(path);
             }
+            ReplaceFollowUp::LegacyUpgrade => {
+                self.resume_legacy_upgrade_install();
+            }
         }
         self.request_redraw(true);
     }
@@ -362,14 +385,35 @@ impl crate::DesktopApp {
     fn finish_figma_overwrite(&mut self, path: std::path::PathBuf, choice: Option<Choice>) {
         let output_mode = match choice {
             Some(Choice::Yes) => {
-                let Ok(output_path) =
-                    crate::figma_import_session::adjacent_op_path_for_prompt(&path)
-                else {
-                    return;
-                };
-                let Ok(expected) = crate::figma_import_session::capture_output_state(&output_path)
-                else {
-                    return;
+                let output_path =
+                    match crate::figma_import_session::adjacent_op_path_for_prompt(&path) {
+                        Ok(output_path) => output_path,
+                        Err(error) => {
+                            crate::persistence::show_error_dialog_public(
+                                &self.host,
+                                op_host_services::doc_io::ErrorKind::Save,
+                                Some(&path),
+                                &error.to_string(),
+                            );
+                            self.file_dialogs.pending_figma_path = None;
+                            self.file_dialogs.pending_figma_output = None;
+                            return;
+                        }
+                    };
+                let expected = match crate::figma_import_session::capture_output_state(&output_path)
+                {
+                    Ok(expected) => expected,
+                    Err(error) => {
+                        crate::persistence::show_error_dialog_public(
+                            &self.host,
+                            op_host_services::doc_io::ErrorKind::Save,
+                            Some(&path),
+                            &error.to_string(),
+                        );
+                        self.file_dialogs.pending_figma_path = None;
+                        self.file_dialogs.pending_figma_output = None;
+                        return;
+                    }
                 };
                 crate::figma_import_session::ImportOutputMode::ReplaceFixed { expected }
             }
@@ -403,6 +447,14 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn spawn_approved_figma_import(&mut self, path: std::path::PathBuf) {
+        if !self.host.gate_collaboration_action(
+            op_editor_core::CollabGateAction::ReplaceDocument,
+            op_editor_core::CollabEditSource::Import,
+        ) {
+            self.file_dialogs.pending_figma_path = None;
+            self.file_dialogs.pending_figma_output = None;
+            return;
+        }
         let Some(output_mode) = self.file_dialogs.pending_figma_output.take() else {
             return;
         };
@@ -429,10 +481,45 @@ impl crate::DesktopApp {
         let Some(pending) = self.file_dialogs.pending_legacy_open.take() else {
             return;
         };
+        self.host.commit_pending_input_pub();
+        if self.legacy_outgoing_changed(&pending) {
+            self.file_dialogs.pending_legacy_open = Some(pending);
+            self.file_dialogs.pending_legacy_choice = Some(choice);
+            if crate::persistence_replace_guard::confirm_replace_for_app(
+                self,
+                ReplaceFollowUp::LegacyUpgrade,
+            ) {
+                // Guard approved (clean / saved / Don't Save). Install even
+                // if the live revision no longer matches the parked baseline.
+                self.resume_legacy_upgrade_install();
+            }
+            self.request_redraw(true);
+            return;
+        }
         if persistence::install_legacy_open(self, pending, choice) {
             self.mark_document_saved();
         }
         self.request_redraw(true);
+    }
+
+    fn legacy_outgoing_changed(&self, pending: &crate::file_dialog::PendingLegacyOpen) -> bool {
+        pending.outgoing_identity != self.live_document_identity()
+            || self.host.editor_state().document_revision() != pending.outgoing_revision
+    }
+
+    fn resume_legacy_upgrade_install(&mut self) {
+        let Some(pending) = self.file_dialogs.pending_legacy_open.take() else {
+            return;
+        };
+        let choice = self
+            .file_dialogs
+            .pending_legacy_choice
+            .take()
+            .unwrap_or(None);
+        self.host.commit_pending_input_pub();
+        if persistence::install_legacy_open(self, pending, choice) {
+            self.mark_document_saved();
+        }
     }
 
     pub(crate) fn take_exit_after_close_prompt(&mut self) -> bool {

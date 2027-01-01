@@ -135,8 +135,9 @@ impl DesktopApp {
         // The completed merge reloads the document — confirm first.
         self.file_dialogs.pending_merge_resolve = Some(state.clone());
         if !self.confirm_document_reload(crate::git_host::GitReloadFollowUp::ApplyMergeResolution) {
-            if !self.file_dialogs.is_pending() {
-                // Declined — restore the resolution view untouched.
+            if !self.reload_prompt_is_pending() {
+                // Declined, or another dialog blocked this prompt —
+                // restore the resolution view untouched.
                 self.host
                     .editor_state_mut()
                     .editor_ui

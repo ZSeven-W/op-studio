@@ -249,6 +249,9 @@ impl DesktopApp {
             self.pending_render_context_init = false;
             return true;
         }
+        if self.error.is_some() || self.file_dialogs.exit_after_alert {
+            return false;
+        }
         let Some(window) = self.window.as_ref() else {
             return false;
         };

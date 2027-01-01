@@ -30,6 +30,7 @@ pub(crate) enum ReplaceFollowUp {
     ExternalPath(PathBuf),
     FigmaImport(PathBuf),
     HtmlImport(PathBuf),
+    LegacyUpgrade,
 }
 
 /// `true` = go ahead with the replacement (nothing unsaved, the user saved,
@@ -65,6 +66,9 @@ pub(crate) fn confirm_replace_for_app(
     follow_up: ReplaceFollowUp,
 ) -> bool {
     app.bind_dialog_context();
+    if app.file_dialogs.is_pending() {
+        return false;
+    }
     app.host.commit_pending_input_pub();
     if !replace_needs_confirmation(app.host.editor_state()) {
         app.capture_prompt_revision();
