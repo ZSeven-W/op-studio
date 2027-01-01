@@ -167,3 +167,17 @@ fn a_stale_result_is_dropped() {
     assert!(!host.finish_home_site_import(generation, Ok(imported())));
     assert!(!host.editor_state().editor_ui.workspace.active);
 }
+
+#[test]
+fn a_live_session_refuses_the_import_before_fetching() {
+    let mut host = home_with_link("https://acme.example");
+    host.editor_state_mut()
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+
+    assert!(host.home_send(), "handled, so the notice paints");
+
+    assert!(host.take_home_site_import_request().is_none());
+    assert!(host.editor_state().editor_ui.editor_toast.is_some());
+}

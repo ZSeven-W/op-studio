@@ -448,3 +448,21 @@ fn app_example_default_is_one_board_and_multiple_is_an_explicit_choice() {
         }
     }
 }
+
+#[test]
+fn a_live_session_refuses_the_one_click_example() {
+    let mut host = home_on(HomeFamily::Web);
+    host.editor_state_mut()
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+    let epoch = host.document_epoch();
+    press_send(&mut host);
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(host.home_visible());
+    let ui = &host.editor_state().editor_ui;
+    assert!(ui.home.draft.is_empty(), "the box is left alone");
+    assert!(!ui.home.connect_card_open, "a model would not help");
+    assert!(ui.editor_toast.is_some());
+}

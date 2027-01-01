@@ -38,6 +38,9 @@ impl WidgetHostNative {
     }
 
     fn start_home_from_example(&mut self, example: &str) -> bool {
+        if !self.collab_allows_home_replacement() {
+            return true;
+        }
         self.editor_state.editor_ui.home.set_draft(example);
         if let Some(template) = self.editor_state.editor_ui.home.example_draft_template() {
             if self.open_home_template_draft(template) {

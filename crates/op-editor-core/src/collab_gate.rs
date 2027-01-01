@@ -541,6 +541,25 @@ impl EditorState {
         }
     }
 
+    /// Whether the session policy admits a user `action`; a refusal shows its
+    /// reason as a panel notice, or as a toast when no panel is on screen.
+    pub fn allows_action_or_toasts(&mut self, action: CollabGateAction, now_ms: u64) -> bool {
+        let ui = &mut self.editor_ui;
+        let Err(reason) = ui.collab.gate(action, CollabEditSource::User) else {
+            return true;
+        };
+        ui.collab.set_notice(reason.notice_kind(), now_ms);
+        if !ui.collab.panel.open || ui.home.visible {
+            ui.show_toast(
+                reason.i18n_key(),
+                Vec::new(),
+                crate::editor_toast::EditorToastLevel::Warn,
+                now_ms,
+            );
+        }
+        false
+    }
+
     /// Apply a command only after the shared collaboration policy accepts it.
     ///
     /// Hosts should still wrap direct gesture mutators in the explicit

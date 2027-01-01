@@ -249,6 +249,9 @@ impl WidgetHostNative {
         if self.editor_state.editor_ui.workspace.phase == op_editor_core::WorkspacePhase::Stopped
             && !op_editor_core::blank_starter::active_page_is_blank_starter(&self.editor_state)
         {
+            if !self.collab_allows_home_replacement() {
+                return;
+            }
             // The page swap resets the workspace like any document swap;
             // this is the same run on a new page, so carry it across.
             let workspace = self.editor_state.editor_ui.workspace.clone();

@@ -332,13 +332,7 @@ impl WidgetHost {
         if !self.home_visible() {
             return None;
         }
-        if op_editor_ui::widgets::editor_toast_flow::press(
-            &mut self.editor_state,
-            self.toast_rect,
-            Point2D::new(x, y),
-            self.now_ms,
-        ) {
-            self.mark_dirty();
+        if self.press_home_toast_shared(x, y) {
             return Some(true);
         }
         let ui = &self.editor_state.editor_ui;

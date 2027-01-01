@@ -38,6 +38,38 @@ fn first_run_drew_a_design(host: &mut WidgetHostNative) {
     assert!(host.editor_state().is_dirty());
 }
 
+fn join_a_live_session(host: &mut WidgetHostNative) {
+    host.editor_state_mut()
+        .editor_ui
+        .collab
+        .set_phase(op_editor_core::CollabConnectionPhase::Active);
+}
+
+fn toast_key(host: &WidgetHostNative) -> Option<&str> {
+    let toast = host.editor_state().editor_ui.editor_toast.as_ref();
+    toast.map(|toast| toast.i18n_key.as_str())
+}
+
+fn press_retry(host: &mut WidgetHostNative) {
+    let (w, h) = (1440.0, 900.0);
+    let retry = {
+        let surface = op_editor_ui::widgets::workspace_surface::WorkspaceSurface::for_editor_at(
+            host.editor_state(),
+            0,
+        )
+        .expect("workspace visible");
+        let layout = surface.layout(w, h);
+        surface
+            .banner_buttons(&layout)
+            .expect("a stopped run offers Retry")
+            .0
+    };
+    assert_eq!(
+        host.press_workspace(retry.origin.x + 4.0, retry.origin.y + 4.0, w, h),
+        Some(true)
+    );
+}
+
 fn come_back_with_second_brief(host: &mut WidgetHostNative) {
     host.editor_state_mut().editor_ui.workspace.visible = false;
     host.editor_state_mut().editor_ui.home.visible = true;
@@ -120,23 +152,7 @@ fn retrying_a_stopped_run_starts_on_a_fresh_page_and_keeps_the_partial_one() {
     first_run_drew_a_design(&mut host);
     host.editor_state_mut().editor_ui.workspace.phase = op_editor_core::WorkspacePhase::Stopped;
     let brief = host.editor_state().editor_ui.workspace.brief.clone();
-    let (w, h) = (1440.0, 900.0);
-    let retry = {
-        let surface = op_editor_ui::widgets::workspace_surface::WorkspaceSurface::for_editor_at(
-            host.editor_state(),
-            0,
-        )
-        .expect("workspace visible");
-        let layout = surface.layout(w, h);
-        surface
-            .banner_buttons(&layout)
-            .expect("a stopped run offers Retry")
-            .0
-    };
-    assert_eq!(
-        host.press_workspace(retry.origin.x + 4.0, retry.origin.y + 4.0, w, h),
-        Some(true)
-    );
+    press_retry(&mut host);
     let replaced = host
         .take_replaced_home_document()
         .expect("the partial design is handed to the shell, not overdrawn");
@@ -154,4 +170,47 @@ fn retrying_a_stopped_run_starts_on_a_fresh_page_and_keeps_the_partial_one() {
     );
     assert_eq!(workspace.brief, brief);
     assert_eq!(workspace.phase, op_editor_core::WorkspacePhase::Generating);
+}
+
+#[test]
+fn a_live_session_refuses_a_brief_that_would_replace_the_document() {
+    let mut host = host_with_first_brief_sent();
+    first_run_drew_a_design(&mut host);
+    come_back_with_second_brief(&mut host);
+    host.editor_state_mut().chat.pending_send = None;
+    join_a_live_session(&mut host);
+    let epoch = host.document_epoch();
+
+    assert!(host.queue_home_send(), "handled, so the notice paints");
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(host.take_replaced_home_document().is_none());
+    assert!(host.editor_state().chat.pending_send.is_none());
+    assert!(host.home_visible());
+    assert_eq!(
+        host.editor_state().editor_ui.home.draft,
+        "做一份产品介绍 PPT"
+    );
+    assert_eq!(toast_key(&host), Some("collab.gate.leaveSessionFirst"));
+}
+
+#[test]
+fn a_live_session_refuses_retrying_a_stopped_run_over_the_partial_design() {
+    let mut host = host_with_first_brief_sent();
+    first_run_drew_a_design(&mut host);
+    host.editor_state_mut().editor_ui.workspace.phase = op_editor_core::WorkspacePhase::Stopped;
+    host.editor_state_mut().chat.pending_send = None;
+    join_a_live_session(&mut host);
+    let epoch = host.document_epoch();
+
+    press_retry(&mut host);
+
+    assert_eq!(host.document_epoch(), epoch);
+    assert!(host.editor_state().chat.pending_send.is_none());
+    assert_eq!(
+        host.editor_state().editor_ui.workspace.phase,
+        op_editor_core::WorkspacePhase::Stopped,
+        "Retry stays on offer"
+    );
+    assert_eq!(toast_key(&host), Some("collab.gate.leaveSessionFirst"));
 }

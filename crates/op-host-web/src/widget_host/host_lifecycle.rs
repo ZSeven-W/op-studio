@@ -296,21 +296,13 @@ impl WidgetHost {
         &mut self,
         action: op_editor_core::CollabGateAction,
     ) -> bool {
-        let collab = &mut self.editor_state.editor_ui.collab;
-        let Err(reason) = collab.gate(action, op_editor_core::CollabEditSource::User) else {
-            return true;
-        };
-        collab.set_notice(reason.notice_kind(), self.now_ms);
-        if !collab.panel.open || self.home_visible() {
-            self.editor_state.editor_ui.show_toast(
-                reason.i18n_key(),
-                Vec::new(),
-                op_editor_core::editor_toast::EditorToastLevel::Warn,
-                self.now_ms,
-            );
+        let allowed = self
+            .editor_state
+            .allows_action_or_toasts(action, self.now_ms);
+        if !allowed {
+            self.mark_dirty();
         }
-        self.mark_dirty();
-        false
+        allowed
     }
 
     /// Surface an exhausted / invalid namespace as a panel notice.

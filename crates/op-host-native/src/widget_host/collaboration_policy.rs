@@ -51,6 +51,17 @@ impl WidgetHostNative {
         }
     }
 
+    /// Whether a Home send or a workspace retry may replace the document.
+    pub(in crate::widget_host) fn collab_allows_home_replacement(&mut self) -> bool {
+        let allowed = self
+            .editor_state
+            .allows_action_or_toasts(CollabGateAction::ReplaceDocument, self.now_ms);
+        if !allowed {
+            self.mark_dirty();
+        }
+        allowed
+    }
+
     pub(in crate::widget_host) fn collab_allows_document_mutation(
         &mut self,
         mutation: CollabDocumentMutation,

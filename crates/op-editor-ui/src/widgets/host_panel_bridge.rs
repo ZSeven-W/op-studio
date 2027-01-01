@@ -250,6 +250,23 @@ pub trait OverlayTiersHostSurface: EditorHostSurface {
 }
 
 pub trait OverlayTiersHostExt: OverlayTiersHostSurface {
+    /// The toast's press tier over Home, whose takeover returns before the
+    /// topmost tiers run.
+    fn press_home_toast_shared(&mut self, x: f32, y: f32) -> bool {
+        let toast_rect = self.tier_toast_rect();
+        let now_ms = self.host_now_ms();
+        let pressed = crate::widgets::editor_toast_flow::press(
+            self.host_editor_state_mut(),
+            toast_rect,
+            Point2D::new(x, y),
+            now_ms,
+        );
+        if pressed {
+            self.host_mark_dirty();
+        }
+        pressed
+    }
+
     fn press_topmost_overlay_tiers_shared(
         &mut self,
         x: f32,

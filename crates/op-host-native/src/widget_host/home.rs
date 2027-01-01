@@ -235,6 +235,9 @@ impl WidgetHostNative {
         // untouched starter has nothing to protect, so the very first
         // run keeps the document it was launched on.
         if !op_editor_core::blank_starter::active_page_is_blank_starter(&self.editor_state) {
+            if !self.collab_allows_home_replacement() {
+                return true;
+            }
             self.start_fresh_document_for_home();
         }
         // A staged brand kit lands on the document the run will draw on.
