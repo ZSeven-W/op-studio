@@ -422,3 +422,340 @@ fn saved_outgoing_document_installs_legacy_upgrade_after_guard_approves() {
     assert!(app.file_dialogs.pending_legacy_open.is_none());
     assert!(app.file_dialogs.pending_legacy_choice.is_none());
 }
+
+#[test]
+fn busy_dialog_parks_post_pull_reload_until_the_host_is_idle() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/post-pull-reload.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    assert!(app.document_is_dirty());
+    app.file_dialogs.set_test_result(DialogResult::Cancelled);
+    assert!(app.start_open_document_dialog());
+    let generation = app.host.editor_state().document_generation();
+    app.request_post_pull_reload(true);
+    assert_eq!(
+        app.file_dialogs.pending_post_pull_reload,
+        Some(app.live_document_identity()),
+        "a busy dialog host must park the post-pull reload"
+    );
+    assert_eq!(
+        app.host.editor_state().document_generation(),
+        generation,
+        "parking must not reload the tracked document"
+    );
+    app.poll_file_dialog();
+    assert!(
+        app.file_dialogs.pending_post_pull_reload.is_none(),
+        "idle retry must consume the parked reload"
+    );
+    assert!(
+        matches!(
+            app.file_dialogs.active_purpose(),
+            Some(DialogPurpose::ConfirmReload {
+                follow_up: crate::git_host::GitReloadFollowUp::PostPullReload
+            })
+        ) || app.host.editor_state().document_generation() != generation,
+        "retry must start ConfirmReload or attempt the reload"
+    );
+}
+
+#[test]
+fn stale_confirm_reload_clears_parked_merge_resolve() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/stale-merge-resolve.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.pending_merge_resolve = Some(op_editor_core::MergeResolveState {
+        branch: "feature".into(),
+        files: Vec::new(),
+    });
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
+    assert!(!app.confirm_document_reload(crate::git_host::GitReloadFollowUp::ApplyMergeResolution));
+    assert!(app.file_dialogs.pending_merge_resolve.is_some());
+    assert!(app
+        .host
+        .replace_editor_state(op_editor_core::EditorState::new()));
+    app.poll_file_dialog();
+    assert!(
+        app.file_dialogs.pending_merge_resolve.is_none(),
+        "stale ConfirmReload must drop the parked merge resolution"
+    );
+    assert!(
+        app.host
+            .editor_state()
+            .editor_ui
+            .git_panel
+            .merge_resolve
+            .is_none(),
+        "the replacement document must not inherit the parked resolve"
+    );
+}
+
+#[test]
+fn overlapping_figma_import_keeps_the_pending_output_policy() {
+    let mut app = crate::DesktopApp::new(None);
+    let expected = crate::figma_import_session::capture_output_state(std::path::Path::new(
+        "/tmp/figma-pending-output.op",
+    ))
+    .expect("missing parked path is a valid output snapshot");
+    app.file_dialogs.pending_figma_output =
+        Some(crate::figma_import_session::ImportOutputMode::ReplaceFixed { expected });
+    assert!(!app.begin_figma_import_async(PathBuf::from("/tmp/other-import.fig")));
+    assert_eq!(
+        app.file_dialogs.pending_figma_output,
+        Some(crate::figma_import_session::ImportOutputMode::ReplaceFixed { expected }),
+        "a second Figma import must not overwrite the parked output policy"
+    );
+}
+
+#[test]
+fn dont_save_close_drains_outstanding_saves_before_exit() {
+    let path = std::env::temp_dir().join(format!(
+        "op-dont-save-drain-{}-{}.op",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(path.clone());
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::No));
+    assert!(!app.confirm_close());
+    assert!(app.request_background_save());
+    assert!(app.save_session.is_active());
+    app.poll_file_dialog();
+    assert!(
+        !app.save_session.is_active(),
+        "Don't Save must drain outstanding saves before exit"
+    );
+    assert!(app.file_dialogs.exit_after_close_prompt);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn export_image_purpose_keeps_start_time_format_and_selection() {
+    let mut app = crate::DesktopApp::new(None);
+    *app.host.editor_state_mut() = op_editor_core::EditorState::sample();
+    let start_selection = app.host.editor_state().selection.clone();
+    let start_format = app.host.editor_state().editor_ui.export_format;
+    let start_scale = app.host.editor_state().editor_ui.export_scale;
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(PathBuf::from(
+            "/tmp/export-snapshot.png",
+        )));
+    assert_eq!(
+        app.try_start_picker_action(
+            op_editor_core::editor_ui_state::FileAction::ExportImageConfirm
+        ),
+        Some(op_host_services::doc_io::ActionOutcome::Noop)
+    );
+    app.host.editor_state_mut().editor_ui.export_format = op_editor_core::ExportFormat::Svg;
+    app.host.editor_state_mut().clear_selection();
+    match app.file_dialogs.active_purpose() {
+        Some(DialogPurpose::ExportImage { snapshot }) => {
+            assert_eq!(snapshot.format, start_format);
+            assert_eq!(snapshot.scale, start_scale);
+            assert_eq!(snapshot.selection, start_selection);
+        }
+        other => panic!("expected ExportImage snapshot, got {other:?}"),
+    }
+}
+
+#[test]
+fn relink_completion_writes_the_captured_node_after_selection_changes() {
+    let mut app = crate::DesktopApp::new(None);
+    let original = app
+        .host
+        .editor_state_mut()
+        .insert_image_node_at_viewport("Original", "assets/original.png")
+        .expect("original image");
+    let other = app
+        .host
+        .editor_state_mut()
+        .insert_image_node_at_viewport("Other", "assets/other.png")
+        .expect("other image");
+    app.host
+        .editor_state_mut()
+        .set_single_selection(original.clone());
+    let tmp_path = std::env::temp_dir().join(format!(
+        "op-relink-captured-{}-{}.png",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    std::fs::write(&tmp_path, b"not a real png, just bytes to embed").expect("write temp file");
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(tmp_path.clone()));
+    assert_eq!(
+        app.try_start_picker_action(op_editor_core::editor_ui_state::FileAction::RelinkImage),
+        Some(op_host_services::doc_io::ActionOutcome::Noop)
+    );
+    app.host
+        .editor_state_mut()
+        .set_single_selection(other.clone());
+    app.poll_file_dialog();
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let original_node =
+        op_editor_core::walkers::find_node(app.host.editor_state().active_children(), &original)
+            .expect("original node");
+    let jian_ops_schema::node::PenNode::Image(original_image) = original_node else {
+        panic!("expected original image node");
+    };
+    assert!(
+        original_image.src.starts_with("data:image/png;base64,"),
+        "relink must rewrite the captured node, got {}",
+        original_image.src
+    );
+
+    let other_node =
+        op_editor_core::walkers::find_node(app.host.editor_state().active_children(), &other)
+            .expect("other node");
+    let jian_ops_schema::node::PenNode::Image(other_image) = other_node else {
+        panic!("expected other image node");
+    };
+    assert_eq!(other_image.src.as_str(), "assets/other.png");
+}
+
+#[test]
+fn cancelled_legacy_replace_clears_parked_upgrade() {
+    let mut app = crate::DesktopApp::new(None);
+    app.bind_dialog_context();
+    let parked_path = PathBuf::from("/tmp/legacy-upgrade-cancel-replace.op");
+    app.file_dialogs.pending_legacy_open = Some(crate::file_dialog::PendingLegacyOpen {
+        state: op_editor_core::EditorState::new(),
+        source_path: parked_path.clone(),
+        report: op_host_services::doc_io::DocumentLoadReport::default(),
+        loaded_source_state: crate::figma_import_session::capture_output_state(&parked_path)
+            .expect("missing parked path is a valid output snapshot"),
+        open_in_normal_mode: false,
+        outgoing_identity: app.live_document_identity(),
+        outgoing_revision: app.host.editor_state().document_revision(),
+    });
+    app.file_dialogs.pending_legacy_choice = Some(Some(crate::message_dialog::Choice::Yes));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
+    assert!(!crate::persistence_replace_guard::confirm_replace_for_app(
+        &mut app,
+        ReplaceFollowUp::LegacyUpgrade,
+    ));
+    app.poll_file_dialog();
+    assert!(app.file_dialogs.pending_legacy_open.is_none());
+    assert!(app.file_dialogs.pending_legacy_choice.is_none());
+}
+
+fn unwritable_op_path(tag: &str) -> PathBuf {
+    PathBuf::from(format!(
+        "/op-studio-missing-dir-{tag}-{}/blocked.op",
+        std::process::id()
+    ))
+}
+
+#[test]
+fn dont_save_replace_drain_failure_clears_parked_replace_state() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/dont-save-replace-drain.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.pending_figma_path = Some(PathBuf::from("/tmp/parked.fig"));
+    app.file_dialogs.pending_figma_output =
+        Some(crate::figma_import_session::ImportOutputMode::CreateFixed);
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::No));
+    assert!(!crate::persistence_replace_guard::confirm_replace_for_app(
+        &mut app,
+        ReplaceFollowUp::FigmaImport(PathBuf::from("/tmp/parked.fig")),
+    ));
+    assert_eq!(
+        app.save_session.enqueue(
+            app.host.editor_state(),
+            app.host.document_epoch(),
+            unwritable_op_path("replace"),
+            false,
+            None,
+        ),
+        crate::save_session::EnqueueOutcome::Started
+    );
+    app.poll_file_dialog();
+    assert!(
+        app.file_dialogs.pending_figma_path.is_none(),
+        "failed Don't Save drain must clear parked Figma path"
+    );
+    assert!(app.file_dialogs.pending_figma_output.is_none());
+    assert!(app.current_figma_import.is_none());
+}
+
+#[test]
+fn dont_save_reload_drain_failure_restores_merge_resolve() {
+    let mut app = crate::DesktopApp::new(None);
+    app.current_path = Some(PathBuf::from("/tmp/dont-save-reload-drain.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.pending_merge_resolve = Some(op_editor_core::MergeResolveState {
+        branch: "feature".into(),
+        files: Vec::new(),
+    });
+    app.file_dialogs
+        .set_test_choice(Some(crate::message_dialog::Choice::No));
+    assert!(!app.confirm_document_reload(crate::git_host::GitReloadFollowUp::ApplyMergeResolution));
+    assert_eq!(
+        app.save_session.enqueue(
+            app.host.editor_state(),
+            app.host.document_epoch(),
+            unwritable_op_path("reload"),
+            false,
+            None,
+        ),
+        crate::save_session::EnqueueOutcome::Started
+    );
+    app.poll_file_dialog();
+    assert!(app.file_dialogs.pending_merge_resolve.is_none());
+    assert_eq!(
+        app.host
+            .editor_state()
+            .editor_ui
+            .git_panel
+            .merge_resolve
+            .as_ref()
+            .map(|state| state.branch.as_str()),
+        Some("feature"),
+        "failed Don't Save drain must restore the parked merge resolution"
+    );
+}
+
+#[test]
+fn export_image_completion_restores_live_format_and_selection() {
+    let mut app = crate::DesktopApp::new(None);
+    *app.host.editor_state_mut() = op_editor_core::EditorState::sample();
+    let export_path = std::env::temp_dir().join(format!(
+        "op-export-restore-{}-{}.png",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(export_path.clone()));
+    assert_eq!(
+        app.try_start_picker_action(
+            op_editor_core::editor_ui_state::FileAction::ExportImageConfirm
+        ),
+        Some(op_host_services::doc_io::ActionOutcome::Noop)
+    );
+    app.host.editor_state_mut().editor_ui.export_format = op_editor_core::ExportFormat::Svg;
+    app.host.editor_state_mut().editor_ui.export_scale = 1.0;
+    app.host.editor_state_mut().clear_selection();
+    app.poll_file_dialog();
+    assert_eq!(
+        app.host.editor_state().editor_ui.export_format,
+        op_editor_core::ExportFormat::Svg
+    );
+    assert_eq!(app.host.editor_state().editor_ui.export_scale, 1.0);
+    assert!(app.host.editor_state().selection.is_empty());
+    let _ = std::fs::remove_file(&export_path);
+}

@@ -130,6 +130,9 @@ impl crate::DesktopApp {
         {
             return true;
         }
+        if self.figma_import_is_busy() {
+            return false;
+        }
         match crate::figma_import_session::adjacent_output_needs_prompt(&path) {
             Ok(false) => {
                 self.file_dialogs.pending_figma_output =
@@ -230,6 +233,9 @@ impl crate::DesktopApp {
                 if self.prompt_has_newer_edits() && !self.confirm_close() {
                     return;
                 }
+                if self.save_session.is_active() && !self.finish_background_saves() {
+                    return;
+                }
                 self.file_dialogs.exit_after_close_prompt = true;
             }
             Some(Choice::Cancel) => {}
@@ -274,16 +280,34 @@ impl crate::DesktopApp {
                 {
                     return;
                 }
+                if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
+                    self.clear_pending_import_replace();
+                    return;
+                }
                 self.apply_replace_follow_up(follow_up);
             }
             Some(Choice::Cancel) => self.clear_pending_import_replace(),
         }
     }
 
+    fn figma_import_is_busy(&self) -> bool {
+        // `pending_save_as_after` while Figma is parked is already covered by
+        // the pending path/output slots kept for that Save As continuation.
+        self.file_dialogs.is_pending()
+            || self.file_dialogs.pending_figma_path.is_some()
+            || self.file_dialogs.pending_figma_output.is_some()
+            || matches!(
+                self.pending_replace_after_save,
+                Some(ReplaceFollowUp::FigmaImport(_))
+            )
+    }
+
     fn clear_pending_import_replace(&mut self) {
         self.file_dialogs.pending_figma_path = None;
         self.file_dialogs.pending_figma_output = None;
         self.file_dialogs.pending_html_path = None;
+        self.file_dialogs.pending_legacy_open = None;
+        self.file_dialogs.pending_legacy_choice = None;
     }
 
     fn finish_confirm_reload(
@@ -314,6 +338,15 @@ impl crate::DesktopApp {
             Some(Choice::No) => {
                 if self.prompt_has_newer_edits() && !self.confirm_document_reload(follow_up.clone())
                 {
+                    return;
+                }
+                if self.save_session.is_active() && !self.finish_background_saves() {
+                    if matches!(
+                        follow_up,
+                        crate::git_host::GitReloadFollowUp::ApplyMergeResolution
+                    ) {
+                        self.restore_pending_merge_resolve();
+                    }
                     return;
                 }
                 self.resume_confirmed_git_reload(follow_up);

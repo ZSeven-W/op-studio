@@ -86,13 +86,7 @@ impl DesktopApp {
                             ) != base
                         })
                         .unwrap_or(false);
-                    if !edited_during_pull
-                        || self.confirm_document_reload(
-                            crate::git_host::GitReloadFollowUp::PostPullReload,
-                        )
-                    {
-                        self.reload_tracked_document();
-                    }
+                    self.request_post_pull_reload(edited_during_pull);
                 }
             }
             Err(err) => {
@@ -101,6 +95,25 @@ impl DesktopApp {
         }
         self.refresh_git_panel();
         true
+    }
+
+    /// Reload after a pull, parking the request when the dialog host cannot
+    /// start the unsaved-changes prompt yet.
+    pub(crate) fn request_post_pull_reload(&mut self, edited_during_pull: bool) {
+        if !edited_during_pull {
+            self.file_dialogs.pending_post_pull_reload = None;
+            self.reload_tracked_document();
+            return;
+        }
+        if self.confirm_document_reload(crate::git_host::GitReloadFollowUp::PostPullReload) {
+            self.file_dialogs.pending_post_pull_reload = None;
+            self.reload_tracked_document();
+            return;
+        }
+        if self.reload_prompt_is_pending() {
+            return;
+        }
+        self.file_dialogs.pending_post_pull_reload = Some(self.live_document_identity());
     }
 
     /// Drain a finished background `git push` into the Git panel.

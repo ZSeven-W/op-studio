@@ -146,7 +146,8 @@ impl crate::DesktopApp {
         };
         let default_name = persistence::export_dialog_default_name(self.host.editor_state());
         let request = self.export_save_request(filter_label, filter_exts, &default_name);
-        let _ = self.start_dialog(request, DialogPurpose::ExportImage);
+        let snapshot = crate::file_dialog::ExportImageSnapshot::capture(self.host.editor_state());
+        let _ = self.start_dialog(request, DialogPurpose::ExportImage { snapshot });
     }
 
     fn start_export_motion(&mut self) {
@@ -170,7 +171,9 @@ impl crate::DesktopApp {
 
     fn start_export_deck_pdf(&mut self) {
         let request = self.export_save_request("PDF", &["pdf"], "openpencil-slides.pdf");
-        let _ = self.start_dialog(request, DialogPurpose::ExportDeckPdfSelection);
+        let boards =
+            op_editor_core::preview_slideshow::selected_page_boards(self.host.editor_state());
+        let _ = self.start_dialog(request, DialogPurpose::ExportDeckPdfSelection { boards });
     }
 
     pub(crate) fn start_pick_file(

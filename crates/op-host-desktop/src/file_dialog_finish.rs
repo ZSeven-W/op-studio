@@ -3,6 +3,8 @@
 
 #[path = "file_dialog_finish_message.rs"]
 mod file_dialog_finish_message;
+#[path = "file_dialog_finish_poll.rs"]
+mod file_dialog_finish_poll;
 #[path = "file_dialog_start.rs"]
 mod file_dialog_start;
 
@@ -14,56 +16,6 @@ use crate::persistence_replace_guard::ReplaceFollowUp;
 use winit::event_loop::ActiveEventLoop;
 
 impl crate::DesktopApp {
-    pub(crate) fn poll_file_dialog(&mut self) {
-        self.bind_dialog_context();
-        let Some((purpose, result)) = self.file_dialogs.poll() else {
-            return;
-        };
-        let completed_identity = self
-            .file_dialogs
-            .completed_identity()
-            .unwrap_or_else(|| self.live_document_identity());
-        if purpose.document_bound() && completed_identity != self.live_document_identity() {
-            if let DialogPurpose::SaveAs { after } = purpose {
-                // Identity changed: clear Save As follow-up, but do not
-                // restore merge UI onto the replacement document.
-                self.clear_save_as_follow_up_for_identity(after, false);
-            }
-            self.show_queued_alert_if_idle();
-            return;
-        }
-        if purpose.mutates_document() {
-            let edit = self.collab_runtime.open_background_edit(&mut self.host);
-            if edit == op_collab_host::BackgroundEdit::Busy {
-                self.file_dialogs
-                    .restore_completed(purpose, result, completed_identity);
-                return;
-            }
-            self.apply_dialog_completion(purpose, result);
-            if !self
-                .collab_runtime
-                .close_background_edit(edit, &mut self.host)
-            {
-                self.redraw_dirty = true;
-            }
-        } else {
-            self.apply_dialog_completion(purpose, result);
-        }
-        self.show_queued_alert_if_idle();
-        self.request_redraw(true);
-    }
-
-    fn show_queued_alert_if_idle(&mut self) {
-        if self.file_dialogs.is_pending() {
-            return;
-        }
-        let Some(alert) = self.file_dialogs.take_queued_alert() else {
-            return;
-        };
-        self.bind_dialog_context();
-        crate::message_dialog::alert(&alert.title, &alert.body, alert.level);
-    }
-
     fn apply_dialog_completion(&mut self, purpose: DialogPurpose, result: DialogResult) {
         match purpose {
             DialogPurpose::ConfirmClose
@@ -77,13 +29,15 @@ impl crate::DesktopApp {
             DialogPurpose::ImportHtml => self.finish_import_html(result),
             DialogPurpose::ImportFigma => self.finish_import_figma(result),
             DialogPurpose::SaveAs { after } => self.finish_save_as(after, result),
-            DialogPurpose::ExportImage => persistence::finish_export_image(&mut self.host, result),
+            DialogPurpose::ExportImage { snapshot } => {
+                persistence::finish_export_image(&mut self.host, &snapshot, result);
+            }
             DialogPurpose::ExportGlb => persistence::finish_export_glb(&mut self.host, result),
             DialogPurpose::ExportMotion { request } => {
                 persistence::finish_export_motion(&mut self.host, request, result);
             }
-            DialogPurpose::ExportDeckPdfSelection => {
-                persistence::finish_export_deck_pdf(&mut self.host, result);
+            DialogPurpose::ExportDeckPdfSelection { boards } => {
+                persistence::finish_export_deck_pdf(&mut self.host, &boards, result);
             }
             DialogPurpose::ExportAllFrames => {
                 crate::persistence_export_batch::finish_export_all_frames(&mut self.host, result);
@@ -107,11 +61,16 @@ impl crate::DesktopApp {
             DialogPurpose::ImportImageOrSvg => {
                 crate::persistence_image::finish_import_image_or_svg(&mut self.host, result);
             }
-            DialogPurpose::PickFillImage => {
-                crate::persistence_image::finish_pick_fill_image(&mut self.host, result);
+            DialogPurpose::PickFillImage { page, node } => {
+                crate::persistence_image::finish_pick_fill_image(
+                    &mut self.host,
+                    &page,
+                    &node,
+                    result,
+                );
             }
-            DialogPurpose::RelinkImage => {
-                crate::persistence_image::finish_relink_image(&mut self.host, result);
+            DialogPurpose::RelinkImage { page, node } => {
+                crate::persistence_image::finish_relink_image(&mut self.host, &page, &node, result);
             }
             DialogPurpose::ImportFont => {
                 crate::font_import_host::finish_import_font(&mut self.host, result);
@@ -328,6 +287,8 @@ impl crate::DesktopApp {
             self.file_dialogs.pending_figma_path = None;
             self.file_dialogs.pending_figma_output = None;
             self.file_dialogs.pending_html_path = None;
+            self.file_dialogs.pending_legacy_open = None;
+            self.file_dialogs.pending_legacy_choice = None;
         }
         if after == SaveAsAfter::ReloadGit {
             self.pending_git_reload_follow_up = None;

@@ -620,15 +620,42 @@ pub(crate) fn finish_export_glb(
 
 pub(crate) fn finish_export_image(
     host: &mut WidgetHostNative,
+    snapshot: &crate::file_dialog::ExportImageSnapshot,
     result: crate::file_dialog::DialogResult,
 ) {
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
-    let export_result = export_editor_state_to_path(host.editor_state(), &path);
-    if let Err(e) = export_result {
-        eprintln!("[export-image] {e}");
-        show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
+    let live_format = host.editor_state().editor_ui.export_format;
+    let live_scale = host.editor_state().editor_ui.export_scale;
+    let live_page = host.editor_state().ui.active_page_index;
+    let live_selection = host.editor_state().selection.clone();
+    if let Some(index) = snapshot.page.resolve_index(host.editor_state()) {
+        let _ = host.editor_state_mut().set_active_page(index);
+    }
+    {
+        let state = host.editor_state_mut();
+        state.editor_ui.export_format = snapshot.format;
+        state.editor_ui.export_scale = snapshot.scale;
+        state.selection = snapshot.selection.clone();
+    }
+    let export_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        export_editor_state_to_path(host.editor_state(), &path)
+    }));
+    {
+        let state = host.editor_state_mut();
+        let _ = state.set_active_page(live_page);
+        state.editor_ui.export_format = live_format;
+        state.editor_ui.export_scale = live_scale;
+        state.selection = live_selection;
+    }
+    match export_result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            eprintln!("[export-image] {e}");
+            show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
     }
 }
 
@@ -650,14 +677,14 @@ pub(crate) fn finish_export_motion(
 
 pub(crate) fn finish_export_deck_pdf(
     host: &mut WidgetHostNative,
+    boards: &[String],
     result: crate::file_dialog::DialogResult,
 ) {
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
-    let boards = op_editor_core::preview_slideshow::selected_page_boards(host.editor_state());
     let export_result =
-        op_host_services::export_pdf::export_deck_pdf_boards(host.editor_state(), &path, &boards);
+        op_host_services::export_pdf::export_deck_pdf_boards(host.editor_state(), &path, boards);
     if let Err(e) = export_result {
         eprintln!("[export-deck-pdf-selection] {e}");
         show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());

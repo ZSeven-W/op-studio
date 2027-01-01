@@ -45,19 +45,29 @@ pub(crate) enum DialogPurpose {
     SaveAs {
         after: SaveAsAfter,
     },
-    ExportImage,
+    ExportImage {
+        snapshot: ExportImageSnapshot,
+    },
     ExportGlb,
     ExportMotion {
         request: op_editor_core::motion_export::MotionExportRequest,
     },
-    ExportDeckPdfSelection,
+    ExportDeckPdfSelection {
+        boards: Vec<String>,
+    },
     ExportAllFrames,
     ExportSlideshowHtml,
     ExportPptx,
     Share,
     ImportImageOrSvg,
-    PickFillImage,
-    RelinkImage,
+    PickFillImage {
+        page: CapturedPage,
+        node: op_editor_core::NodeId,
+    },
+    RelinkImage {
+        page: CapturedPage,
+        node: op_editor_core::NodeId,
+    },
     ImportFont,
     ImportMissingFont {
         row: usize,
@@ -115,8 +125,8 @@ impl DialogPurpose {
         matches!(
             self,
             Self::ImportImageOrSvg
-                | Self::PickFillImage
-                | Self::RelinkImage
+                | Self::PickFillImage { .. }
+                | Self::RelinkImage { .. }
                 | Self::ImportCadDxf
                 | Self::ImportThemePreset
                 | Self::ImportDesignMd
@@ -143,6 +153,62 @@ enum PendingWork {
 pub(crate) struct DocumentIdentity {
     pub epoch: u64,
     pub generation: u64,
+}
+
+/// Active page captured when a picker starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CapturedPage {
+    pub index: usize,
+    pub id: Option<String>,
+}
+
+impl CapturedPage {
+    pub(crate) fn capture(state: &op_editor_core::EditorState) -> Self {
+        let index = state.ui.active_page_index;
+        let id = state
+            .doc
+            .pages
+            .as_ref()
+            .and_then(|pages| pages.get(index.min(pages.len().saturating_sub(1))))
+            .map(|page| page.id.clone());
+        Self { index, id }
+    }
+
+    pub(crate) fn resolve_index(&self, state: &op_editor_core::EditorState) -> Option<usize> {
+        match state.doc.pages.as_ref() {
+            Some(pages) if !pages.is_empty() => {
+                if let Some(id) = self.id.as_ref() {
+                    pages.iter().position(|page| page.id == *id)
+                } else if self.index < pages.len() {
+                    Some(self.index)
+                } else {
+                    None
+                }
+            }
+            _ if self.index == 0 => Some(0),
+            _ => None,
+        }
+    }
+}
+
+/// Export format, scale, page, and selection captured when the image picker starts.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ExportImageSnapshot {
+    pub format: op_editor_core::ExportFormat,
+    pub scale: f32,
+    pub page: CapturedPage,
+    pub selection: op_editor_core::SelectionState,
+}
+
+impl ExportImageSnapshot {
+    pub(crate) fn capture(state: &op_editor_core::EditorState) -> Self {
+        Self {
+            format: state.editor_ui.export_format,
+            scale: state.editor_ui.export_scale,
+            page: CapturedPage::capture(state),
+            selection: state.selection.clone(),
+        }
+    }
 }
 
 struct PendingDialog {
@@ -187,6 +253,7 @@ pub(crate) struct FileDialogHost {
     pub(crate) save_as_identity: Option<DocumentIdentity>,
     pub(crate) queued_alerts: Vec<QueuedAlert>,
     pub(crate) pending_legacy_choice: Option<Option<crate::message_dialog::Choice>>,
+    pub(crate) pending_post_pull_reload: Option<DocumentIdentity>,
     #[cfg(test)]
     test_result: Option<DialogResult>,
     #[cfg(test)]
@@ -219,6 +286,7 @@ impl FileDialogHost {
             save_as_identity: None,
             queued_alerts: Vec::new(),
             pending_legacy_choice: None,
+            pending_post_pull_reload: None,
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
@@ -578,179 +646,5 @@ impl FileDialogHost {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Mutex;
-    use std::task::Waker;
-
-    fn sample_request() -> DialogRequest {
-        DialogRequest {
-            kind: DialogKind::PickFile,
-            title: None,
-            filters: Vec::new(),
-            file_name: None,
-        }
-    }
-
-    struct ManualFuture {
-        ready: Arc<AtomicBool>,
-        result: DialogResult,
-        registered: Arc<Mutex<Option<Waker>>>,
-    }
-
-    impl Future for ManualFuture {
-        type Output = DialogResult;
-
-        fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-            if self.ready.load(Ordering::SeqCst) {
-                Poll::Ready(self.result.clone())
-            } else {
-                *self.registered.lock().expect("waker slot") = Some(cx.waker().clone());
-                Poll::Pending
-            }
-        }
-    }
-
-    #[test]
-    fn start_without_window_or_test_result_returns_false_and_is_not_pending() {
-        let mut host = FileDialogHost::new();
-        assert!(!host.start(None, sample_request(), DialogPurpose::OpenDocument));
-        assert!(!host.is_pending());
-    }
-
-    #[test]
-    fn second_start_while_pending_returns_false() {
-        let mut host = FileDialogHost::new();
-        host.set_test_result(DialogResult::Cancelled);
-        assert!(host.start(None, sample_request(), DialogPurpose::OpenDocument));
-        assert!(host.is_pending());
-        assert!(!host.start(None, sample_request(), DialogPurpose::ImportHtml));
-        assert!(host.is_pending());
-    }
-
-    #[test]
-    fn test_result_completes_on_the_next_poll() {
-        let mut host = FileDialogHost::new();
-        let path = PathBuf::from("/tmp/dialog-fixture.op");
-        host.set_test_result(DialogResult::Path(path.clone()));
-        assert!(host.start(None, sample_request(), DialogPurpose::OpenDocument));
-        assert_eq!(
-            host.poll(),
-            Some((DialogPurpose::OpenDocument, DialogResult::Path(path)))
-        );
-        assert!(!host.is_pending());
-        assert_eq!(host.poll(), None);
-    }
-
-    #[test]
-    fn stored_completed_test_result_still_completes_on_the_next_poll() {
-        let mut host = FileDialogHost::new();
-        host.set_test_result(DialogResult::Cancelled);
-        assert!(host.start(None, sample_request(), DialogPurpose::ImportHtml));
-        assert!(host.is_pending());
-        assert_eq!(
-            host.poll(),
-            Some((DialogPurpose::ImportHtml, DialogResult::Cancelled))
-        );
-    }
-
-    #[test]
-    fn pending_future_registers_dialog_ready_waker_and_completes_after_wake() {
-        let mut host = FileDialogHost::new();
-        let ready = Arc::new(AtomicBool::new(false));
-        let registered = Arc::new(Mutex::new(None));
-        host.set_test_pending(
-            DialogPurpose::OpenDocument,
-            Box::pin(ManualFuture {
-                ready: ready.clone(),
-                result: DialogResult::Cancelled,
-                registered: registered.clone(),
-            }),
-        );
-        assert!(host.is_pending());
-        assert_eq!(host.poll(), None);
-        let waker = registered
-            .lock()
-            .expect("waker slot")
-            .clone()
-            .expect("future registered a waker");
-        assert!(!waker.will_wake(Waker::noop()));
-        ready.store(true, Ordering::SeqCst);
-        waker.wake();
-        assert_eq!(
-            host.poll(),
-            Some((DialogPurpose::OpenDocument, DialogResult::Cancelled))
-        );
-        assert!(!host.is_pending());
-    }
-
-    #[test]
-    fn test_choice_and_alert_complete_without_native_dialogs() {
-        let mut host = FileDialogHost::new();
-        host.set_test_choice(Some(crate::message_dialog::Choice::No));
-        assert!(host.start_message(
-            None,
-            DialogPurpose::ConfirmClose,
-            crate::message_dialog::message_dialog_async::MessageRequest {
-                title: "t".into(),
-                body: "b".into(),
-                level: rfd::MessageLevel::Warning,
-                buttons: None,
-                alert: false,
-            },
-        ));
-        assert_eq!(
-            host.poll(),
-            Some((
-                DialogPurpose::ConfirmClose,
-                DialogResult::Message(Some(crate::message_dialog::Choice::No))
-            ))
-        );
-
-        host.set_test_alert(true);
-        assert!(host.start_message(
-            None,
-            DialogPurpose::Alert,
-            crate::message_dialog::message_dialog_async::MessageRequest {
-                title: "t".into(),
-                body: "b".into(),
-                level: rfd::MessageLevel::Info,
-                buttons: None,
-                alert: true,
-            },
-        ));
-        assert_eq!(
-            host.poll(),
-            Some((
-                DialogPurpose::Alert,
-                DialogResult::AlertDone { displayed: true }
-            ))
-        );
-    }
-
-    #[test]
-    fn immediate_ready_future_is_kept_for_the_next_poll() {
-        let mut host = FileDialogHost::new();
-        host.set_test_pending(
-            DialogPurpose::SaveAs {
-                after: SaveAsAfter::Stay,
-            },
-            Box::pin(ManualFuture {
-                ready: Arc::new(AtomicBool::new(true)),
-                result: DialogResult::Path(PathBuf::from("/tmp/save.op")),
-                registered: Arc::new(Mutex::new(None)),
-            }),
-        );
-        assert!(host.is_pending());
-        assert_eq!(
-            host.poll(),
-            Some((
-                DialogPurpose::SaveAs {
-                    after: SaveAsAfter::Stay
-                },
-                DialogResult::Path(PathBuf::from("/tmp/save.op"))
-            ))
-        );
-    }
-}
+#[path = "file_dialog_tests.rs"]
+mod tests;

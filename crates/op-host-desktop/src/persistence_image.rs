@@ -56,11 +56,25 @@ pub(crate) fn start_import_image_or_svg(app: &mut crate::DesktopApp) {
 }
 
 pub(crate) fn start_pick_fill_image(app: &mut crate::DesktopApp) {
-    start_image_pick(app, crate::file_dialog::DialogPurpose::PickFillImage);
+    let state = app.host.editor_state();
+    start_image_pick(
+        app,
+        crate::file_dialog::DialogPurpose::PickFillImage {
+            page: crate::file_dialog::CapturedPage::capture(state),
+            node: state.selection.anchor.clone(),
+        },
+    );
 }
 
 pub(crate) fn start_relink_image(app: &mut crate::DesktopApp) {
-    start_image_pick(app, crate::file_dialog::DialogPurpose::RelinkImage);
+    let state = app.host.editor_state();
+    start_image_pick(
+        app,
+        crate::file_dialog::DialogPurpose::RelinkImage {
+            page: crate::file_dialog::CapturedPage::capture(state),
+            node: state.selection.anchor.clone(),
+        },
+    );
 }
 
 /// Read `path` and encode it as a `data:` URL so the canvas painter +
@@ -174,15 +188,22 @@ pub fn finish_import_image_or_svg(
 /// image into the selected node's first `PenFill` as `Image { url }`.
 pub fn finish_pick_fill_image(
     host: &mut WidgetHostNative,
+    page: &crate::file_dialog::CapturedPage,
+    node: &op_editor_core::NodeId,
     result: crate::file_dialog::DialogResult,
 ) {
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
-    apply_pick_fill_image(host, &path);
+    apply_pick_fill_image(host, page, node, &path);
 }
 
-fn apply_pick_fill_image(host: &mut WidgetHostNative, path: &Path) {
+fn apply_pick_fill_image(
+    host: &mut WidgetHostNative,
+    page: &crate::file_dialog::CapturedPage,
+    node: &op_editor_core::NodeId,
+    path: &Path,
+) {
     if !allow_external_asset_import(host) {
         return;
     }
@@ -193,17 +214,21 @@ fn apply_pick_fill_image(host: &mut WidgetHostNative, path: &Path) {
             return;
         }
     };
-    if host
-        .editor_state_mut()
-        .set_selected_fill_image_url_with_original_size(&embedded.url, embedded.original_size)
-    {
-        // `set_selected_fill_image_url` writes fill content without touching
-        // the command/history path, so bump the revision (layer-panel cache +
-        // save-dirty tracking key on `document_revision()`). The sibling
-        // relink handler above bumps via `commit_history()`.
-        host.editor_state_mut().mark_document_changed();
-    }
-    host.mark_editor_state_dirty();
+    with_captured_page(host, page, |host| {
+        if host.editor_state_mut().set_node_fill_image_url(
+            node,
+            &embedded.url,
+            embedded.original_size,
+            None,
+        ) {
+            // `set_node_fill_image_url` writes fill content without touching
+            // the command/history path, so bump the revision (layer-panel cache +
+            // save-dirty tracking key on `document_revision()`). The sibling
+            // relink handler above bumps via `commit_history()`.
+            host.editor_state_mut().mark_document_changed();
+        }
+        host.mark_editor_state_dirty();
+    });
 }
 
 /// Handle the image-section warning row's Relink button: pop the
@@ -221,17 +246,30 @@ fn apply_pick_fill_image(host: &mut WidgetHostNative, path: &Path) {
 /// their machine doesn't have that path either. Embedding closes that
 /// gap (shared-.op portability audit, 2026-07-18): the fixed reference
 /// is real content, not another local pointer.
-pub fn finish_relink_image(host: &mut WidgetHostNative, result: crate::file_dialog::DialogResult) {
+pub fn finish_relink_image(
+    host: &mut WidgetHostNative,
+    page: &crate::file_dialog::CapturedPage,
+    node: &op_editor_core::NodeId,
+    result: crate::file_dialog::DialogResult,
+) {
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
-    apply_relink(host, &path);
+    apply_relink(host, page, node, &path);
 }
 
 /// Core of [`handle_relink_image`], factored out so the embed-then-write
 /// behavior is testable without a real file-picker dialog.
-fn apply_relink(host: &mut WidgetHostNative, path: &Path) {
+fn apply_relink(
+    host: &mut WidgetHostNative,
+    page: &crate::file_dialog::CapturedPage,
+    node: &op_editor_core::NodeId,
+    path: &Path,
+) {
     if !allow_external_asset_import(host) {
+        return;
+    }
+    if !node.is_real() {
         return;
     }
     let embedded = match read_as_data_url(path) {
@@ -241,21 +279,43 @@ fn apply_relink(host: &mut WidgetHostNative, path: &Path) {
             return;
         }
     };
-    let state = host.editor_state_mut();
-    let id = state.selection.anchor.clone();
-    if !id.is_real() {
+    with_captured_page(host, page, |host| {
+        let state = host.editor_state_mut();
+        if op_editor_core::walkers::find_node(state.active_children(), node).is_none() {
+            return;
+        }
+        state.commit_history();
+        if let Some(jian_ops_schema::node::PenNode::Image(image)) =
+            op_editor_core::walkers::find_node_mut(state.active_children_mut(), node)
+        {
+            image.src = embedded.url.into();
+        }
+        // Drop the stale asset check so the warning row clears on the
+        // next pump (it re-probes the new src).
+        state.editor_ui.image_panel.asset_check = None;
+        host.mark_editor_state_dirty();
+    });
+}
+
+fn with_captured_page(
+    host: &mut WidgetHostNative,
+    page: &crate::file_dialog::CapturedPage,
+    apply: impl FnOnce(&mut WidgetHostNative),
+) {
+    let Some(index) = page.resolve_index(host.editor_state()) else {
+        return;
+    };
+    let live_page = host.editor_state().ui.active_page_index;
+    let live_selection = host.editor_state().selection.clone();
+    if live_page != index && !host.editor_state_mut().set_active_page(index) {
         return;
     }
-    state.commit_history();
-    if let Some(jian_ops_schema::node::PenNode::Image(image)) =
-        op_editor_core::walkers::find_node_mut(state.active_children_mut(), &id)
-    {
-        image.src = embedded.url.into();
+    apply(host);
+    if live_page != index {
+        let state = host.editor_state_mut();
+        let _ = state.set_active_page(live_page);
+        state.selection = live_selection;
     }
-    // Drop the stale asset check so the warning row clears on the
-    // next pump (it re-probes the new src).
-    state.editor_ui.image_panel.asset_check = None;
-    host.mark_editor_state_dirty();
 }
 
 fn allow_external_asset_import(host: &mut WidgetHostNative) -> bool {
@@ -288,7 +348,8 @@ mod relink_tests {
         let tmp_path =
             std::env::temp_dir().join(format!("op-relink-test-{}.png", std::process::id()));
         std::fs::write(&tmp_path, b"not a real png, just bytes to embed").expect("write temp file");
-        apply_relink(&mut host, &tmp_path);
+        let page = crate::file_dialog::CapturedPage::capture(host.editor_state());
+        apply_relink(&mut host, &page, &id, &tmp_path);
         let _ = std::fs::remove_file(&tmp_path);
 
         let node = op_editor_core::walkers::find_node(host.editor_state().active_children(), &id)
@@ -309,12 +370,14 @@ mod relink_tests {
     #[test]
     fn relink_leaves_src_untouched_when_the_file_cannot_be_read() {
         let mut host = WidgetHostNative::new();
-        host.editor_state_mut()
+        let id = host
+            .editor_state_mut()
             .insert_image_node_at_viewport("Photo", "assets/broken.png")
             .expect("image node inserted and selected");
 
         let missing_path = std::env::temp_dir().join("op-relink-test-does-not-exist.png");
-        apply_relink(&mut host, &missing_path);
+        let page = crate::file_dialog::CapturedPage::capture(host.editor_state());
+        apply_relink(&mut host, &page, &id, &missing_path);
 
         let node = host.editor_state().selected_node().expect("still selected");
         let jian_ops_schema::node::PenNode::Image(image) = node else {
@@ -349,7 +412,8 @@ mod relink_tests {
             .set_selected_image_fill_mode(ImageFillMode::Crop));
         host.editor_state_mut().editor_ui.image_crop_editing = Some(selected.clone());
 
-        apply_pick_fill_image(&mut host, &path);
+        let page = crate::file_dialog::CapturedPage::capture(host.editor_state());
+        apply_pick_fill_image(&mut host, &page, &selected, &path);
         let _ = std::fs::remove_file(&path);
 
         let summary = op_editor_core::fills::first_image_fill_summary(
