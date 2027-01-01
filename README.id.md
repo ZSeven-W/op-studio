@@ -167,7 +167,7 @@ scoop bucket add op-studio https://github.com/zseven-w/scoop-op-studio
 scoop install op-studio/op-studio
 ```
 
-**Unduh langsung untuk Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` (Linux)
+**Unduh langsung untuk Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux)
 
 Installer `.exe` Windows, kedua paket Scoop, dan installer CLI `install-op.ps1` memeriksa dan, bila perlu, memperbaiki runtime Visual C++ v14 yang disematkan dan ditandatangani Microsoft pada setiap instalasi atau pembaruan. Arsip `.zip` portabel Windows dan paket VSIX Windows tidak menjalankan installer sistem dengan hak elevasi; instal [Visual C++ Redistributable terbaru yang didukung](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) dari Microsoft sebelum memakai artefak tersebut secara langsung.
 

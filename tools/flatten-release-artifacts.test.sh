@@ -16,7 +16,8 @@ make_fixture() {
     printf 'desktop\n' > "$root/desktop/openpencil-desktop-linux-x86_64.tar.gz"
     for asset in OpenPencil-0.8.5-x64-win-setup.exe OpenPencil-0.8.5-arm64-win-setup.exe \
         openpencil-desktop-windows-x86_64.zip \
-        OpenPencil-0.8.5-arm64-mac.dmg OpenPencil-0.8.5-x64-linux.deb OpenPencil-0.8.5-x64-linux.AppImage; do
+        OpenPencil-0.8.5-arm64-mac.dmg OpenPencil-0.8.5-x64-linux.deb \
+        OpenPencil-0.8.5-x64-linux.rpm OpenPencil-0.8.5-x64-linux.AppImage; do
         printf 'desktop-%s\n' "$asset" > "$root/desktop/$asset"
     done
     printf 'cli\n' > "$root/cli/op-cli-linux-x86_64.tar.gz"
@@ -69,6 +70,10 @@ test ! -e "$temporary/release/internal-build.log"
 # Both Windows installers remain standalone release assets.
 test -f "$temporary/release/OpenPencil-0.8.5-x64-win-setup.exe"
 test -f "$temporary/release/OpenPencil-0.8.5-arm64-win-setup.exe"
+# The flattener skips unknown extensions, so assert every Linux package survives.
+for extension in deb rpm AppImage; do
+    test -f "$temporary/release/OpenPencil-0.8.5-x64-linux.$extension"
+done
 
 with_daemons=$temporary/with-daemons
 make_fixture "$with_daemons"

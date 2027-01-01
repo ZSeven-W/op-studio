@@ -167,7 +167,7 @@ scoop bucket add op-studio https://github.com/zseven-w/scoop-op-studio
 scoop install op-studio/op-studio
 ```
 
-**Descarga directa para Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` (Linux)
+**Descarga directa para Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux)
 
 El instalador `.exe` de Windows, ambos paquetes de Scoop y el instalador CLI `install-op.ps1` comprueban y, cuando hace falta, reparan el runtime Visual C++ v14 fijado y firmado por Microsoft en cada instalación o actualización. Los archivos portátiles `.zip` de Windows y los paquetes VSIX de Windows no ejecutan un instalador del sistema con elevación; instala el [Visual C++ Redistributable compatible más reciente](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) de Microsoft antes de usar esos artefactos directamente.
 
