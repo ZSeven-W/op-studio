@@ -504,36 +504,156 @@ mod tests {
         );
     }
 
-    #[test]
-    fn production_three_way_prompts_use_ask_three() {
-        let sources = [
-            ("app_state.rs", include_str!("app_state.rs")),
-            (
-                "persistence_replace_guard.rs",
-                include_str!("persistence_replace_guard.rs"),
-            ),
-            ("legacy_op_upgrade.rs", include_str!("legacy_op_upgrade.rs")),
-            (
-                "figma_import_session.rs",
-                include_str!("figma_import_session.rs"),
-            ),
-        ];
-        for (name, src) in sources {
-            assert!(
-                src.contains("ask_three"),
-                "{name} must call ask_three for three-way prompts"
-            );
-            assert!(
-                !src.contains("ask_yes_no_cancel"),
-                "{name} must not call ask_yes_no_cancel"
-            );
-        }
-        let update_prompt = include_str!("main.rs");
-        assert!(
-            update_prompt.contains("ask_yes_no("),
-            "update-available prompt stays a Yes/No question"
+    fn prompt_app(
+        reply: fn(&message_dialog_async::MessageRequest) -> MessageDialogResult,
+    ) -> crate::DesktopApp {
+        let mut app = crate::DesktopApp::new(None);
+        app.host.editor_state_mut().editor_ui.locale = op_editor_core::Locale::EnUs;
+        app.file_dialogs.set_test_rfd_reply(reply);
+        app
+    }
+
+    fn assert_actions(
+        request: &message_dialog_async::MessageRequest,
+        primary: &str,
+        secondary: &str,
+    ) {
+        let buttons = request.rfd_buttons();
+        let rfd::MessageButtons::YesNoCancelCustom(yes, no, cancel) = &buttons else {
+            panic!("expected three labeled actions, got {buttons:?}");
+        };
+        assert_eq!(
+            [yes.as_str(), no.as_str(), cancel.as_str()],
+            [primary, secondary, "Cancel"]
         );
-        let _ = DialogPurpose::Alert;
+    }
+
+    #[test]
+    fn close_prompt_dont_save_allows_exit_only_after_the_reply() {
+        let mut app = prompt_app(|request| {
+            assert_actions(request, "Save", "Don't Save");
+            MessageDialogResult::Custom("Don't Save".into())
+        });
+        app.host.editor_state_mut().mark_document_changed();
+        assert!(!app.confirm_close());
+        assert!(!app.take_exit_after_close_save());
+        app.poll_file_dialog();
+        assert!(app.take_exit_after_close_save());
+        assert!(app.current_path.is_none());
+    }
+
+    #[test]
+    fn new_prompt_save_opens_save_as_before_replacing_an_untitled_document() {
+        use crate::file_dialog::{DialogResult, SaveAsAfter};
+        let mut app = prompt_app(|request| {
+            assert_actions(request, "Save", "Don't Save");
+            MessageDialogResult::Custom("Save".into())
+        });
+        app.host.editor_state_mut().mark_document_changed();
+        let original = app.live_document_identity();
+        app.run_file_action(op_editor_core::editor_ui_state::FileAction::New);
+        app.file_dialogs.set_test_result(DialogResult::Cancelled);
+        app.poll_file_dialog();
+        assert_eq!(
+            app.file_dialogs.active_purpose(),
+            Some(&DialogPurpose::SaveAs {
+                after: SaveAsAfter::OpenDocument
+            })
+        );
+        app.poll_file_dialog();
+        assert_eq!(app.live_document_identity(), original);
+        assert!(app.document_is_dirty());
+    }
+
+    #[test]
+    fn git_reload_prompt_cancel_keeps_the_edited_document() {
+        let mut app = prompt_app(|request| {
+            assert_actions(request, "Save", "Don't Save");
+            MessageDialogResult::Custom("Cancel".into())
+        });
+        app.host.editor_state_mut().mark_document_changed();
+        let original = app.live_document_identity();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../op-editor-core/assets/scene_templates/coffee-order-app.op");
+        assert!(path.is_file());
+        app.bind_tracked_file(path.to_string_lossy().into_owned(), true);
+        assert!(app.reload_prompt_is_pending());
+        app.poll_file_dialog();
+        assert!(!app.file_dialogs.is_pending());
+        assert_eq!(app.live_document_identity(), original);
+        assert!(app.document_is_dirty());
+    }
+
+    #[test]
+    fn figma_prompt_keep_both_requests_a_numbered_copy() {
+        let mut app = prompt_app(|request| {
+            assert_actions(request, "Replace", "Keep Both");
+            MessageDialogResult::Custom("Keep Both".into())
+        });
+        app.host.editor_state_mut().mark_document_changed();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../op-editor-core/assets/scene_templates/coffee-order-app.fig");
+        assert!(path.with_extension("op").is_file());
+        app.begin_figma_import(path);
+        assert!(matches!(
+            app.file_dialogs.active_purpose(),
+            Some(DialogPurpose::FigmaOverwrite { .. })
+        ));
+        app.poll_file_dialog();
+        assert_eq!(
+            app.file_dialogs.pending_figma_output,
+            Some(crate::figma_import_session::ImportOutputMode::NumberedCopy)
+        );
+        assert!(matches!(
+            app.file_dialogs.active_purpose(),
+            Some(DialogPurpose::ConfirmReplace { .. })
+        ));
+    }
+
+    #[test]
+    fn upgrade_prompt_numbered_copy_selects_a_separate_file() {
+        use crate::legacy_op_upgrade::{
+            start_upgrade_prompt_with_locale, upgrade_decision_from_choice, UpgradeDecision,
+        };
+        let mut app = prompt_app(|request| {
+            assert_actions(request, "Replace", "Numbered Copy");
+            MessageDialogResult::Custom("Numbered Copy".into())
+        });
+        app.bind_dialog_context();
+        assert!(start_upgrade_prompt_with_locale(
+            op_editor_core::Locale::EnUs,
+            std::path::Path::new("Old.op")
+        ));
+        let Some((DialogPurpose::LegacyUpgrade, crate::file_dialog::DialogResult::Message(choice))) =
+            app.file_dialogs.poll()
+        else {
+            panic!("expected a legacy upgrade reply");
+        };
+        assert_eq!(
+            upgrade_decision_from_choice(choice),
+            UpgradeDecision::NumberedCopy
+        );
+    }
+
+    #[test]
+    fn update_prompt_offers_only_yes_and_no() {
+        let mut app = prompt_app(|request| {
+            assert!(matches!(request.level, MessageLevel::Info));
+            assert!(matches!(request.rfd_buttons(), rfd::MessageButtons::YesNo));
+            MessageDialogResult::No
+        });
+        app.host.editor_state_mut().editor_ui.update_status =
+            op_editor_core::UpdateStatus::Available {
+                version: "9.9.9".into(),
+            };
+        assert!(app.poll_update_probe());
+        assert!(matches!(
+            app.file_dialogs.poll(),
+            Some((
+                DialogPurpose::UpdateAvailable { .. },
+                crate::file_dialog::DialogResult::Message(Some(Choice::No))
+            ))
+        ));
     }
 
     #[test]

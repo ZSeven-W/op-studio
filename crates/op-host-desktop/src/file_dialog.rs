@@ -1,6 +1,7 @@
 //! Main-thread native file-dialog host. Creates a parented
 //! `rfd::AsyncFileDialog` and polls the stored future on the UI thread.
 
+use crate::message_dialog::message_dialog_async::MessageRequest;
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -238,6 +239,12 @@ pub(crate) struct QueuedAlert {
     pub level: rfd::MessageLevel,
 }
 
+#[cfg(test)]
+enum TestReply {
+    Choice(crate::message_dialog::Choice),
+    Rfd(fn(&MessageRequest) -> rfd::MessageDialogResult),
+}
+
 pub(crate) struct FileDialogHost {
     wake_proxy: Option<EventLoopProxy<crate::DesktopEvent>>,
     pending: Option<PendingDialog>,
@@ -274,7 +281,7 @@ pub(crate) struct FileDialogHost {
     #[cfg(test)]
     test_result: Option<DialogResult>,
     #[cfg(test)]
-    test_choice: Option<Option<crate::message_dialog::Choice>>,
+    test_reply: Option<TestReply>,
     #[cfg(test)]
     test_alert: Option<bool>,
 }
@@ -315,7 +322,7 @@ impl FileDialogHost {
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
-            test_choice: None,
+            test_reply: None,
             #[cfg(test)]
             test_alert: None,
         }
@@ -465,9 +472,9 @@ impl FileDialogHost {
     /// Start a parented async message dialog on the shared pending lock.
     pub(crate) fn start_message(
         &mut self,
-        window: Option<&Window>,
+        _window: Option<&Window>,
         purpose: DialogPurpose,
-        request: crate::message_dialog::message_dialog_async::MessageRequest,
+        request: MessageRequest,
     ) -> bool {
         if self.is_pending() {
             eprintln!("openpencil-desktop: file dialog ignored: already pending");
@@ -475,10 +482,6 @@ impl FileDialogHost {
         }
         #[cfg(test)]
         {
-            let _ = (window, request.level, request.alert);
-            if let Some(buttons) = request.buttons.as_ref() {
-                let _ = (&buttons.yes, &buttons.no, &buttons.cancel);
-            }
             if request.alert {
                 if let Some(displayed) = self.test_alert.take() {
                     self.pending_alert_text = Some((request.title, request.body));
@@ -493,15 +496,13 @@ impl FileDialogHost {
                 );
                 return false;
             }
-            if let Some(choice) = self.test_choice.take() {
-                self.completed = Some((purpose, DialogResult::Message(choice)));
-                self.completed_identity = Some(self.document_identity);
-                self.send_dialog_ready();
-                return true;
-            }
-            // Tests never open native alerts. Deliver None so the
-            // continuation applies today's fail-safe policy.
-            self.completed = Some((purpose, DialogResult::Message(None)));
+            let result = match self.test_reply.take() {
+                Some(TestReply::Rfd(reply)) => request.rfd_result(reply(&request)),
+                Some(TestReply::Choice(choice)) => DialogResult::Message(Some(choice)),
+                // An absent answer exercises the missing-backend policy.
+                None => DialogResult::Message(None),
+            };
+            self.completed = Some((purpose, result));
             self.completed_identity = Some(self.document_identity);
             self.send_dialog_ready();
             true
@@ -547,7 +548,7 @@ impl FileDialogHost {
                     return true;
                 }
             }
-            let Some(window) = window else {
+            let Some(window) = _window else {
                 eprintln!("openpencil-desktop: message dialog skipped: no window");
                 if let Some((title, body)) = self.pending_alert_text.take() {
                     crate::message_dialog::message_dialog_async::stderr_alert(&title, &body);
@@ -555,7 +556,7 @@ impl FileDialogHost {
                 return false;
             };
             let future =
-                crate::message_dialog::message_dialog_async::start_rfd_message(window, &request);
+                crate::message_dialog::message_dialog_async::start_rfd_message(window, request);
             self.pending = Some(PendingDialog {
                 purpose,
                 work: PendingWork::Future(future),
@@ -580,7 +581,15 @@ impl FileDialogHost {
 
     #[cfg(test)]
     pub(crate) fn set_test_choice(&mut self, choice: Option<crate::message_dialog::Choice>) {
-        self.test_choice = Some(choice);
+        self.test_reply = choice.map(TestReply::Choice);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_test_rfd_reply(
+        &mut self,
+        reply: fn(&MessageRequest) -> rfd::MessageDialogResult,
+    ) {
+        self.test_reply = Some(TestReply::Rfd(reply));
     }
 
     #[cfg(test)]

@@ -26,7 +26,10 @@ use winit::window::{Window, WindowId};
 impl ApplicationHandler<DesktopEvent> for DesktopApp {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
         self.bind_dialog_context();
-        self.file_dialogs.clear_native_poll_deferral();
+        // Casement sends Init before Resumed, while AppKit is still starting.
+        if !matches!(cause, StartCause::Init) {
+            self.file_dialogs.clear_native_poll_deferral();
+        }
         self.refresh_host_clock();
         // Live MCP requests must not wait for `RedrawRequested`. Window systems
         // may throttle redraws while a window is occluded or while a previous

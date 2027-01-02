@@ -109,19 +109,7 @@ pub(crate) fn prompt_output_mode(
     host: &WidgetHostNative,
     source_path: &Path,
 ) -> Option<ImportOutputMode> {
-    let locale = host.editor_state().editor_ui.locale;
-    match select_output_mode(source_path, |output_path| {
-        let name = output_path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_else(|| output_path.display().to_string());
-        let body = op_i18n::translate(locale, "figma.overwriteBody").replace("{{name}}", &name);
-        // Tests never open a native alert. Production starts the async
-        // overwrite prompt from `begin_figma_import`.
-        let _ = crate::message_dialog::ask_three;
-        let _ = (locale, body);
-        ExistingOutputDecision::NumberedCopy
-    }) {
+    match select_output_mode(source_path, |_| ExistingOutputDecision::NumberedCopy) {
         Ok(mode) => mode,
         Err(error) => {
             show_error_dialog_public(host, ErrorKind::Save, Some(source_path), &error.to_string());

@@ -168,7 +168,6 @@ impl DesktopApp {
     /// Unsaved-changes guard for documents handed in from outside the
     /// window (drop, second launch, Finder double-click).
     pub(crate) fn confirm_external_open(&mut self, path: &std::path::Path) -> ExternalOpen {
-        let _ = crate::message_dialog::ask_three;
         crate::persistence_replace_guard::confirm_external_open_for_app(self, path)
     }
 

@@ -2,12 +2,9 @@
 //! handler. macOS / Windows poll `rfd::AsyncMessageDialog`; Linux waits
 //! on zenity/kdialog on a worker and delivers `DialogReady`.
 
-#[cfg(not(test))]
 use crate::file_dialog::DialogResult;
-#[cfg(not(test))]
 use crate::message_dialog;
 use crate::message_dialog::ThreeButtons;
-#[cfg(not(test))]
 use rfd::MessageButtons;
 use rfd::MessageLevel;
 #[cfg(not(test))]
@@ -46,7 +43,6 @@ impl OwnedThreeButtons {
         }
     }
 
-    #[cfg(not(test))]
     fn as_labels(&self) -> ThreeButtons<'_> {
         ThreeButtons {
             yes: &self.yes,
@@ -56,40 +52,45 @@ impl OwnedThreeButtons {
     }
 }
 
-#[cfg(not(test))]
-pub(crate) fn start_rfd_message(
-    window: &Window,
-    request: &MessageRequest,
-) -> Pin<Box<dyn Future<Output = DialogResult>>> {
-    let mut dialog = rfd::AsyncMessageDialog::default()
-        .set_title(&request.title)
-        .set_description(&request.body)
-        .set_level(request.level);
-    dialog = if request.alert {
-        dialog.set_buttons(MessageButtons::Ok)
-    } else if let Some(labels) = request.buttons.as_ref() {
-        dialog.set_buttons(MessageButtons::YesNoCancelCustom(
-            labels.yes.clone(),
-            labels.no.clone(),
-            labels.cancel.clone(),
-        ))
-    } else {
-        dialog.set_buttons(MessageButtons::YesNo)
-    };
-    let dialog = dialog.set_parent(window);
-    let buttons = request.buttons.clone();
-    let alert = request.alert;
-    Box::pin(async move {
-        let result = rfd::AsyncMessageDialog::show(dialog).await;
-        if alert {
+impl MessageRequest {
+    pub(crate) fn rfd_buttons(&self) -> MessageButtons {
+        if self.alert {
+            MessageButtons::Ok
+        } else if let Some(labels) = &self.buttons {
+            MessageButtons::YesNoCancelCustom(
+                labels.yes.clone(),
+                labels.no.clone(),
+                labels.cancel.clone(),
+            )
+        } else {
+            MessageButtons::YesNo
+        }
+    }
+
+    pub(crate) fn rfd_result(&self, result: rfd::MessageDialogResult) -> DialogResult {
+        if self.alert {
             DialogResult::AlertDone { displayed: true }
         } else {
             DialogResult::Message(Some(message_dialog::choice_from_rfd_result(
                 result,
-                buttons.as_ref().map(OwnedThreeButtons::as_labels),
+                self.buttons.as_ref().map(OwnedThreeButtons::as_labels),
             )))
         }
-    })
+    }
+}
+
+#[cfg(not(test))]
+pub(crate) fn start_rfd_message(
+    window: &Window,
+    request: MessageRequest,
+) -> Pin<Box<dyn Future<Output = DialogResult>>> {
+    let dialog = rfd::AsyncMessageDialog::default()
+        .set_title(&request.title)
+        .set_description(&request.body)
+        .set_level(request.level)
+        .set_buttons(request.rfd_buttons())
+        .set_parent(window);
+    Box::pin(async move { request.rfd_result(dialog.show().await) })
 }
 
 #[cfg(all(target_os = "linux", not(test)))]
