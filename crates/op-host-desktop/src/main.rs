@@ -13,6 +13,7 @@
 mod a11y;
 mod acp_agent_probe_host;
 mod agent_connect_store;
+mod app_external_open;
 mod app_handler;
 mod app_poll;
 mod app_state;
@@ -378,10 +379,6 @@ struct DesktopApp {
     /// Cross-thread wake handle used by live MCP connection threads.
     mcp_wake_proxy: Option<EventLoopProxy<DesktopEvent>>,
     file_dialogs: Box<file_dialog::FileDialogHost>,
-    pending_close_after_save: bool,
-    pending_save_as_after: Option<file_dialog::SaveAsAfter>,
-    pending_replace_after_save: Option<persistence_replace_guard::ReplaceFollowUp>,
-    pending_git_reload_follow_up: Option<git_host::GitReloadFollowUp>,
     /// Collaboration session/editor actor. Sockets remain on bounded network
     /// workers; this field is touched only by the winit GUI thread.
     collab_runtime: collab_runtime::DesktopCollabRuntime,

@@ -64,10 +64,10 @@ fn untitled_close_save_cancel_clears_pending_close_and_keeps_running() {
     let mut app = dirty_untitled_app();
     app.file_dialogs.set_test_result(DialogResult::Cancelled);
     assert!(!app.confirm_close_with(|_, _, _| Some(Choice::Yes)));
-    assert!(app.pending_close_after_save);
+    assert!(app.file_dialogs.pending_close_after_save);
     app.poll_file_dialog();
     assert!(
-        !app.pending_close_after_save,
+        !app.file_dialogs.pending_close_after_save,
         "cancelled untitled close-save must clear pending_close_after_save"
     );
     assert!(!app.take_exit_after_close_save());
@@ -84,11 +84,11 @@ fn untitled_git_reload_save_cancel_does_not_run_git_action() {
             Some(Choice::Yes)
         },));
     assert_eq!(
-        app.pending_git_reload_follow_up,
+        app.file_dialogs.pending_git_reload_follow_up,
         Some(crate::git_host::GitReloadFollowUp::Pull)
     );
     app.poll_file_dialog();
-    assert_eq!(app.pending_git_reload_follow_up, None);
+    assert_eq!(app.file_dialogs.pending_git_reload_follow_up, None);
     assert!(
         app.git_pull_job.is_none(),
         "cancelled Save As must not pull"
@@ -120,7 +120,7 @@ fn untitled_git_reload_save_resumes_track_and_open() {
     ));
     app.poll_file_dialog();
     assert!(app.finish_background_saves());
-    assert_eq!(app.pending_git_reload_follow_up, None);
+    assert_eq!(app.file_dialogs.pending_git_reload_follow_up, None);
     assert_eq!(
         app.current_path.as_deref(),
         Some(fixture.as_path()),
@@ -209,7 +209,7 @@ fn dirty_merge_resolution_untitled_save_as_cancel_restores_panel() {
     app.file_dialogs.set_test_result(DialogResult::Cancelled);
     app.poll_file_dialog();
     assert_eq!(
-        app.pending_git_reload_follow_up,
+        app.file_dialogs.pending_git_reload_follow_up,
         Some(crate::git_host::GitReloadFollowUp::ApplyMergeResolution)
     );
     assert!(
@@ -231,7 +231,7 @@ fn dirty_merge_resolution_untitled_save_as_cancel_restores_panel() {
         "cancelled untitled Save As must restore the resolution view"
     );
     assert!(app.file_dialogs.pending_merge_resolve.is_none());
-    assert_eq!(app.pending_git_reload_follow_up, None);
+    assert_eq!(app.file_dialogs.pending_git_reload_follow_up, None);
     assert_eq!(app.current_path, None);
     assert!(app.document_is_dirty());
     assert!(!app.file_dialogs.is_pending());

@@ -188,10 +188,11 @@ impl crate::DesktopApp {
             DialogPurpose::SaveAs { after },
         );
         if started {
-            self.pending_save_as_after = Some(after);
+            self.file_dialogs.pending_save_as_after = Some(after);
             self.file_dialogs.save_as_identity = Some(self.live_document_identity());
+            self.file_dialogs.save_as_write_ok = None;
             if after == SaveAsAfter::CloseWindow {
-                self.pending_close_after_save = true;
+                self.file_dialogs.pending_close_after_save = true;
             }
         }
         started
@@ -270,6 +271,7 @@ impl crate::DesktopApp {
                     self.clear_save_as_follow_up(after);
                     return;
                 }
+                self.file_dialogs.save_as_write_ok = None;
                 if !self.save_session.is_active() {
                     self.continue_after_save_as_write(true);
                 }
@@ -283,13 +285,13 @@ impl crate::DesktopApp {
 
     fn clear_save_as_follow_up_for_identity(&mut self, after: SaveAsAfter, restore_merge: bool) {
         if after == SaveAsAfter::CloseWindow {
-            self.pending_close_after_save = false;
+            self.file_dialogs.pending_close_after_save = false;
         }
-        if self.pending_save_as_after == Some(after) {
-            self.pending_save_as_after = None;
+        if self.file_dialogs.pending_save_as_after == Some(after) {
+            self.file_dialogs.pending_save_as_after = None;
         }
         if after == SaveAsAfter::OpenDocument {
-            self.pending_replace_after_save = None;
+            self.file_dialogs.pending_replace_after_save = None;
             self.file_dialogs.pending_figma_path = None;
             self.file_dialogs.pending_figma_output = None;
             self.file_dialogs.pending_html_path = None;
@@ -297,7 +299,7 @@ impl crate::DesktopApp {
             self.file_dialogs.pending_legacy_choice = None;
         }
         if after == SaveAsAfter::ReloadGit {
-            self.pending_git_reload_follow_up = None;
+            self.file_dialogs.pending_git_reload_follow_up = None;
             if restore_merge {
                 self.restore_pending_merge_resolve();
             } else {
@@ -305,17 +307,40 @@ impl crate::DesktopApp {
             }
         }
         self.file_dialogs.save_as_identity = None;
+        self.file_dialogs.save_as_write_ok = None;
     }
 
     pub(crate) fn continue_after_save_as_write(&mut self, save_ok: bool) {
-        let Some(after) = self.pending_save_as_after.take() else {
-            return;
-        };
-        if !save_ok {
-            self.clear_save_as_follow_up(after);
-            self.pending_save_as_after = None;
+        if self.file_dialogs.pending_save_as_after.is_none() {
             return;
         }
+        self.file_dialogs.save_as_write_ok = Some(save_ok);
+        if !save_ok {
+            if let Some(after) = self.file_dialogs.pending_save_as_after {
+                self.clear_save_as_follow_up(after);
+            }
+            return;
+        }
+        self.run_save_as_follow_up_if_ready();
+    }
+
+    fn run_save_as_follow_up_if_ready(&mut self) {
+        let Some(after) = self.file_dialogs.pending_save_as_after else {
+            return;
+        };
+        if self.save_session.is_active() {
+            return;
+        }
+        match self.file_dialogs.save_as_write_ok {
+            Some(true) => {}
+            Some(false) => {
+                self.clear_save_as_follow_up(after);
+                return;
+            }
+            None => return,
+        }
+        // Recheck identity when the follow-up actually runs. A replacement
+        // document cancels the old New / Open / Close / Git action.
         if self
             .file_dialogs
             .save_as_identity
@@ -324,24 +349,27 @@ impl crate::DesktopApp {
             self.clear_save_as_follow_up(after);
             return;
         }
-        self.file_dialogs.save_as_identity = None;
         match after {
-            SaveAsAfter::Stay => {}
+            SaveAsAfter::Stay => {
+                self.file_dialogs.pending_save_as_after = None;
+                self.file_dialogs.save_as_identity = None;
+                self.file_dialogs.save_as_write_ok = None;
+            }
             SaveAsAfter::CloseWindow => {
                 if self.file_dialogs.is_pending() {
-                    // An alert (or another prompt) still owns the host. Keep
-                    // the close follow-up until the host is idle.
-                    self.pending_save_as_after = Some(after);
                     return;
                 }
+                self.file_dialogs.pending_save_as_after = None;
+                self.file_dialogs.save_as_identity = None;
+                self.file_dialogs.save_as_write_ok = None;
                 self.host.commit_pending_input_pub();
                 if self.document_is_dirty() {
-                    self.pending_close_after_save = false;
+                    self.file_dialogs.pending_close_after_save = false;
                     let _ = self.confirm_close();
                 } else {
                     // Authorize through the same identity/revision snapshot as
                     // a named close so a later draft or edit cannot exit.
-                    self.pending_close_after_save = false;
+                    self.file_dialogs.pending_close_after_save = false;
                     self.authorize_exit_after_close();
                 }
             }
@@ -349,18 +377,28 @@ impl crate::DesktopApp {
                 self.host.commit_pending_input_pub();
                 if self.document_is_dirty() {
                     if self.file_dialogs.is_pending() {
-                        // Keep the replace follow-up until the host is idle so
-                        // a queued alert cannot drop the second prompt.
-                        self.pending_save_as_after = Some(after);
                         return;
                     }
-                    if let Some(follow_up) = self.pending_replace_after_save.take() {
+                    if let Some(follow_up) = self.file_dialogs.pending_replace_after_save.clone() {
                         if crate::persistence_replace_guard::confirm_replace_for_app(
                             self,
                             follow_up.clone(),
                         ) {
+                            self.file_dialogs.pending_replace_after_save = None;
+                            self.file_dialogs.pending_save_as_after = None;
+                            self.file_dialogs.save_as_identity = None;
+                            self.file_dialogs.save_as_write_ok = None;
                             self.apply_replace_follow_up(follow_up);
-                        } else if !self.file_dialogs.is_pending() {
+                        } else if self.file_dialogs.is_pending() {
+                            self.file_dialogs.pending_replace_after_save = None;
+                            self.file_dialogs.pending_save_as_after = None;
+                            self.file_dialogs.save_as_identity = None;
+                            self.file_dialogs.save_as_write_ok = None;
+                        } else {
+                            self.file_dialogs.pending_replace_after_save = None;
+                            self.file_dialogs.pending_save_as_after = None;
+                            self.file_dialogs.save_as_identity = None;
+                            self.file_dialogs.save_as_write_ok = None;
                             if matches!(follow_up, ReplaceFollowUp::FigmaImport(_)) {
                                 self.file_dialogs.pending_figma_path = None;
                                 self.file_dialogs.pending_figma_output = None;
@@ -372,68 +410,109 @@ impl crate::DesktopApp {
                         return;
                     }
                 }
-                self.resume_replace_after_save();
+                if self.file_dialogs.is_pending() {
+                    return;
+                }
+                if self.resume_replace_after_save() {
+                    self.file_dialogs.pending_save_as_after = None;
+                    self.file_dialogs.save_as_identity = None;
+                    self.file_dialogs.save_as_write_ok = None;
+                }
             }
             SaveAsAfter::ReloadGit => {
-                if let Some(follow_up) = self.pending_git_reload_follow_up.take() {
-                    self.resume_git_reload_follow_up(follow_up);
+                if self.file_dialogs.pending_git_reload_follow_up.is_none() {
+                    self.file_dialogs.pending_save_as_after = None;
+                    self.file_dialogs.save_as_identity = None;
+                    self.file_dialogs.save_as_write_ok = None;
+                    return;
                 }
+                if self.document_is_dirty() && self.file_dialogs.is_pending() {
+                    return;
+                }
+                let Some(follow_up) = self.file_dialogs.pending_git_reload_follow_up.clone() else {
+                    return;
+                };
+                if self.document_is_dirty() {
+                    self.resume_git_reload_follow_up(follow_up);
+                    if self.reload_prompt_is_pending() || !self.document_is_dirty() {
+                        self.file_dialogs.pending_git_reload_follow_up = None;
+                        self.file_dialogs.pending_save_as_after = None;
+                        self.file_dialogs.save_as_identity = None;
+                        self.file_dialogs.save_as_write_ok = None;
+                    }
+                    return;
+                }
+                self.file_dialogs.pending_git_reload_follow_up = None;
+                self.file_dialogs.pending_save_as_after = None;
+                self.file_dialogs.save_as_identity = None;
+                self.file_dialogs.save_as_write_ok = None;
+                self.resume_git_reload_follow_up(follow_up);
             }
         }
     }
 
-    fn resume_replace_after_save(&mut self) {
-        match self.pending_replace_after_save.take() {
+    fn resume_replace_after_save(&mut self) -> bool {
+        match self.file_dialogs.pending_replace_after_save.clone() {
             Some(ReplaceFollowUp::OpenDocument) | None => {
-                let _ = self.start_open_document_dialog();
-            }
-            Some(ReplaceFollowUp::New) => {
-                if persistence::new_document(
-                    &mut self.host,
-                    &mut self.current_path,
-                    self.window.as_ref(),
-                ) == op_host_services::doc_io::ActionOutcome::Saved
-                {
-                    self.mark_document_saved();
+                if !self.start_open_document_dialog() {
+                    return false;
                 }
+                self.file_dialogs.pending_replace_after_save = None;
             }
-            Some(ReplaceFollowUp::OpenRecent(target)) => {
-                if persistence::open_recent_path(
-                    &mut self.host,
-                    &mut self.current_path,
-                    self.window.as_ref(),
-                    &target,
-                ) == op_host_services::doc_io::ActionOutcome::Saved
-                {
-                    self.mark_document_saved();
+            Some(follow_up) => {
+                self.file_dialogs.pending_replace_after_save = None;
+                match follow_up {
+                    ReplaceFollowUp::New => {
+                        if persistence::new_document(
+                            &mut self.host,
+                            &mut self.current_path,
+                            self.window.as_ref(),
+                        ) == op_host_services::doc_io::ActionOutcome::Saved
+                        {
+                            self.mark_document_saved();
+                        }
+                    }
+                    ReplaceFollowUp::OpenRecent(target) => {
+                        if persistence::open_recent_path(
+                            &mut self.host,
+                            &mut self.current_path,
+                            self.window.as_ref(),
+                            &target,
+                        ) == op_host_services::doc_io::ActionOutcome::Saved
+                        {
+                            self.mark_document_saved();
+                        }
+                    }
+                    ReplaceFollowUp::ExternalPath(path) => {
+                        if persistence::open_path(
+                            &mut self.host,
+                            path,
+                            &mut self.current_path,
+                            self.window.as_ref(),
+                        ) {
+                            self.mark_document_saved();
+                        }
+                    }
+                    ReplaceFollowUp::FigmaImport(path) => {
+                        self.spawn_approved_figma_import(path);
+                    }
+                    ReplaceFollowUp::HtmlImport(path) => {
+                        self.spawn_approved_html_import(path);
+                    }
+                    ReplaceFollowUp::LegacyUpgrade => {
+                        self.apply_replace_follow_up(ReplaceFollowUp::LegacyUpgrade);
+                    }
+                    ReplaceFollowUp::OpenDocument => {}
                 }
-            }
-            Some(ReplaceFollowUp::ExternalPath(path)) => {
-                if persistence::open_path(
-                    &mut self.host,
-                    path,
-                    &mut self.current_path,
-                    self.window.as_ref(),
-                ) {
-                    self.mark_document_saved();
-                }
-            }
-            Some(ReplaceFollowUp::FigmaImport(path)) => {
-                self.spawn_approved_figma_import(path);
-            }
-            Some(ReplaceFollowUp::HtmlImport(path)) => {
-                self.spawn_approved_html_import(path);
-            }
-            Some(ReplaceFollowUp::LegacyUpgrade) => {
-                self.apply_replace_follow_up(ReplaceFollowUp::LegacyUpgrade);
             }
         }
         self.request_redraw(true);
+        true
     }
 
     pub(crate) fn take_exit_after_close_save(&mut self) -> bool {
         let close_exit_pending =
-            self.file_dialogs.exit_after_close_prompt || self.pending_close_after_save;
+            self.file_dialogs.exit_after_close_prompt || self.file_dialogs.pending_close_after_save;
         if close_exit_pending && self.save_session.is_active() && !self.finish_background_saves() {
             self.cancel_exit_after_close();
             return false;
@@ -443,18 +522,18 @@ impl crate::DesktopApp {
         }
         if self.take_exit_after_close_prompt() || self.take_exit_after_alert() {
             true
-        } else if self.pending_close_after_save
-            && self.pending_save_as_after.is_none()
+        } else if self.file_dialogs.pending_close_after_save
+            && self.file_dialogs.pending_save_as_after.is_none()
             && !self.file_dialogs.is_pending()
             && self.current_path.is_some()
         {
             self.host.commit_pending_input_pub();
             if self.document_is_dirty() {
-                self.pending_close_after_save = false;
+                self.file_dialogs.pending_close_after_save = false;
                 let _ = self.confirm_close();
                 false
             } else {
-                self.pending_close_after_save = false;
+                self.file_dialogs.pending_close_after_save = false;
                 true
             }
         } else {
@@ -497,9 +576,9 @@ impl crate::DesktopApp {
                 if self.current_path.is_some() {
                     self.request_background_save() && self.finish_background_saves()
                 } else {
-                    self.pending_git_reload_follow_up = Some(follow_up);
+                    self.file_dialogs.pending_git_reload_follow_up = Some(follow_up);
                     if !self.start_save_as(SaveAsAfter::ReloadGit) {
-                        self.pending_git_reload_follow_up = None;
+                        self.file_dialogs.pending_git_reload_follow_up = None;
                     }
                     false
                 }

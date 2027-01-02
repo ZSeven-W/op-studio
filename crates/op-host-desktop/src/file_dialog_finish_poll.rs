@@ -8,6 +8,7 @@ impl crate::DesktopApp {
         let Some((purpose, result)) = self.file_dialogs.poll() else {
             self.retry_parked_save_as_follow_up();
             self.retry_parked_post_pull_reload();
+            self.retry_parked_external_open();
             return;
         };
         let completed_identity = self
@@ -19,6 +20,7 @@ impl crate::DesktopApp {
             self.show_queued_alert_if_idle();
             self.retry_parked_save_as_follow_up();
             self.retry_parked_post_pull_reload();
+            self.retry_parked_external_open();
             return;
         }
         if purpose.mutates_document() {
@@ -41,15 +43,27 @@ impl crate::DesktopApp {
         self.show_queued_alert_if_idle();
         self.retry_parked_save_as_follow_up();
         self.retry_parked_post_pull_reload();
+        self.retry_parked_external_open();
         self.request_redraw(true);
     }
 
+    fn retry_parked_external_open(&mut self) {
+        if self.file_dialogs.is_pending() {
+            return;
+        }
+        if self.drain_forwarded_files() || self.drain_opened_files() {
+            self.request_redraw(true);
+        }
+    }
+
     fn retry_parked_save_as_follow_up(&mut self) {
-        if self.pending_save_as_after.is_some()
+        if self.file_dialogs.pending_save_as_after.is_some()
             && !self.file_dialogs.is_pending()
             && !self.save_session.is_active()
         {
-            self.continue_after_save_as_write(true);
+            if let Some(save_ok) = self.file_dialogs.save_as_write_ok {
+                self.continue_after_save_as_write(save_ok);
+            }
         }
     }
 

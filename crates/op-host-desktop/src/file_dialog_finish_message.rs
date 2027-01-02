@@ -277,9 +277,9 @@ impl crate::DesktopApp {
                         self.clear_pending_import_replace();
                     }
                 } else {
-                    self.pending_replace_after_save = Some(follow_up);
+                    self.file_dialogs.pending_replace_after_save = Some(follow_up);
                     if !self.start_save_as(SaveAsAfter::OpenDocument) {
-                        self.pending_replace_after_save = None;
+                        self.file_dialogs.pending_replace_after_save = None;
                         self.clear_pending_import_replace();
                     }
                 }
@@ -310,7 +310,7 @@ impl crate::DesktopApp {
             || self.file_dialogs.pending_figma_path.is_some()
             || self.file_dialogs.pending_figma_output.is_some()
             || matches!(
-                self.pending_replace_after_save,
+                self.file_dialogs.pending_replace_after_save,
                 Some(ReplaceFollowUp::FigmaImport(_))
             )
     }
@@ -341,9 +341,9 @@ impl crate::DesktopApp {
                         self.restore_pending_merge_resolve();
                     }
                 } else {
-                    self.pending_git_reload_follow_up = Some(follow_up);
+                    self.file_dialogs.pending_git_reload_follow_up = Some(follow_up);
                     if !self.start_save_as(SaveAsAfter::ReloadGit) {
-                        self.pending_git_reload_follow_up = None;
+                        self.file_dialogs.pending_git_reload_follow_up = None;
                         self.restore_pending_merge_resolve();
                     }
                 }
@@ -579,7 +579,7 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn cancel_exit_after_close(&mut self) {
-        self.pending_close_after_save = false;
+        self.file_dialogs.pending_close_after_save = false;
         self.file_dialogs.exit_after_close_prompt = false;
         self.file_dialogs.exit_after_close_snapshot = None;
     }
@@ -607,14 +607,14 @@ impl crate::DesktopApp {
             // A replacement document, even a clean one, invalidates the
             // previous close decision. Re-prompt only if the new document
             // is dirty and close is still requested.
-            self.pending_close_after_save = false;
+            self.file_dialogs.pending_close_after_save = false;
             if self.document_is_dirty() {
                 let _ = self.confirm_close();
             }
             return false;
         }
         if self.document_is_dirty() && revision_changed {
-            self.pending_close_after_save = false;
+            self.file_dialogs.pending_close_after_save = false;
             let _ = self.confirm_close();
             return false;
         }

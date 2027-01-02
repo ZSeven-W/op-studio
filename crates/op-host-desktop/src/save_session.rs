@@ -565,8 +565,7 @@ impl crate::DesktopApp {
             };
             latest_ok = self.apply_save_completion(completion);
         }
-        if self.pending_save_as_after.is_some()
-            && !self.file_dialogs.is_pending()
+        if self.file_dialogs.pending_save_as_after.is_some()
             && !self.save_session.is_active()
         {
             self.continue_after_save_as_write(latest_ok);
@@ -609,7 +608,7 @@ impl crate::DesktopApp {
                 &error.to_string(),
             );
             // A failed write after close was authorized must not exit.
-            if self.file_dialogs.exit_after_close_prompt || self.pending_close_after_save {
+            if self.file_dialogs.exit_after_close_prompt || self.file_dialogs.pending_close_after_save {
                 self.cancel_exit_after_close();
             }
             return false;

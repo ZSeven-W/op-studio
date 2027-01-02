@@ -78,14 +78,14 @@ fn open_picker_reconfirms_edits_made_while_it_was_displayed() {
 fn close_save_as_with_newer_edits_clears_pending_close_and_reprompts() {
     let mut app = crate::DesktopApp::new(None);
     app.current_path = Some(PathBuf::from("/tmp/close-save-as.op"));
-    app.pending_save_as_after = Some(SaveAsAfter::CloseWindow);
-    app.pending_close_after_save = true;
+    app.file_dialogs.pending_save_as_after = Some(SaveAsAfter::CloseWindow);
+    app.file_dialogs.pending_close_after_save = true;
     app.host.editor_state_mut().mark_document_changed();
     app.file_dialogs
         .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
     app.continue_after_save_as_write(true);
     assert!(
-        !app.pending_close_after_save,
+        !app.file_dialogs.pending_close_after_save,
         "a later ordinary Save must not exit after newer edits blocked close"
     );
     assert!(app.file_dialogs.is_pending());
@@ -95,8 +95,8 @@ fn close_save_as_with_newer_edits_clears_pending_close_and_reprompts() {
 fn replace_save_as_with_newer_edits_reruns_the_replacement_guard() {
     let mut app = crate::DesktopApp::new(None);
     app.current_path = Some(PathBuf::from("/tmp/replace-save-as.op"));
-    app.pending_save_as_after = Some(SaveAsAfter::OpenDocument);
-    app.pending_replace_after_save = Some(ReplaceFollowUp::New);
+    app.file_dialogs.pending_save_as_after = Some(SaveAsAfter::OpenDocument);
+    app.file_dialogs.pending_replace_after_save = Some(ReplaceFollowUp::New);
     app.host.editor_state_mut().mark_document_changed();
     app.file_dialogs
         .set_test_choice(Some(crate::message_dialog::Choice::Cancel));
@@ -106,7 +106,7 @@ fn replace_save_as_with_newer_edits_reruns_the_replacement_guard() {
         app.file_dialogs.is_pending(),
         "Save As must reconfirm before discarding newer edits"
     );
-    assert_eq!(app.pending_replace_after_save, None);
+    assert_eq!(app.file_dialogs.pending_replace_after_save, None);
     assert!(matches!(
         app.file_dialogs.active_purpose(),
         Some(DialogPurpose::ConfirmReplace {
@@ -255,13 +255,13 @@ fn stale_save_as_drop_clears_pending_close() {
     app.current_path = Some(PathBuf::from("/tmp/stale-save-as-close.op"));
     app.file_dialogs.set_test_result(DialogResult::Cancelled);
     assert!(app.start_save_as(SaveAsAfter::CloseWindow));
-    assert!(app.pending_close_after_save);
+    assert!(app.file_dialogs.pending_close_after_save);
     assert!(app
         .host
         .replace_editor_state(op_editor_core::EditorState::new()));
     app.poll_file_dialog();
     assert!(
-        !app.pending_close_after_save,
+        !app.file_dialogs.pending_close_after_save,
         "dropping a stale CloseWindow Save As must clear pending_close_after_save"
     );
 }

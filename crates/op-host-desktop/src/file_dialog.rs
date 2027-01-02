@@ -260,6 +260,17 @@ pub(crate) struct FileDialogHost {
     pub(crate) queued_alerts: Vec<QueuedAlert>,
     pub(crate) pending_legacy_choice: Option<Option<crate::message_dialog::Choice>>,
     pub(crate) pending_post_pull_reload: Option<DocumentIdentity>,
+    pub(crate) pending_close_after_save: bool,
+    pub(crate) pending_save_as_after: Option<SaveAsAfter>,
+    pub(crate) pending_replace_after_save:
+        Option<crate::persistence_replace_guard::ReplaceFollowUp>,
+    pub(crate) pending_git_reload_follow_up: Option<crate::git_host::GitReloadFollowUp>,
+    /// One forwarded or Finder path waiting for an idle host.
+    pub(crate) pending_external_open: Option<PathBuf>,
+    /// Last Save As write result; `None` while the write is in flight.
+    pub(crate) save_as_write_ok: Option<bool>,
+    /// Production starts `true` so the first native poll waits for the event loop.
+    pub(crate) native_poll_deferred: bool,
     #[cfg(test)]
     test_result: Option<DialogResult>,
     #[cfg(test)]
@@ -294,6 +305,13 @@ impl FileDialogHost {
             queued_alerts: Vec::new(),
             pending_legacy_choice: None,
             pending_post_pull_reload: None,
+            pending_close_after_save: false,
+            pending_save_as_after: None,
+            pending_replace_after_save: None,
+            pending_git_reload_follow_up: None,
+            pending_external_open: None,
+            save_as_write_ok: None,
+            native_poll_deferred: !cfg!(test),
             #[cfg(test)]
             test_result: None,
             #[cfg(test)]
@@ -305,6 +323,11 @@ impl FileDialogHost {
 
     pub(crate) fn set_wake_proxy(&mut self, proxy: EventLoopProxy<crate::DesktopEvent>) {
         self.wake_proxy = Some(proxy);
+    }
+
+    /// Allow the first native poll once the event loop is running.
+    pub(crate) fn clear_native_poll_deferral(&mut self) {
+        self.native_poll_deferred = false;
     }
 
     pub(crate) fn set_document_identity(&mut self, identity: DocumentIdentity) {
@@ -413,6 +436,11 @@ impl FileDialogHost {
             work: PendingWork::Future(future),
             identity: self.document_identity,
         });
+        // Production waits for the event loop before the first native poll.
+        if self.native_poll_deferred {
+            self.send_dialog_ready();
+            return true;
+        }
         // Register rfd's completion waker before returning to the idle loop.
         self.drive_pending();
         if self.completed.is_some() {
@@ -424,7 +452,7 @@ impl FileDialogHost {
     /// Poll the pending future on the UI thread. Returns the completed
     /// `(purpose, result)` once. Does not apply document changes.
     pub(crate) fn poll(&mut self) -> Option<(DialogPurpose, DialogResult)> {
-        if self.completed.is_none() {
+        if self.completed.is_none() && !self.native_poll_deferred {
             self.drive_pending();
         }
         let completed = self.completed.take();
@@ -513,6 +541,9 @@ impl FileDialogHost {
                         work: PendingWork::Linux(slot),
                         identity: self.document_identity,
                     });
+                    if self.native_poll_deferred {
+                        self.send_dialog_ready();
+                    }
                     return true;
                 }
             }
@@ -530,6 +561,10 @@ impl FileDialogHost {
                 work: PendingWork::Future(future),
                 identity: self.document_identity,
             });
+            if self.native_poll_deferred {
+                self.send_dialog_ready();
+                return true;
+            }
             self.drive_pending();
             if self.completed.is_some() {
                 self.send_dialog_ready();

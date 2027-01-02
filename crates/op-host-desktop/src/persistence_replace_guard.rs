@@ -130,9 +130,9 @@ fn confirm_replace_for_app_with(
                     crate::persistence::SaveActionOutcome::Saved
                 )
             } else {
-                app.pending_replace_after_save = Some(follow_up);
+                app.file_dialogs.pending_replace_after_save = Some(follow_up);
                 if !app.start_save_as(crate::file_dialog::SaveAsAfter::OpenDocument) {
-                    app.pending_replace_after_save = None;
+                    app.file_dialogs.pending_replace_after_save = None;
                 }
                 false
             }

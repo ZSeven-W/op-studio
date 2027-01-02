@@ -289,7 +289,7 @@ fn figma_reprompt_cancel() {
             Some(DialogPurpose::FigmaOverwrite { .. })
         ),
         "retry refused after cancel: {:?}",
-        app.pending_replace_after_save
+        app.file_dialogs.pending_replace_after_save
     );
 }
 
@@ -492,5 +492,180 @@ fn followup_batch_export_preserves_other_page_selection() {
         app.host.editor_state().selection,
         selected,
         "batch export cleared the current selection"
+    );
+}
+
+fn save_before_replace_with_alert(
+    app: &mut DesktopApp,
+    fixture: &FixtureDir,
+    action: op_editor_core::editor_ui_state::FileAction,
+) {
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Yes));
+    let _ = app.run_file_action(action);
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::ConfirmReplace { .. })
+    ));
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(fixture.0.join("Saved.op")));
+    app.poll_file_dialog();
+    assert!(!app.take_exit_after_close_save());
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::SaveAs { .. })
+    ));
+    queue_info(app);
+    assert!(!app.take_exit_after_close_save());
+    assert!(app.save_session.is_active());
+}
+
+#[test]
+fn parked_open_waits_for_alert_after_successful_save_as() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    save_before_replace_with_alert(
+        &mut app,
+        &fixture,
+        op_editor_core::editor_ui_state::FileAction::Open,
+    );
+    app.file_dialogs.set_test_result(DialogResult::Cancelled);
+    poll_save_ready(&mut app);
+    assert!(!app.take_exit_after_close_save());
+    assert!(!app.document_is_dirty());
+    assert!(fixture.0.join("Saved.op").is_file());
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::Alert)
+    ));
+    app.poll_file_dialog();
+    assert!(
+        matches!(
+            app.file_dialogs.active_purpose(),
+            Some(DialogPurpose::OpenDocument)
+        ),
+        "File > Open was lost when the alert occupied the picker"
+    );
+}
+
+#[test]
+fn parked_new_cannot_replace_another_document() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    save_before_replace_with_alert(
+        &mut app,
+        &fixture,
+        op_editor_core::editor_ui_state::FileAction::New,
+    );
+    app.host.editor_state_mut().mark_document_changed();
+    poll_save_ready(&mut app);
+    assert!(app.document_is_dirty());
+    assert!(app.file_dialogs.pending_save_as_after.is_some());
+    assert!(!app.take_exit_after_close_save());
+    assert!(app.host.replace_editor_state(EditorState::new()));
+    app.current_path = Some(fixture.0.join("Kept.op"));
+    app.host.editor_state_mut().mark_saved_revision();
+    let kept = app.live_document_identity();
+    app.poll_file_dialog();
+    assert_eq!(
+        app.live_document_identity(),
+        kept,
+        "the parked New action replaced a different document"
+    );
+}
+
+#[test]
+fn parked_failed_save_as_cancels_close() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Yes));
+    assert!(!app.confirm_close());
+    app.file_dialogs.set_test_result(DialogResult::Path(
+        fixture.0.join("missing").join("Cannot.op"),
+    ));
+    app.poll_file_dialog();
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::SaveAs { .. })
+    ));
+    assert!(!app.take_exit_after_close_save());
+    app.file_dialogs.set_test_alert(true);
+    app.poll_file_dialog();
+    assert!(app.save_session.is_active());
+    assert!(!app.take_exit_after_close_save());
+    poll_save_ready(&mut app);
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::Alert)
+    ));
+    assert!(app.current_path.is_none());
+    assert!(app.document_is_dirty());
+    app.file_dialogs.set_test_choice(Some(Choice::Cancel));
+    app.poll_file_dialog();
+    assert!(
+        !app.file_dialogs.is_pending(),
+        "failed save restarted the cancelled close with {:?}",
+        app.file_dialogs.active_purpose()
+    );
+}
+
+#[test]
+fn parked_track_and_open_reconfirms_edits_after_alert() {
+    use crate::git_host::GitReloadFollowUp;
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    let path = fixture.0.join("Tracked.op");
+    op_host_services::doc_io::save_to_path(&EditorState::new(), &path).unwrap();
+    let target = path.to_string_lossy().into_owned();
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Yes));
+    app.bind_tracked_file(target.clone(), true);
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::ConfirmReload { .. })
+    ));
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(fixture.0.join("Saved.op")));
+    app.poll_file_dialog();
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::SaveAs { .. })
+    ));
+    queue_info(&mut app);
+    assert!(app.save_session.is_active());
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Cancel));
+    poll_save_ready(&mut app);
+    assert!(app.document_is_dirty());
+    app.poll_file_dialog();
+    assert!(
+        matches!(app.file_dialogs.active_purpose(),Some(DialogPurpose::ConfirmReload{follow_up: GitReloadFollowUp::TrackAndOpen {path}}) if path == &target),
+        "Track and Open was lost instead of asking about the newer edits"
+    );
+}
+
+#[test]
+fn parked_forwarded_open_survives_unrelated_alert() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    let path = fixture.0.join("Forwarded.op");
+    op_host_services::doc_io::save_to_path(&EditorState::new(), &path).unwrap();
+    assert!(!app.document_is_dirty());
+    app.bind_dialog_context();
+    app.file_dialogs.set_test_alert(true);
+    crate::message_dialog::alert("unrelated", "info", rfd::MessageLevel::Info);
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::Alert)
+    ));
+    app.forwarded_files.lock().unwrap().push_back(path.clone());
+    assert!(!app.drain_forwarded_files());
+    app.poll_file_dialog();
+    let _ = app.drain_forwarded_files();
+    assert_eq!(
+        app.current_path.as_ref(),
+        Some(&path),
+        "second-launch open disappeared during an unrelated alert"
     );
 }
