@@ -78,7 +78,7 @@ scoop bucket add op-studio https://github.com/zseven-w/scoop-op-studio
 scoop install op-studio/op-studio
 ```
 
-**Linux / Windows direct download:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases/latest) — `.exe` (Windows), `.AppImage` / `.deb` (Linux)
+**Linux / Windows direct download:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases/latest) — `.exe` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux)
 
 The Windows `.exe` installer, both Scoop packages, and the `install-op.ps1`
 CLI installer check and, when needed, service the pinned, Microsoft-signed

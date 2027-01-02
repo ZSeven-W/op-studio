@@ -78,7 +78,7 @@ while IFS= read -r -d '' artifact; do
     esac
     name=${artifact##*/}
     case "$name" in
-        *.tar.gz | *.zip | *.dmg | *.exe | *.AppImage | *.deb | *.tgz | *.vsix | *.apk | *.aab | SHA256SUMS.android.txt)
+        *.tar.gz | *.zip | *.dmg | *.exe | *.AppImage | *.deb | *.rpm | *.tgz | *.vsix | *.apk | *.aab | SHA256SUMS.android.txt)
             ;;
         *)
             continue

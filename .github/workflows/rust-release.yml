@@ -14,6 +14,7 @@ name: Rust release artifacts
 #           op-cli-<label>.zip                   standalone CLI
 #   Linux   OpenPencil-<v>-<arch>-linux.AppImage portable app image
 #           OpenPencil-<v>-<arch>-linux.deb      Debian package
+#           OpenPencil-<v>-<arch>-linux.rpm      RPM package (Fedora, openSUSE)
 #           openpencil-desktop-<label>.tar.gz    raw desktop binary
 #           op-cli-<label>.tar.gz                standalone CLI
 # Platform installer and notarization paths still require a real tag run;
@@ -555,6 +556,22 @@ jobs:
             --version "$OP_VERSION" \
             --arch "$DEB_ARCH" \
             --out-dir .
+      - name: Package .rpm (linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          case "${{ matrix.target }}" in
+            x86_64-*)  RPM_ARCH=x86_64 ;;
+            aarch64-*) RPM_ARCH=aarch64 ;;
+            *) echo "unmapped rpm arch for ${{ matrix.target }}" >&2; exit 1 ;;
+          esac
+          bash scripts/package-rpm.sh \
+            --desktop-bin "target/${{ matrix.target }}/release/openpencil-desktop" \
+            --cli-bin "target/${{ matrix.target }}/release/op" \
+            --icon crates/op-host-desktop/assets/icon.png \
+            --version "$OP_VERSION" \
+            --arch "$RPM_ARCH" \
+            --out-dir .
       - name: Package AppImage (linux)
         if: runner.os == 'Linux'
         shell: bash
@@ -590,6 +607,7 @@ jobs:
             OpenPencil-*-win-setup.exe
             OpenPencil-*-linux.AppImage
             OpenPencil-*-linux.deb
+            OpenPencil-*-linux.rpm
           if-no-files-found: ignore
       # Raw daemon binary for the platform vsix (the extension's bundled
       # runtime). No archive extension, so release-draft's flatten step

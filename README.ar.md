@@ -80,7 +80,7 @@ scoop bucket add op-studio https://github.com/zseven-w/scoop-op-studio
 scoop install op-studio/op-studio
 ```
 
-**التنزيل المباشر لنظامي Linux و Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases/latest) — ملف &lrm;`.exe` (لنظام Windows)، وملفا &lrm;`.AppImage` / &lrm;`.deb` (لنظام Linux)
+**التنزيل المباشر لنظامي Linux و Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases/latest) — ملف &lrm;`.exe` (لنظام Windows)، وملفات &lrm;`.AppImage` / &lrm;`.deb` / &lrm;`.rpm` (لنظام Linux)
 
 يتحقق مثبّت Windows بصيغة &lrm;`.exe`، وحزمتا Scoop كلتاهما، ومثبّت واجهة سطر الأوامر `install-op.ps1`&lrm;
 من بيئة التشغيل Visual C++ v14 ذات الإصدار المحدد والموقّعة من Microsoft، وتتولى صيانتها عند الحاجة،

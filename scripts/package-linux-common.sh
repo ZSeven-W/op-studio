@@ -1,5 +1,6 @@
-# Shared helpers for Linux packaging (sourced by package-deb.sh and
-# package-appimage.sh — not executable on its own, so no shebang / `set`).
+# Shared helpers for Linux packaging (sourced by package-deb.sh,
+# package-rpm.sh and package-appimage.sh — not executable on its own, so no
+# shebang / `set`).
 #
 # Branding parity with the TS reference (apps/desktop/electron-builder.yml):
 #   productName  OpenPencil
@@ -49,7 +50,7 @@ EOF
 }
 
 # op_install_usr_tree <root> <desktop-bin> <cli-bin> <icon-png>
-# Lays out the usr/ tree shared by the .deb payload and the AppImage AppDir:
+# Lays out the usr/ tree shared by the .deb / .rpm payloads and the AppImage AppDir:
 #   usr/bin/openpencil-desktop, usr/bin/op
 #   usr/share/applications/openpencil.desktop
 #   usr/share/mime/packages/openpencil.xml

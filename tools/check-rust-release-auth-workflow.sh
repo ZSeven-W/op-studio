@@ -755,11 +755,12 @@ require_literal 'sha512-XSxMosEEDO6vLxELAHVkwmhC0qe0ijZni2jB9Rcs8kQsW4lhTDQ/wMzm
 require_literal '"ovsx": ["ovsx@1.1.1"' "$bun_lock"
 require_literal 'sha512-tklsCzvGVWKlM91Vc9U8tNnaQ+XacPJ12SWHjDaHGUJB49oMhoAULsJGeefhHebPvvckbcWbKqKIXODMZah5SA==' "$bun_lock"
 
-# Baseline 1469: raised from 1417 for the separate native amd64 / arm64 web image
-# builds that the published multi-platform tag joins.
+# Baseline 1487: raised from 1469 for the Linux .rpm packaging step; before that
+# from 1417 for the separate native amd64 / arm64 web image builds that the
+# published multi-platform tag joins.
 line_count=$(wc -l < "$workflow" | tr -d '[:space:]')
-[[ "$line_count" -le 1469 ]] || {
-    printf 'error: Rust release workflow exceeds its 1469-line baseline\n' >&2
+[[ "$line_count" -le 1487 ]] || {
+    printf 'error: Rust release workflow exceeds its 1487-line baseline\n' >&2
     exit 1
 }
 

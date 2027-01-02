@@ -167,7 +167,7 @@ scoop bucket add op-studio https://github.com/zseven-w/scoop-op-studio
 scoop install op-studio/op-studio
 ```
 
-**Tải trực tiếp cho Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` (Linux)
+**Tải trực tiếp cho Linux / Windows:** [GitHub Releases](https://github.com/ZSeven-W/op-studio/releases) — `.exe` (Windows), `.AppImage` / `.deb` / `.rpm` (Linux)
 
 Trình cài đặt `.exe` cho Windows, cả hai gói Scoop và trình cài đặt CLI `install-op.ps1` sẽ kiểm tra và, khi cần, sửa chữa runtime Visual C++ v14 đã ghim phiên bản và được Microsoft ký trong mỗi lần cài đặt hoặc nâng cấp. Các bản lưu trữ `.zip` di động cho Windows và gói VSIX cho Windows không chạy trình cài đặt hệ thống với quyền nâng cao; hãy cài [Visual C++ Redistributable mới nhất được hỗ trợ](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist?view=msvc-170) của Microsoft trước khi dùng trực tiếp các tệp đó.
 
