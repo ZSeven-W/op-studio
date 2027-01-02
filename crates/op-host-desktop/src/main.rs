@@ -13,6 +13,7 @@
 mod a11y;
 mod acp_agent_probe_host;
 mod agent_connect_store;
+mod app_external_open;
 mod app_handler;
 mod app_poll;
 mod app_state;
@@ -39,6 +40,8 @@ mod design_md_host;
 mod design_session;
 mod drag_cursor;
 mod figma_import_session;
+mod file_dialog;
+mod file_dialog_finish;
 mod font_import_host;
 mod fonts;
 mod fonts_error;
@@ -177,6 +180,7 @@ enum DesktopEvent {
     /// completion, applies its generation-scoped revision ack, and surfaces
     /// any native error dialog.
     SaveReady,
+    DialogReady,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,6 +378,7 @@ struct DesktopApp {
     image_decodes: image_decode_host::ImageDecodeHost,
     /// Cross-thread wake handle used by live MCP connection threads.
     mcp_wake_proxy: Option<EventLoopProxy<DesktopEvent>>,
+    file_dialogs: Box<file_dialog::FileDialogHost>,
     /// Collaboration session/editor actor. Sockets remain on bounded network
     /// workers; this field is touched only by the winit GUI thread.
     collab_runtime: collab_runtime::DesktopCollabRuntime,
@@ -576,21 +581,18 @@ fn init_auth_runtime(host: &mut WidgetHostNative) {
 
 /// Pop a native dialog offering to open the download page when a
 /// newer release is found. Yes opens the GitHub releases page.
-fn prompt_update_available(locale: op_editor_core::Locale, version: &str) {
+fn prompt_update_available(locale: op_editor_core::Locale, version: &str) -> bool {
     let body = op_i18n::translate(locale, "dialog.updateBody")
         .replace("{{version}}", version)
         .replace("{{current}}", env!("CARGO_PKG_VERSION"));
-    let choice = message_dialog::ask_yes_no(
+    message_dialog::ask_yes_no(
+        file_dialog::DialogPurpose::UpdateAvailable {
+            version: version.to_string(),
+        },
         op_i18n::translate(locale, "dialog.updateTitle"),
         &body,
         rfd::MessageLevel::Info,
-    );
-    if choice == Some(message_dialog::Choice::Yes) {
-        // Download the platform installer in the background and open
-        // it when ready; failures fall back to the releases page
-        // inside the worker.
-        update_check::download_and_open_installer(version);
-    }
+    )
 }
 
 /// Install a stderr tracing subscriber for debug-mode logging — orchestrator
@@ -737,6 +739,9 @@ fn main() {
     app.collab_runtime
         .set_wake_notifier(collab_runtime::wake_notifier(mcp_wake_proxy.clone()));
     app.mcp_wake_proxy = Some(mcp_wake_proxy);
+    if let Some(proxy) = app.mcp_wake_proxy.clone() {
+        app.file_dialogs.set_wake_proxy(proxy);
+    }
     // Start accepting forwarded opens from second launches, sharing the queue
     // the UI thread drains in `drain_forwarded_files`.
     let forwarded_files = single_instance::ForwardQueue::default();
@@ -747,20 +752,13 @@ fn main() {
         eprintln!("openpencil-desktop: run_app exited with error: {err}");
         std::process::exit(1);
     }
-    if let Some(err) = app.error {
+    if let Some(err) = app.error.take() {
         eprintln!("openpencil-desktop: fatal error during run: {err}");
         std::process::exit(1);
     }
 }
 
-// chat_intent moved to op_host_services::chat_intent (its headless tests
-// moved alongside it as a `#[path]` sibling). Only the one host-coupled
-// test stayed here — it drives the GUI design-session pumps, which need
-// `WidgetHostNative` (absent from op-host-services's default-features-off
-// op-host-native dependency).
-//
-// The sibling test stays enabled on macOS + Linux and is ignored on Windows
-// CI to match historical host-coupled test isolation.
+// Host-coupled chat_intent test stays here; headless tests moved with the module.
 #[cfg(test)]
 #[path = "chat_intent_host_tests.rs"]
 mod chat_intent_host_tests;

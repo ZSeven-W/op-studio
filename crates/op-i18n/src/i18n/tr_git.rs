@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … ve {{count}} tane daha",
         "git.panel.diffError" => "(fark alınamadı: {{message}})",
         "git.reload.confirmTitle" => "Kaydedilmemiş değişiklikler",
-        "git.reload.confirmBody" => "Bu Git işlemi belgeyi diskten yeniden yükler ve kaydedilmemiş düzenlemelerinizi atar.\n\nEvet = Önce kaydet · Hayır = At · İptal = kal.",
+        "git.reload.confirmBody" => "Bu Git işlemi belgeyi diskten yeniden yükler ve kaydedilmemiş düzenlemelerinizi atar.",
         "git.gitError.notFound" => "Git kurulu değil — sürüm kontrolünü kullanmak için Git'i kurun.",
         "git.gitError.notARepo" => "Git deposu değil: {{detail}}",
         "git.gitError.commandFailed" => "git komutu başarısız oldu:\n{{detail}}",

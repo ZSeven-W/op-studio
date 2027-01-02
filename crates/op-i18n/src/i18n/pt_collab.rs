@@ -371,7 +371,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "home.nav.settings" => "Ajustes",
         "collab.chat.imageGenName" => "Geração de imagens com IA",
         "collab.chat.imageGenConfigure" => "Configurar um modelo de geração de imagens",
-        "dialog.replaceBody" => "\"{{name}}\" tem alterações não salvas. Abrir outro documento vai descartá-las.\n\nSim = Salvar primeiro, Não = Descartar alterações, Cancelar = Continuar editando.",
+        "dialog.replaceBody" => "\"{{name}}\" tem alterações não salvas. Abrir outro documento vai descartá-las.",
         "workspace.quality.chip" => "Qualidade: {{fixed}} corrigido(s) · {{remaining}} para revisar",
         "workspace.quality.chipClean" => "Qualidade: {{fixed}} corrigido(s) · nada para revisar",
         "workspace.quality.title" => "Relatório de qualidade",

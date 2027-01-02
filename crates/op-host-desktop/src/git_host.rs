@@ -7,6 +7,33 @@
 
 use crate::{git_jobs, persistence, DesktopApp};
 
+/// Original Git action to resume after an untitled Save As started by
+/// `confirm_document_reload`. Named variants only — no boxed callbacks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GitReloadFollowUp {
+    Pull,
+    SwitchBranch {
+        name: String,
+    },
+    CreateAndSwitchBranch {
+        name: String,
+    },
+    MergeBranch {
+        other: String,
+    },
+    ApplyMergeResolution,
+    AbortMerge,
+    CompleteMerge,
+    Restore {
+        path: std::path::PathBuf,
+        rev: String,
+    },
+    TrackAndOpen {
+        path: String,
+    },
+    PostPullReload,
+}
+
 impl DesktopApp {
     /// Request a refresh of the Git-panel snapshot.
     ///
@@ -200,24 +227,7 @@ impl DesktopApp {
                 // lands (`poll_git_pull_job`) — confirm first so
                 // unsaved in-memory edits are not silently lost. A
                 // second Pull while one is in flight is ignored.
-                if self.git_pull_job.is_none()
-                    && self.collaboration_allows_git_worktree_rewrite()
-                    && self.confirm_document_reload()
-                {
-                    if let Some(repo) = self.git_session.authed_repo() {
-                        self.git_pull_job = Some(git_jobs::GitPullJob::spawn(repo));
-                        // Snapshot the document so the post-pull reload
-                        // can detect edits made *during* the async
-                        // pull — those the confirm above did not cover.
-                        let state = self.host.editor_state();
-                        self.git_pull_doc_baseline = Some((
-                            self.host.document_epoch(),
-                            state.document_generation(),
-                            state.document_revision(),
-                        ));
-                        self.host.editor_state_mut().editor_ui.git_panel.pulling = true;
-                    }
-                }
+                self.start_git_pull();
             }
             GitPanelAction::Push => {
                 // Network-bound push on a worker thread; a second
@@ -372,10 +382,10 @@ impl DesktopApp {
                 }
             }
             GitPanelAction::SwitchBranch(name) => {
-                self.run_reloading_git_op("switch", |repo| repo.switch_branch(&name));
+                self.run_reloading_git_op(GitReloadFollowUp::SwitchBranch { name });
             }
             GitPanelAction::CreateBranch(name) => {
-                self.run_reloading_git_op("branch", |repo| repo.create_and_switch_branch(&name));
+                self.run_reloading_git_op(GitReloadFollowUp::CreateAndSwitchBranch { name });
             }
             GitPanelAction::MergeBranch(name) => {
                 self.run_branch_merge(&name);
@@ -406,10 +416,10 @@ impl DesktopApp {
                 }
             }
             GitPanelAction::AbortMerge => {
-                self.run_reloading_git_op("merge --abort", |repo| repo.abort_merge());
+                self.run_reloading_git_op(GitReloadFollowUp::AbortMerge);
             }
             GitPanelAction::CompleteMerge => {
-                self.run_reloading_git_op("complete merge", |repo| repo.complete_merge());
+                self.run_reloading_git_op(GitReloadFollowUp::CompleteMerge);
             }
             GitPanelAction::ToggleStageFile(path) => {
                 // Flip the file's index state — stage it if currently
@@ -461,7 +471,7 @@ impl DesktopApp {
                 // Roll the tracked document back to that commit, then
                 // reload so the editor reflects it (TS `restoreCommit`).
                 if let Some(path) = self.git_session.tracked_file().map(|p| p.to_path_buf()) {
-                    self.run_reloading_git_op("restore", move |repo| repo.restore(&path, &rev));
+                    self.run_reloading_git_op(GitReloadFollowUp::Restore { path, rev });
                 }
             }
             GitPanelAction::CopyHash(rev) => {
@@ -500,26 +510,91 @@ impl DesktopApp {
     /// abort / complete) then reload the document from disk so the
     /// editor reflects the new state. Confirms first — the reload
     /// would otherwise silently discard unsaved in-memory edits.
-    fn run_reloading_git_op(
-        &mut self,
-        label: &str,
-        op: impl FnOnce(&op_git::GitRepo) -> Result<(), op_git::GitError>,
-    ) {
-        if !self.collaboration_allows_git_worktree_rewrite() || !self.confirm_document_reload() {
+    pub(crate) fn start_git_pull(&mut self) {
+        if self.git_pull_job.is_none()
+            && self.collaboration_allows_git_worktree_rewrite()
+            && self.confirm_document_reload(GitReloadFollowUp::Pull)
+        {
+            if let Some(repo) = self.git_session.authed_repo() {
+                self.git_pull_job = Some(git_jobs::GitPullJob::spawn(repo));
+                // Snapshot the document so the post-pull reload
+                // can detect edits made *during* the async
+                // pull — those the confirm above did not cover.
+                let state = self.host.editor_state();
+                self.git_pull_doc_baseline = Some((
+                    self.host.document_epoch(),
+                    state.document_generation(),
+                    state.document_revision(),
+                ));
+                self.host.editor_state_mut().editor_ui.git_panel.pulling = true;
+            }
+        }
+    }
+
+    fn run_reloading_git_op(&mut self, follow_up: GitReloadFollowUp) {
+        if !self.collaboration_allows_git_worktree_rewrite()
+            || !self.confirm_document_reload(follow_up.clone())
+        {
             return;
         }
+        let label = match &follow_up {
+            GitReloadFollowUp::SwitchBranch { .. } => "switch",
+            GitReloadFollowUp::CreateAndSwitchBranch { .. } => "branch",
+            GitReloadFollowUp::AbortMerge => "merge --abort",
+            GitReloadFollowUp::CompleteMerge => "complete merge",
+            GitReloadFollowUp::Restore { .. } => "restore",
+            _ => "reload",
+        };
         let ok = match self.git_session.repo() {
-            Some(repo) => match op(repo) {
-                Ok(()) => true,
-                Err(err) => {
-                    eprintln!("openpencil-desktop: git {label} failed: {err}");
-                    false
+            Some(repo) => {
+                let result = match &follow_up {
+                    GitReloadFollowUp::SwitchBranch { name } => repo.switch_branch(name),
+                    GitReloadFollowUp::CreateAndSwitchBranch { name } => {
+                        repo.create_and_switch_branch(name)
+                    }
+                    GitReloadFollowUp::AbortMerge => repo.abort_merge(),
+                    GitReloadFollowUp::CompleteMerge => repo.complete_merge(),
+                    GitReloadFollowUp::Restore { path, rev } => repo.restore(path, rev),
+                    _ => return,
+                };
+                match result {
+                    Ok(()) => true,
+                    Err(err) => {
+                        eprintln!("openpencil-desktop: git {label} failed: {err}");
+                        false
+                    }
                 }
-            },
+            }
             None => false,
         };
         if ok {
             self.reload_tracked_document();
+        }
+    }
+
+    pub(crate) fn resume_git_reload_follow_up(&mut self, follow_up: GitReloadFollowUp) {
+        match follow_up {
+            GitReloadFollowUp::Pull => self.start_git_pull(),
+            GitReloadFollowUp::SwitchBranch { .. }
+            | GitReloadFollowUp::CreateAndSwitchBranch { .. }
+            | GitReloadFollowUp::AbortMerge
+            | GitReloadFollowUp::CompleteMerge
+            | GitReloadFollowUp::Restore { .. } => self.run_reloading_git_op(follow_up),
+            GitReloadFollowUp::MergeBranch { other } => self.run_branch_merge(&other),
+            GitReloadFollowUp::ApplyMergeResolution => {
+                // The first apply took `merge_resolve` off the panel and
+                // parked it in `pending_merge_resolve` while the reload
+                // prompt ran. Restore before re-entry so the second take
+                // succeeds.
+                self.restore_pending_merge_resolve();
+                self.apply_merge_resolution();
+            }
+            GitReloadFollowUp::TrackAndOpen { path } => self.bind_tracked_file(path, true),
+            GitReloadFollowUp::PostPullReload => {
+                if self.confirm_document_reload(GitReloadFollowUp::PostPullReload) {
+                    self.reload_tracked_document();
+                }
+            }
         }
     }
 

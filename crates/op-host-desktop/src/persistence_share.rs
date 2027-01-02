@@ -11,20 +11,32 @@ use op_host_services::export_share::{export_share_html, share_file_name, ShareOp
 use op_i18n::Locale;
 use std::path::Path;
 
-/// Run the whole flow: save picker → export → report. `document_path`
-/// is where the open document lives (relative image references resolve
-/// against it); it is never written into the page.
-pub fn handle_share(host: &mut WidgetHostNative, document_path: Option<&Path>) {
-    let locale = host.editor_state().editor_ui.locale;
-    let title = op_i18n::translate(locale, "share.dialogTitle");
-    let Some(path) = rfd::FileDialog::new()
-        .set_title(title)
-        .add_filter("HTML", &["html"])
-        .set_file_name(share_file_name(host.editor_state()))
-        .save_file()
-    else {
+/// Start the share-page save picker.
+pub fn start_share(app: &mut crate::DesktopApp) {
+    let locale = app.host.editor_state().editor_ui.locale;
+    let title = op_i18n::translate(locale, "share.dialogTitle").to_string();
+    let file_name = share_file_name(app.host.editor_state());
+    let _ = app.start_save_file(
+        crate::file_dialog::DialogPurpose::Share,
+        Some(title),
+        vec![("HTML".to_string(), vec!["html".to_string()])],
+        Some(file_name),
+    );
+}
+
+/// Export after the save picker returns. `document_path` is where the
+/// open document lives (relative image references resolve against it);
+/// it is never written into the page. Cancel is silent.
+pub fn finish_share(
+    host: &mut WidgetHostNative,
+    document_path: Option<&Path>,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
+    let locale = host.editor_state().editor_ui.locale;
+    let title = op_i18n::translate(locale, "share.dialogTitle");
 
     let options = ShareOptions::for_state(host.editor_state(), document_path);
     match export_share_html(host.editor_state(), &path, &options) {

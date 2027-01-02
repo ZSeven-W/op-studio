@@ -20,38 +20,11 @@ use crate::persistence_error::DocumentOpenError;
 /// dialogs always seed an explicit `.op` file name.
 pub(crate) const DOCUMENT_EXTENSIONS: &[&str] = &["op", "pen"];
 
-/// Pop a Save dialog (rfd native) and write a standalone document to the
-/// chosen path. `Ok(Some(path))` on success, `Ok(None)` on user cancel, `Err`
-/// on IO / encode failure.
-///
-/// Reports `doc_io::DocIoError` — the serializer's own reason — rather than
-/// wrapping it: cancellation is already modelled by `Ok(None)`, so the only
-/// thing that can fail here is the write, and a one-variant wrapper would add
-/// no distinction. (Open is different and does get a wrapper; see
-/// [`crate::persistence_error::DocumentOpenError`].)
-fn save_as_dialog(state: &EditorState) -> Result<Option<PathBuf>, DocIoError> {
-    let Some(path) = pick_save_as_path(state) else {
-        return Ok(None);
-    };
-    save_to_path(state, &path)?;
-    Ok(Some(path))
-}
-
-/// Pop only the native Save-As picker. Every ordinary desktop and close/reload
-/// path uses this before handing serialization to [`crate::save_session`].
-/// [`save_as_dialog`] remains only as the standalone synchronous residual.
-pub fn pick_save_as_path(state: &EditorState) -> Option<PathBuf> {
-    rfd::FileDialog::new()
-        .set_title(op_i18n::translate(
-            state.editor_ui.locale,
-            "dialog.pickerSaveTitle",
-        ))
-        .add_filter(op_editor_ui::PRODUCT_NAME, DOCUMENT_EXTENSIONS)
-        .set_file_name(format!(
-            "{}.op",
-            op_editor_core::export_name::document_export_stem(state)
-        ))
-        .save_file()
+/// Production Save As is async via [`crate::file_dialog::FileDialogHost`].
+/// Tests inject a path through [`handle_save_as_with`]; this residual never
+/// opens a native picker.
+fn save_as_dialog(_state: &EditorState) -> Result<Option<PathBuf>, DocIoError> {
+    Ok(None)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,9 +128,10 @@ pub(crate) fn requires_background_save_as_fork(state: &EditorState) -> bool {
     )
 }
 
-/// Legacy synchronous Save As. Standalone documents still use the native
-/// dialog directly; a collaboration identity is routed back to the desktop's
-/// background fork dispatcher before any picker or write can run.
+/// Synchronous Save As residual for tests that inject a path through
+/// [`handle_save_as_with`]. Production menu/shortcut Save As uses
+/// `request_background_save_as`. A collaboration identity is routed back to
+/// the desktop's background fork dispatcher before any write can run.
 pub fn handle_save_as(
     host: &mut WidgetHostNative,
     current_path: &mut Option<PathBuf>,
@@ -221,12 +195,76 @@ fn load_into_host(
     let mut state = loaded.state;
     preserve_app_preferences(host.editor_state(), &mut state);
     state.editor_ui.home.hide();
-    let bound_path = crate::legacy_op_upgrade::prompt_and_save(
-        &mut state,
-        path,
-        &loaded.report,
-        loaded_source_state,
-    )?;
+    if crate::legacy_op_upgrade::upgrade_prompt_needed(path, &loaded.report) {
+        #[cfg(not(test))]
+        {
+            let report = loaded.report.clone();
+            let locale_state_locale = state.editor_ui.locale;
+            let mut slot = Some(state);
+            let parked = crate::message_dialog::with_bound_host(|dialogs, _window| {
+                dialogs.pending_legacy_open = Some(crate::file_dialog::PendingLegacyOpen {
+                    state: slot.take().expect("loaded state"),
+                    source_path: path.to_path_buf(),
+                    report,
+                    loaded_source_state,
+                    open_in_normal_mode,
+                    outgoing_identity: crate::file_dialog::DocumentIdentity {
+                        epoch: host.document_epoch(),
+                        generation: host.editor_state().document_generation(),
+                    },
+                    outgoing_revision: host.editor_state().document_revision(),
+                });
+            });
+            if parked.is_some() {
+                // Start the prompt only after the host borrow ends.
+                // `start_upgrade_prompt` re-enters `with_bound_host`.
+                let started = crate::legacy_op_upgrade::start_upgrade_prompt_with_locale(
+                    locale_state_locale,
+                    path,
+                );
+                if started {
+                    return Ok(None);
+                }
+                if let Some(pending) = crate::message_dialog::with_bound_host(|dialogs, _| {
+                    dialogs.pending_legacy_open.take()
+                })
+                .flatten()
+                {
+                    state = pending.state;
+                } else {
+                    return Ok(None);
+                }
+            } else {
+                state = slot.take().expect("loaded state");
+            }
+        }
+        #[cfg(test)]
+        {
+            let _ = crate::legacy_op_upgrade::prompt_and_save(
+                &mut state,
+                path,
+                &loaded.report,
+                loaded_source_state,
+            )?;
+        }
+    } else {
+        let bound_path = crate::legacy_op_upgrade::prompt_and_save(
+            &mut state,
+            path,
+            &loaded.report,
+            loaded_source_state,
+        )?;
+        return install_loaded_document(host, state, bound_path, open_in_normal_mode);
+    }
+    install_loaded_document(host, state, path.to_path_buf(), open_in_normal_mode)
+}
+
+fn install_loaded_document(
+    host: &mut WidgetHostNative,
+    mut state: EditorState,
+    bound_path: PathBuf,
+    open_in_normal_mode: bool,
+) -> Result<Option<PathBuf>, DocumentOpenError> {
     set_file_name_display(&mut state, Some(&bound_path));
     state.clear_selection();
     state.cad_open_part();
@@ -247,6 +285,53 @@ fn load_into_host(
     Ok(Some(bound_path))
 }
 
+pub(crate) fn install_legacy_open(
+    app: &mut crate::DesktopApp,
+    mut pending: crate::file_dialog::PendingLegacyOpen,
+    choice: Option<crate::message_dialog::Choice>,
+) -> bool {
+    if !app.host.gate_collaboration_action(
+        op_editor_core::CollabGateAction::ReplaceDocument,
+        op_editor_core::CollabEditSource::User,
+    ) {
+        return false;
+    }
+    let bound_path = match crate::legacy_op_upgrade::apply_upgrade_choice(
+        &mut pending.state,
+        &pending.source_path,
+        &pending.report,
+        pending.loaded_source_state,
+        choice,
+    ) {
+        Ok(path) => path,
+        Err(error) => {
+            eprintln!("[open] {error}");
+            show_error_dialog(
+                &app.host,
+                ErrorKind::Open,
+                Some(&pending.source_path),
+                &error.to_string(),
+            );
+            return false;
+        }
+    };
+    match install_loaded_document(
+        &mut app.host,
+        pending.state,
+        bound_path.clone(),
+        pending.open_in_normal_mode,
+    ) {
+        Ok(Some(bound_path)) => {
+            fit_loaded_document(&mut app.host, app.window.as_ref());
+            crate::settings_io::touch_recent(&mut app.host, &bound_path);
+            app.current_path = Some(bound_path);
+            refresh_title(&app.current_path, app.window.as_ref());
+            true
+        }
+        _ => false,
+    }
+}
+
 /// Reopen existing work without inventing a generation or carrying the
 /// previous document's brief, task family, selection, or running state.
 fn open_loaded_normal_workspace(host: &mut WidgetHostNative) {
@@ -261,26 +346,13 @@ fn open_loaded_normal_workspace(host: &mut WidgetHostNative) {
     state.tool = op_editor_core::Tool::Hand;
 }
 
-/// Cmd+O — pop the Open dialog and replace the current document.
+/// Finish File ▸ Open after the native picker returns a path.
 pub fn handle_open(
     host: &mut WidgetHostNative,
     current_path: &mut Option<PathBuf>,
     window: Option<&winit::window::Window>,
+    path: PathBuf,
 ) -> bool {
-    if !crate::persistence_replace_guard::confirm_replace(host, current_path, window) {
-        return false;
-    }
-    let path = match rfd::FileDialog::new()
-        .set_title(op_i18n::translate(
-            host.editor_state().editor_ui.locale,
-            "dialog.pickerOpenTitle",
-        ))
-        .add_filter(op_editor_ui::PRODUCT_NAME, DOCUMENT_EXTENSIONS)
-        .pick_file()
-    {
-        Some(p) => p,
-        None => return false,
-    };
     match load_into_host(host, &path) {
         Ok(Some(bound_path)) => {
             fit_loaded_document(host, window);
@@ -329,24 +401,6 @@ pub fn open_path(
 /// core already classified. The only consumer renders it through `Display`
 /// (stderr line + the native error dialog's detail body), which is
 /// transparent, so the text the user sees is unchanged.
-/// The shared "where do I write this export" picker. Both export actions
-/// go through it so they cannot drift apart on title, filter or locale.
-fn pick_export_path(
-    host: &WidgetHostNative,
-    filter_label: &str,
-    filter_exts: &[&str],
-    default_name: &str,
-) -> Option<std::path::PathBuf> {
-    rfd::FileDialog::new()
-        .set_title(op_i18n::translate(
-            host.editor_state().editor_ui.locale,
-            "dialog.pickerExportTitle",
-        ))
-        .add_filter(filter_label, filter_exts)
-        .set_file_name(default_name)
-        .save_file()
-}
-
 /// Name the export save dialog opens pre-filled with:
 /// `<document>-<node>.<ext>`, from the shared derivation the browser
 /// download also uses, so the same document and selection produce the
@@ -374,15 +428,42 @@ fn export_editor_state_to_path(
 /// `DesktopApp::run_file_action` captures the path BEFORE draining background
 /// saves (a finishing Save As reorders `recent_files` via `touch_recent`), so
 /// a reordered list can never redirect the selection to another entry.
+pub(crate) fn new_document(
+    host: &mut WidgetHostNative,
+    current_path: &mut Option<PathBuf>,
+    window: Option<&winit::window::Window>,
+) -> ActionOutcome {
+    if !host.gate_collaboration_action(
+        op_editor_core::CollabGateAction::ReplaceDocument,
+        op_editor_core::CollabEditSource::User,
+    ) {
+        return ActionOutcome::Noop;
+    }
+    let mut state = EditorState::starter();
+    preserve_app_preferences(host.editor_state(), &mut state);
+    state.editor_ui.home.hide();
+    if !host.replace_editor_state(state) {
+        return ActionOutcome::Noop;
+    }
+    let (vw, vh) = viewport_size_for_window(window);
+    host.fit_content_to_viewport(vw, vh);
+    host.editor_state_mut().mark_saved_revision();
+    // Fresh starter document restarts at revision 0 / page 0 — rotate the
+    // LayerPanel cache owner so the next paint rebuilds (same aliasing as
+    // the Open path).
+    host.force_rotate_layer_panel_owner();
+    host.mark_editor_state_dirty();
+    *current_path = None;
+    refresh_title(current_path, window);
+    ActionOutcome::Saved
+}
+
 pub(crate) fn open_recent_path(
     host: &mut WidgetHostNative,
     current_path: &mut Option<PathBuf>,
     window: Option<&winit::window::Window>,
     path: &std::path::Path,
 ) -> ActionOutcome {
-    if !crate::persistence_replace_guard::confirm_replace(host, current_path, window) {
-        return ActionOutcome::Noop;
-    }
     match load_into_host(host, path) {
         Ok(Some(bound_path)) => {
             fit_loaded_document(host, window);
@@ -420,29 +501,7 @@ pub fn run_action(
             if !crate::persistence_replace_guard::confirm_replace(host, current_path, window) {
                 return ActionOutcome::Noop;
             }
-            if !host.gate_collaboration_action(
-                op_editor_core::CollabGateAction::ReplaceDocument,
-                op_editor_core::CollabEditSource::User,
-            ) {
-                return ActionOutcome::Noop;
-            }
-            let mut state = EditorState::starter();
-            preserve_app_preferences(host.editor_state(), &mut state);
-            state.editor_ui.home.hide();
-            if !host.replace_editor_state(state) {
-                return ActionOutcome::Noop;
-            }
-            let (vw, vh) = viewport_size_for_window(window);
-            host.fit_content_to_viewport(vw, vh);
-            host.editor_state_mut().mark_saved_revision();
-            // Fresh starter document restarts at revision 0 / page 0 — rotate the
-            // LayerPanel cache owner so the next paint rebuilds (same aliasing as
-            // the Open path).
-            host.force_rotate_layer_panel_owner();
-            host.mark_editor_state_dirty();
-            *current_path = None;
-            refresh_title(current_path, window);
-            ActionOutcome::Saved
+            new_document(host, current_path, window)
         }
         FileAction::Home => {
             host.editor_state_mut().editor_ui.entry_surface = op_editor_core::EntrySurface::Home;
@@ -450,7 +509,14 @@ pub fn run_action(
             host.mark_editor_state_dirty();
             ActionOutcome::Noop
         }
-        FileAction::Open => ActionOutcome::saved_or_noop(handle_open(host, current_path, window)),
+        FileAction::Open => {
+            // `DesktopApp::run_file_action` confirms, then starts the async
+            // picker. Direct `run_action` callers must not block on rfd.
+            if !crate::persistence_replace_guard::confirm_replace(host, current_path, window) {
+                return ActionOutcome::Noop;
+            }
+            ActionOutcome::Noop
+        }
         FileAction::Save => handle_save(host, current_path, window).into_action_outcome(),
         FileAction::SaveAs => handle_save_as(host, current_path, window).into_action_outcome(),
         FileAction::ExportImage => {
@@ -460,116 +526,15 @@ pub fn run_action(
             host.mark_editor_state_dirty();
             ActionOutcome::Noop
         }
-        FileAction::ExportGlb => {
-            use op_host_services::export::{self, EditorExportScope};
-            let scope = EditorExportScope::Glb;
-            let name = export::default_export_file_name(host.editor_state(), &scope);
-            if let Some(path) = pick_export_path(host, "glTF Binary", &["glb"], &name) {
-                if let Err(e) =
-                    export::export_editor_state_to_path(host.editor_state(), &scope, &path)
-                {
-                    show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
-                }
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::ExportImageConfirm => {
-            use op_editor_core::editor_ui_state::ExportFormat as Fmt;
-            let fmt = host.editor_state().editor_ui.export_format;
-            let (filter_label, filter_exts): (&str, &[&str]) = match fmt {
-                Fmt::Png => ("PNG", &["png"]),
-                Fmt::Jpeg => ("JPEG", &["jpg", "jpeg"]),
-                Fmt::Webp => ("WEBP", &["webp"]),
-                Fmt::Svg => ("SVG", &["svg"]),
-                Fmt::Pdf => ("PDF", &["pdf"]),
-            };
-            let default_name = export_dialog_default_name(host.editor_state());
-            if let Some(path) = pick_export_path(host, filter_label, filter_exts, &default_name) {
-                let result = export_editor_state_to_path(host.editor_state(), &path);
-                if let Err(e) = result {
-                    eprintln!("[export-image] {e}");
-                    show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
-                }
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::ExportMotionConfirm => {
-            use op_host_services::export::{self, EditorExportScope};
-            let Some(request) = host
-                .editor_state_mut()
-                .editor_ui
-                .motion_export
-                .pending
-                .take()
-            else {
-                return ActionOutcome::Noop;
-            };
-            let format = request.format;
-            let scope = EditorExportScope::Motion(request);
-            let name = export::default_export_file_name(host.editor_state(), &scope);
-            if let Some(path) = pick_export_path(host, format.label(), &[format.extension()], &name)
-            {
-                if let Err(error) =
-                    export::export_editor_state_to_path(host.editor_state(), &scope, &path)
-                {
-                    eprintln!("[export-motion] {error}");
-                    show_error_dialog(host, ErrorKind::Export, Some(&path), &error.to_string());
-                }
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::ExportDeckPdfSelection => {
-            // The same picker and the same exporter as the PDF branch
-            // above, with the board list narrowed to the selection. It
-            // does NOT go through `export_editor_state_to_path`: that
-            // function's job is "render this document in
-            // `export_format`", and the scope here belongs to the action
-            // rather than to the format.
-            let boards =
-                op_editor_core::preview_slideshow::selected_page_boards(host.editor_state());
-            if let Some(path) = pick_export_path(host, "PDF", &["pdf"], "openpencil-slides.pdf") {
-                let result = op_host_services::export_pdf::export_deck_pdf_boards(
-                    host.editor_state(),
-                    &path,
-                    &boards,
-                );
-                if let Err(e) = result {
-                    eprintln!("[export-deck-pdf-selection] {e}");
-                    show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
-                }
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::ExportAllFrames => {
-            host.editor_state_mut()
-                .editor_ui
-                .image_panel
-                .close_popovers();
-            crate::persistence_export_batch::handle_export_all_frames(host);
-            ActionOutcome::Noop
-        }
-        FileAction::ExportSlideshowHtml => {
-            host.editor_state_mut()
-                .editor_ui
-                .image_panel
-                .close_popovers();
-            crate::persistence_export_html::handle_export_slideshow_html(host);
-            ActionOutcome::Noop
-        }
-        FileAction::ExportPptx => {
-            host.editor_state_mut()
-                .editor_ui
-                .image_panel
-                .close_popovers();
-            crate::persistence_export_pptx::handle_export_pptx(host);
-            ActionOutcome::Noop
-        }
-        FileAction::Share => {
-            host.editor_state_mut()
-                .editor_ui
-                .image_panel
-                .close_popovers();
-            crate::persistence_share::handle_share(host, current_path.as_deref());
+        FileAction::ExportGlb
+        | FileAction::ExportImageConfirm
+        | FileAction::ExportMotionConfirm
+        | FileAction::ExportDeckPdfSelection
+        | FileAction::ExportAllFrames
+        | FileAction::ExportSlideshowHtml
+        | FileAction::ExportPptx
+        | FileAction::Share => {
+            // `DesktopApp::run_file_action` starts the async picker.
             ActionOutcome::Noop
         }
         FileAction::OpenRecent(i) => {
@@ -582,7 +547,12 @@ pub fn run_action(
             else {
                 return ActionOutcome::Noop;
             };
-            open_recent_path(host, current_path, window, &path)
+            {
+                if !crate::persistence_replace_guard::confirm_replace(host, current_path, window) {
+                    return ActionOutcome::Noop;
+                }
+                open_recent_path(host, current_path, window, &path)
+            }
         }
         FileAction::ClearRecent => {
             host.editor_state_mut().editor_ui.recent_files.clear();
@@ -596,20 +566,9 @@ pub fn run_action(
             ) {
                 return ActionOutcome::Noop;
             }
-            let path = match rfd::FileDialog::new()
-                .set_title(op_i18n::translate(
-                    host.editor_state().editor_ui.locale,
-                    "dialog.pickerOpenTitle",
-                ))
-                .add_filter("HTML / ZIP", &["html", "htm", "zip"])
-                .pick_file()
-            {
-                Some(p) => p,
-                None => return ActionOutcome::Noop,
-            };
-            // Same worker-thread rationale as the Figma branch: the CSS
-            // cascade + resource fetch takes seconds on a real page.
-            ActionOutcome::HtmlImportStarted(path)
+            // `DesktopApp::run_file_action` starts the async picker; the
+            // poller calls `begin_html_import` after a path is chosen.
+            ActionOutcome::Noop
         }
         FileAction::ImportFigma => {
             if !host.gate_collaboration_action(
@@ -618,57 +577,13 @@ pub fn run_action(
             ) {
                 return ActionOutcome::Noop;
             }
-            let path = match rfd::FileDialog::new()
-                .set_title(op_i18n::translate(
-                    host.editor_state().editor_ui.locale,
-                    "dialog.pickerOpenTitle",
-                ))
-                .add_filter("Figma", &["fig"])
-                .pick_file()
-            {
-                Some(p) => p,
-                None => return ActionOutcome::Noop,
-            };
-            // Spawn the parse on a worker thread so the UI keeps
-            // repainting (a 2–3 MB .fig with hundreds of nodes takes
-            // multiple seconds; running it on the main thread freezes
-            // the window). The desktop runner picks up the session in
-            // the next `RedrawRequested` pump and applies the result
-            // when it lands.
-            ActionOutcome::FigmaImportStarted(path)
+            // `DesktopApp::run_file_action` starts the async picker; the
+            // poller calls `begin_figma_import` after a path is chosen.
+            ActionOutcome::Noop
         }
         FileAction::FinishFigmaImport(selection) => ActionOutcome::FigmaImportSelection(selection),
-        FileAction::ImportImageOrSvg => {
-            if host.gate_collaboration_action(
-                op_editor_core::CollabGateAction::Document(
-                    op_editor_core::CollabDocumentMutation::NodeBatch,
-                ),
-                op_editor_core::CollabEditSource::Import,
-            ) {
-                crate::persistence_image::handle_import_image_or_svg(host);
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::PickFillImage => {
-            if host.gate_collaboration_action(
-                op_editor_core::CollabGateAction::Document(
-                    op_editor_core::CollabDocumentMutation::NodeBatch,
-                ),
-                op_editor_core::CollabEditSource::Import,
-            ) {
-                crate::persistence_image::handle_pick_fill_image(host);
-            }
-            ActionOutcome::Noop
-        }
-        FileAction::RelinkImage => {
-            if host.gate_collaboration_action(
-                op_editor_core::CollabGateAction::Document(
-                    op_editor_core::CollabDocumentMutation::NodeBatch,
-                ),
-                op_editor_core::CollabEditSource::Import,
-            ) {
-                crate::persistence_image::handle_relink_image(host);
-            }
+        FileAction::ImportImageOrSvg | FileAction::PickFillImage | FileAction::RelinkImage => {
+            // `DesktopApp::run_file_action` starts the async picker.
             ActionOutcome::Noop
         }
     }
@@ -692,6 +607,101 @@ pub(crate) fn refresh_title(
         None => op_editor_ui::PRODUCT_NAME.to_string(),
     };
     window.set_title(&title);
+}
+
+pub(crate) fn finish_export_glb(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
+    use op_host_services::export::{self, EditorExportScope};
+    if let Err(e) =
+        export::export_editor_state_to_path(host.editor_state(), &EditorExportScope::Glb, &path)
+    {
+        show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
+    }
+}
+
+pub(crate) fn finish_export_image(
+    host: &mut WidgetHostNative,
+    snapshot: &crate::file_dialog::ExportImageSnapshot,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
+    let Some(index) = snapshot.page.resolve_index(host.editor_state()) else {
+        show_error_dialog(
+            host,
+            ErrorKind::Export,
+            Some(&path),
+            "the captured export page is no longer in the document",
+        );
+        return;
+    };
+    let live_format = host.editor_state().editor_ui.export_format;
+    let live_scale = host.editor_state().editor_ui.export_scale;
+    let live_page = host.editor_state().ui.active_page_index;
+    let live_selection = host.editor_state().selection.clone();
+    let _ = host.editor_state_mut().set_active_page(index);
+    {
+        let state = host.editor_state_mut();
+        state.editor_ui.export_format = snapshot.format;
+        state.editor_ui.export_scale = snapshot.scale;
+        state.selection = snapshot.selection.clone();
+    }
+    let export_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        export_editor_state_to_path(host.editor_state(), &path)
+    }));
+    {
+        let state = host.editor_state_mut();
+        let _ = state.set_active_page(live_page);
+        state.editor_ui.export_format = live_format;
+        state.editor_ui.export_scale = live_scale;
+        state.selection = live_selection;
+    }
+    match export_result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            eprintln!("[export-image] {e}");
+            show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+pub(crate) fn finish_export_motion(
+    host: &mut WidgetHostNative,
+    request: op_editor_core::motion_export::MotionExportRequest,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
+    use op_host_services::export::{self, EditorExportScope};
+    let scope = EditorExportScope::Motion(request);
+    if let Err(error) = export::export_editor_state_to_path(host.editor_state(), &scope, &path) {
+        eprintln!("[export-motion] {error}");
+        show_error_dialog(host, ErrorKind::Export, Some(&path), &error.to_string());
+    }
+}
+
+pub(crate) fn finish_export_deck_pdf(
+    host: &mut WidgetHostNative,
+    boards: &[String],
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
+    let export_result =
+        op_host_services::export_pdf::export_deck_pdf_boards(host.editor_state(), &path, boards);
+    if let Err(e) = export_result {
+        eprintln!("[export-deck-pdf-selection] {e}");
+        show_error_dialog(host, ErrorKind::Export, Some(&path), &e.to_string());
+    }
 }
 
 /// Pop a native error dialog. Used by Open / Save / Export when the

@@ -25,6 +25,11 @@ use winit::window::{Window, WindowId};
 
 impl ApplicationHandler<DesktopEvent> for DesktopApp {
     fn new_events(&mut self, event_loop: &ActiveEventLoop, cause: StartCause) {
+        self.bind_dialog_context();
+        // Casement sends Init before Resumed, while AppKit is still starting.
+        if !matches!(cause, StartCause::Init) {
+            self.file_dialogs.clear_native_poll_deferral();
+        }
         self.refresh_host_clock();
         // Live MCP requests must not wait for `RedrawRequested`. Window systems
         // may throttle redraws while a window is occluded or while a previous
@@ -36,6 +41,10 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         }
         if self.collab_runtime.poll(&mut self.host) {
             self.request_redraw(true);
+        }
+        self.poll_file_dialog();
+        if self.take_exit_after_close_save() {
+            self.exit_after_close(event_loop);
         }
         if self.mcp_shutdown_requested() {
             // Finalize-lifecycle invariant (0718-1-k3-1 postmortem) — see
@@ -82,7 +91,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         // macOS open-documents Apple event — a Finder double-click /
         // `open file` / Dock drop on the already-running app. The
         // AppKit event wakes the loop, so draining here is prompt.
-        if self.drain_opened_files() {
+        if self.window.is_some() && self.drain_opened_files() {
             self.request_redraw(true);
         }
         // Keep the native File ▸ Open Recent submenu in sync with the recent
@@ -92,6 +101,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        self.bind_dialog_context();
         if self.window.is_some() {
             return;
         }
@@ -196,6 +206,9 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         }
 
         self.window = Some(window);
+        // First resume binds before the window exists. Rebind now so the
+        // startup open / legacy-upgrade prompt has a parent handle.
+        self.bind_dialog_context();
         // Replay last session's CLI connections (silent probes, one at a
         // time) so the user isn't greeted by five "Connect" buttons on
         // every launch.
@@ -418,6 +431,9 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: DesktopEvent) {
+        self.bind_dialog_context();
+        self.file_dialogs.clear_native_poll_deferral();
+        self.poll_file_dialog();
         match event {
             #[cfg(target_os = "macos")]
             DesktopEvent::MenuWake => {
@@ -472,6 +488,15 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
                 if self.poll_background_save() {
                     self.request_redraw(true);
                 }
+                if self.take_exit_after_close_save() {
+                    self.exit_after_close(event_loop);
+                }
+            }
+            DesktopEvent::DialogReady => {
+                self.poll_file_dialog();
+                if self.take_exit_after_close_save() {
+                    self.exit_after_close(event_loop);
+                }
             }
         }
     }
@@ -487,6 +512,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         // `apply_backspace` etc. stamp `caret_anchor_ms` with the
         // CURRENT timestamp, not the one captured at the previous
         // RedrawRequested.
+        self.bind_dialog_context();
         self.refresh_host_clock();
         // Fast-path high-frequency pointer/scroll/pinch input so 120–1000 Hz
         // trackpad and drag streams never touch settings fingerprinting,

@@ -26,10 +26,15 @@ impl DesktopApp {
     /// SSH subview "导入现有密钥" — pick a private key file and import it into
     /// the key store, then refresh the list.
     pub(crate) fn import_ssh_key(&mut self) {
-        let Some(source) = rfd::FileDialog::new()
-            .set_title("Import SSH private key")
-            .pick_file()
-        else {
+        let _ = self.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportSshKey,
+            Some("Import SSH private key".to_string()),
+            Vec::new(),
+        );
+    }
+
+    pub(crate) fn finish_import_ssh_key(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(source) = result else {
             return; // user cancelled
         };
         // Name the imported key after its file stem so the list shows

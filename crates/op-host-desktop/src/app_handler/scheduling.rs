@@ -37,7 +37,8 @@ fn animation_wake_instant(clock_start: Instant, now: Instant, deadline_ms: u64) 
 /// before the editor locale is meaningfully in play, and it must read
 /// for the affected users (typically machines with a missing/old GPU
 /// driver or a software-only OpenGL renderer).
-fn show_gpu_init_error_dialog(err: &DesktopSurfaceError) {
+fn show_gpu_init_error_dialog(app: &mut DesktopApp, err: &DesktopSurfaceError) {
+    app.bind_dialog_context();
     let body = format!(
         "OP Studio could not initialize the graphics (OpenGL) backend and has to close.\n\
          无法初始化图形 (OpenGL) 渲染引擎，程序即将退出。\n\n\
@@ -248,6 +249,9 @@ impl DesktopApp {
             self.pending_render_context_init = false;
             return true;
         }
+        if self.error.is_some() || self.file_dialogs.exit_after_alert {
+            return false;
+        }
         let Some(window) = self.window.as_ref() else {
             return false;
         };
@@ -279,9 +283,13 @@ impl DesktopApp {
                 // vanish. Surface the failure in a native dialog so the
                 // user sees a real reason (GPU driver / OpenGL) instead of
                 // a mystery crash.
-                show_gpu_init_error_dialog(&err);
+                show_gpu_init_error_dialog(self, &err);
                 self.error = Some(err);
-                event_loop.exit();
+                if self.file_dialogs.is_pending() {
+                    self.file_dialogs.exit_after_alert = true;
+                } else {
+                    event_loop.exit();
+                }
                 false
             }
         }

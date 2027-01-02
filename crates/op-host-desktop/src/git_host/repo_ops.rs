@@ -74,7 +74,11 @@ impl DesktopApp {
     pub(super) fn run_branch_merge(&mut self, other: &str) {
         // A clean merge reloads the document — confirm first so the
         // reload cannot silently discard unsaved in-memory edits.
-        if !self.collaboration_allows_git_worktree_rewrite() || !self.confirm_document_reload() {
+        if !self.collaboration_allows_git_worktree_rewrite()
+            || !self.confirm_document_reload(crate::git_host::GitReloadFollowUp::MergeBranch {
+                other: other.to_string(),
+            })
+        {
             return;
         }
         let Some(result) = self.git_session.merge_branch(other) else {
@@ -129,15 +133,21 @@ impl DesktopApp {
             return;
         };
         // The completed merge reloads the document — confirm first.
-        if !self.confirm_document_reload() {
-            // Declined — restore the resolution view untouched.
-            self.host
-                .editor_state_mut()
-                .editor_ui
-                .git_panel
-                .merge_resolve = Some(state);
+        self.file_dialogs.pending_merge_resolve = Some(state.clone());
+        if !self.confirm_document_reload(crate::git_host::GitReloadFollowUp::ApplyMergeResolution) {
+            if !self.reload_prompt_is_pending() {
+                // Declined, or another dialog blocked this prompt —
+                // restore the resolution view untouched.
+                self.host
+                    .editor_state_mut()
+                    .editor_ui
+                    .git_panel
+                    .merge_resolve = Some(state);
+                self.file_dialogs.pending_merge_resolve = None;
+            }
             return;
         }
+        self.file_dialogs.pending_merge_resolve = None;
         match self.git_session.merge_branch_resolved(&state) {
             Some(Ok(report)) if report.outcome == op_git::MergeOutcome::Conflict => {
                 // A conflict still slipped through (e.g. the branch
@@ -255,7 +265,11 @@ impl DesktopApp {
     /// Empty-state "Open" card — pick an existing repo folder and bind
     /// it. The open doc is tracked only when it lives inside the repo.
     pub(super) fn open_existing_repo(&mut self) {
-        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+        let _ = self.start_pick_folder(crate::file_dialog::DialogPurpose::OpenGitRepo, None);
+    }
+
+    pub(crate) fn finish_open_git_repo(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(folder) = result else {
             return;
         };
         match op_git::GitRepo::discover(&folder) {
@@ -291,7 +305,11 @@ impl DesktopApp {
     /// Clone wizard "浏览…" — a native folder picker for the clone
     /// destination, written back into the form's destination input.
     pub(super) fn pick_clone_dest(&mut self) {
-        let Some(folder) = rfd::FileDialog::new().pick_folder() else {
+        let _ = self.start_pick_folder(crate::file_dialog::DialogPurpose::PickCloneDest, None);
+    }
+
+    pub(crate) fn finish_pick_clone_dest(&mut self, result: crate::file_dialog::DialogResult) {
+        let crate::file_dialog::DialogResult::Path(folder) = result else {
             return;
         };
         let path = folder.to_string_lossy().to_string();

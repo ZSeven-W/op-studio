@@ -123,15 +123,19 @@ impl DesktopApp {
         self.request_redraw(true);
     }
 
-    fn pick_video(&mut self) -> Option<PathBuf> {
+    fn start_pick_video(&mut self, request: NativeVideoRequest) {
         let locale = self.host.editor_state().editor_ui.locale;
-        rfd::FileDialog::new()
-            .set_title(op_i18n::translate(locale, "video.import"))
-            .add_filter(
-                op_i18n::translate(locale, "video.title"),
-                op_video::VIDEO_EXTENSIONS,
-            )
-            .pick_file()
+        let title = op_i18n::translate(locale, "video.import").to_string();
+        let filter = op_i18n::translate(locale, "video.title").to_string();
+        let extensions = op_video::VIDEO_EXTENSIONS
+            .iter()
+            .map(|ext| (*ext).to_string())
+            .collect();
+        let _ = self.start_pick_file(
+            crate::file_dialog::DialogPurpose::ImportVideo { request },
+            Some(title),
+            vec![(filter, extensions)],
+        );
     }
 
     /// Advance imports and report failures. Returns whether anything changed.
@@ -152,9 +156,8 @@ impl DesktopApp {
         if let Some(request) = timeline.video_request.take() {
             changed = true;
             if allowed(self) {
-                if let Some(path) = self.pick_video() {
-                    self.queue_video(request, path);
-                }
+                self.start_pick_video(request);
+                return true;
             }
         }
         if self.video.job.is_none() {
@@ -173,6 +176,17 @@ impl DesktopApp {
             self.host.mark_editor_state_dirty();
         }
         changed
+    }
+
+    pub(crate) fn finish_import_video(
+        &mut self,
+        request: NativeVideoRequest,
+        result: crate::file_dialog::DialogResult,
+    ) {
+        let crate::file_dialog::DialogResult::Path(path) = result else {
+            return;
+        };
+        self.queue_video(request, path);
     }
 
     fn start_video_job(&mut self, pending: Pending) {

@@ -24,20 +24,25 @@ impl DesktopApp {
     /// When the probe reports a newer release, offer to open the
     /// download page — once per check.
     pub(crate) fn poll_update_probe(&mut self) -> bool {
-        let Some(status) = self.update_probe.poll() else {
-            return false;
-        };
-        let available = matches!(status, op_editor_core::UpdateStatus::Available { .. });
-        self.host.editor_state_mut().editor_ui.update_status = status.clone();
-        self.host.mark_editor_state_dirty();
-        if available && !self.update_prompt_shown {
-            self.update_prompt_shown = true;
-            if let op_editor_core::UpdateStatus::Available { version } = &status {
+        let mut changed = false;
+        if let Some(status) = self.update_probe.poll() {
+            self.host.editor_state_mut().editor_ui.update_status = status;
+            self.host.mark_editor_state_dirty();
+            changed = true;
+        }
+        if !self.update_prompt_shown {
+            if let op_editor_core::UpdateStatus::Available { version } =
+                self.host.editor_state().editor_ui.update_status.clone()
+            {
                 let locale = self.host.editor_state().editor_ui.locale;
-                prompt_update_available(locale, version);
+                self.bind_dialog_context();
+                if prompt_update_available(locale, &version) {
+                    self.update_prompt_shown = true;
+                    changed = true;
+                }
             }
         }
-        true
+        changed
     }
 
     /// Drain a finished background `git pull` into the Git panel.
@@ -81,9 +86,7 @@ impl DesktopApp {
                             ) != base
                         })
                         .unwrap_or(false);
-                    if !edited_during_pull || self.confirm_document_reload() {
-                        self.reload_tracked_document();
-                    }
+                    self.request_post_pull_reload(edited_during_pull);
                 }
             }
             Err(err) => {
@@ -92,6 +95,30 @@ impl DesktopApp {
         }
         self.refresh_git_panel();
         true
+    }
+
+    /// Reload after a pull, parking the request when the dialog host cannot
+    /// start the unsaved-changes prompt yet.
+    pub(crate) fn request_post_pull_reload(&mut self, edited_during_pull: bool) {
+        if !edited_during_pull {
+            self.file_dialogs.pending_post_pull_reload = None;
+            self.reload_tracked_document();
+            return;
+        }
+        if self.confirm_document_reload(crate::git_host::GitReloadFollowUp::PostPullReload) {
+            self.file_dialogs.pending_post_pull_reload = None;
+            self.reload_tracked_document();
+            return;
+        }
+        if matches!(
+            self.file_dialogs.active_purpose(),
+            Some(crate::file_dialog::DialogPurpose::ConfirmReload {
+                follow_up: crate::git_host::GitReloadFollowUp::PostPullReload
+            })
+        ) {
+            return;
+        }
+        self.file_dialogs.pending_post_pull_reload = Some(self.live_document_identity());
     }
 
     /// Drain a finished background `git push` into the Git panel.

@@ -208,9 +208,7 @@ impl DesktopApp {
                             "teardown-backstop",
                         );
                         if self.confirm_close() {
-                            self.host.flush_settings_input();
-                            op_host_services::settings_io::save(self.host.editor_state());
-                            event_loop.exit();
+                            self.exit_after_close(event_loop);
                         }
                     }
                     WindowControlRequest::Minimize => {
@@ -301,22 +299,21 @@ impl DesktopApp {
         }
         // A click on the attach button raises
         // `pending_attachment_pick` — open the file picker.
-        if chat_attachment::drain_attachment_pick(&mut self.host) {
+        if chat_attachment::drain_attachment_pick(self) {
             self.request_redraw(true);
         }
         // #20 theme presets — drain the preset dropdown's
-        // pending `.optheme` import / export (blocking rfd
-        // dialog, like `persistence::run_action` below).
-        if crate::cad_files::drain(&mut self.host) {
+        // pending `.optheme` import / export (async picker).
+        if crate::cad_files::drain(self) {
             self.request_redraw(true);
         }
-        if crate::theme_preset_host::drain_preset_io(&mut self.host) {
+        if crate::theme_preset_host::drain_preset_io(self) {
             self.request_redraw(true);
         }
         // Font import / removal raised by the property-panel
-        // font picker — open the rfd dialog / run FontStore IO,
+        // font picker — start the async picker / run FontStore IO,
         // then refresh the picker's imported-family snapshot.
-        let font_request_ran = crate::font_import_host::drain_font_requests(&mut self.host);
+        let font_request_ran = crate::font_import_host::drain_font_requests(self);
         if font_request_ran {
             self.host.refresh_missing_fonts_prompt();
             self.request_redraw(true);
@@ -352,12 +349,12 @@ impl DesktopApp {
                 self.request_background_save();
             } else {
                 // The file menu just closed (file_menu_open=false set
-                // in dispatch_file_menu_press), but `run_action` opens
-                // a BLOCKING native rfd dialog. `request_redraw` only
-                // defers a repaint to the next frame, which never
-                // arrives before the modal — so paint one synchronous
-                // frame here to actually dismiss the menu before the
-                // dialog covers it.
+                // in dispatch_file_menu_press). Open / HTML / Figma
+                // start a parented async sheet; other pickers still
+                // block. `request_redraw` only defers a repaint to the
+                // next frame, which never arrives before the sheet —
+                // so paint one synchronous frame here to dismiss the
+                // menu before the dialog appears.
                 if let Some(renderer) = self.renderer.as_mut() {
                     let _ = frame::paint(
                         renderer,

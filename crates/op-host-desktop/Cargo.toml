@@ -215,7 +215,7 @@ winit = { package = "casement", path = "../../vendor/casement", default-features
 serde = { workspace = true }
 serde_json = { workspace = true }
 toml_edit = "0.25"
-rfd = "0.16.1"
+rfd = { version = "0.16.1", features = ["common-controls-v6"] }
 # OS clipboard for Cmd+C / Cmd+V / Cmd+X, including canvas images.
 # Native Wayland access is opt-in in arboard; without this feature a
 # Wayland session still probes X11/XWayland and misses clipboard offers

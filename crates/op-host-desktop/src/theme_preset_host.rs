@@ -69,11 +69,19 @@ pub fn persist_if_dirty(state: &mut EditorState) {
     }
 }
 
+fn preset_filters() -> Vec<(String, Vec<String>)> {
+    vec![(
+        "OP Studio Theme Preset".to_string(),
+        vec!["optheme".to_string()],
+    )]
+}
+
 /// Drain a pending `.optheme` import/export raised by the preset
-/// dropdown. Blocking (rfd), like `persistence::run_action`. Returns
+/// dropdown. Starts an async picker and returns immediately. Returns
 /// `true` when an action ran (caller requests a redraw).
-pub fn drain_preset_io(host: &mut WidgetHostNative) -> bool {
-    let Some(action) = host
+pub fn drain_preset_io(app: &mut crate::DesktopApp) -> bool {
+    let Some(action) = app
+        .host
         .editor_state_mut()
         .editor_ui
         .pending_theme_preset_io
@@ -82,15 +90,30 @@ pub fn drain_preset_io(host: &mut WidgetHostNative) -> bool {
         return false;
     };
     match action {
-        ThemePresetIo::Export => export_preset_dialog(host.editor_state()),
+        ThemePresetIo::Export => {
+            let file_name = format!(
+                "{}.optheme",
+                sanitize_preset_file_stem(THEME_PRESET_EXPORT_NAME)
+            );
+            let _ = app.start_save_file(
+                crate::file_dialog::DialogPurpose::ExportThemePreset,
+                None,
+                preset_filters(),
+                Some(file_name),
+            );
+        }
         ThemePresetIo::Import => {
-            if host.gate_collaboration_action(
+            if app.host.gate_collaboration_action(
                 op_editor_core::CollabGateAction::Document(
                     op_editor_core::CollabDocumentMutation::DocumentSetting,
                 ),
                 op_editor_core::CollabEditSource::Import,
             ) {
-                import_preset_dialog(host);
+                let _ = app.start_pick_file(
+                    crate::file_dialog::DialogPurpose::ImportThemePreset,
+                    None,
+                    preset_filters(),
+                );
             }
         }
     }
@@ -100,16 +123,8 @@ pub fn drain_preset_io(host: &mut WidgetHostNative) -> bool {
 /// TS `exportThemePreset` (`theme-preset-io.ts:33-75`): fixed
 /// `theme-preset` name, sanitized `.optheme` file name, pretty JSON.
 /// Cancel silently returns (TS catch → return).
-fn export_preset_dialog(state: &EditorState) {
-    let file_name = format!(
-        "{}.optheme",
-        sanitize_preset_file_stem(THEME_PRESET_EXPORT_NAME)
-    );
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("OP Studio Theme Preset", &["optheme"])
-        .set_file_name(&file_name)
-        .save_file()
-    else {
+pub(crate) fn finish_export_preset(state: &EditorState, result: crate::file_dialog::DialogResult) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     let json = preset_file_to_json(
@@ -130,11 +145,11 @@ fn export_preset_dialog(state: &EditorState) {
 /// pick a `.optheme`, validate, merge themes + variables into the
 /// document. An invalid file is a silent no-op in TS (resolves
 /// `null`); the Rust host logs it. One undo step per import.
-fn import_preset_dialog(host: &mut WidgetHostNative) {
-    let Some(path) = rfd::FileDialog::new()
-        .add_filter("OP Studio Theme Preset", &["optheme"])
-        .pick_file()
-    else {
+pub(crate) fn finish_import_preset(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
     let raw = match std::fs::read_to_string(&path) {

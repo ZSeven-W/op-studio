@@ -292,6 +292,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "MCP 설정 · 캔버스 보기 공유",
         "mcp.stopped" => "따라가기 중지됨",
         "mcp.resume" => "다시 시작",
+        "dialog.replace" => "교체",
+        "dialog.numberedCopy" => "번호가 붙은 복사본",
+        "dialog.keepBoth" => "둘 다 유지",
         _ => return None,
     })
 }

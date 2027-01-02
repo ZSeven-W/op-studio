@@ -288,6 +288,9 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "mcp.settings" => "Ajustes MCP · Compartir vista",
         "mcp.stopped" => "Seguimiento detenido",
         "mcp.resume" => "Reanudar",
+        "dialog.replace" => "Reemplazar",
+        "dialog.numberedCopy" => "Copia numerada",
+        "dialog.keepBoth" => "Conservar ambos",
         _ => return None,
     })
 }

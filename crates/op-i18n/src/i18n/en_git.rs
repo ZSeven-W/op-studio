@@ -326,7 +326,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … and {{count}} more",
         "git.panel.diffError" => "(diff failed: {{message}})",
         "git.reload.confirmTitle" => "Unsaved changes",
-        "git.reload.confirmBody" => "This Git action reloads the document from disk and discards your unsaved edits.\n\nYes = Save first · No = Discard · Cancel = stay.",
+        "git.reload.confirmBody" => "This Git action reloads the document from disk and discards your unsaved edits.",
         "git.gitError.notFound" => "Git is not installed — install Git to use version control.",
         "git.gitError.notARepo" => "Not a git repository: {{detail}}",
         "git.gitError.commandFailed" => "The git command failed:\n{{detail}}",

@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … और {{count}} अधिक",
         "git.panel.diffError" => "(डिफ़ विफल: {{message}})",
         "git.reload.confirmTitle" => "असहेजे गए बदलाव",
-        "git.reload.confirmBody" => "यह Git क्रिया दस्तावेज़ को डिस्क से फिर लोड करती है और आपके असहेजे बदलाव हटा देती है।\n\nहाँ = पहले सहेजें · नहीं = छोड़ें · रद्द करें = बने रहें।",
+        "git.reload.confirmBody" => "यह Git क्रिया दस्तावेज़ को डिस्क से फिर लोड करती है और आपके असहेजे बदलाव हटा देती है।",
         "git.gitError.notFound" => "Git इंस्टॉल नहीं है — संस्करण नियंत्रण उपयोग करने के लिए Git इंस्टॉल करें।",
         "git.gitError.notARepo" => "यह git रिपॉज़िटरी नहीं है: {{detail}}",
         "git.gitError.commandFailed" => "git कमांड विफल रही:\n{{detail}}",

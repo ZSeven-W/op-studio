@@ -507,7 +507,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "figma.convertFailed" => "轉換 Figma 檔案失敗",
         "figma.overwriteTitle" => "同名 OP Studio 檔案已存在",
         "figma.overwriteBody" => {
-            "“{{name}}” 已存在。\n\n是 = 覆蓋 · 否 = 保留兩份（產生編號副本） · 取消 = 不匯入。"
+            "“{{name}}” 已存在。"
         }
         "figma.parsing" => "正在解析 .fig 檔案...",
         "figma.converting" => "正在轉換節點...",
@@ -627,7 +627,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "settings.system.currentVersion" => "目前版本",
         "dialog.unsavedTitle" => "有未儲存的變更",
         "dialog.closeBody" => {
-            "“{{name}}”有未儲存的變更。\n\n是 = 儲存,否 = 不儲存,取消 = 返回繼續編輯。"
+            "“{{name}}”有未儲存的變更。"
         }
         "dialog.untitledDocument" => "未命名文件",
         "dialog.openErrorTitle" => "無法開啟檔案",
@@ -706,7 +706,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "ai.quickAction.barbershop" => "管理理髮店顧客的奢華網頁應用程式",
         "ai.quickAction.barbershopPrompt" => "設計一個用於管理理髮店顧客的奢華網頁應用程式",
         "dialog.upgradeOpTitle" => "要更新這個 OP Studio 檔案嗎？",
-        "dialog.upgradeOpBody" => "開啟「{{name}}」時已修復其舊版 OP Studio 格式。\n\n是 = 以目前格式取代 · 否 = 保留原檔並建立編號副本 · 取消 = 不轉換直接開啟。",
+        "dialog.upgradeOpBody" => "開啟「{{name}}」時已修復其舊版 OP Studio 格式。",
         "ai.designProgress.narration.planning" => "我正在將需求整理成清楚的畫面結構。",
         "ai.designProgress.narration.plannedOne" => "我已將頁面規劃為 1 個區塊。我會先完成它，再完善整個畫面。",
         "ai.designProgress.narration.plannedMany" => "我已將頁面規劃為 {{count}} 個區塊。我會逐一完成，再完善整個畫面。",

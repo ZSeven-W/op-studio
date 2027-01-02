@@ -322,7 +322,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "git.merge.andMore" => "    … và {{count}} nữa",
         "git.panel.diffError" => "(không lấy được diff: {{message}})",
         "git.reload.confirmTitle" => "Thay đổi chưa lưu",
-        "git.reload.confirmBody" => "Hành động Git này tải lại tài liệu từ đĩa và loại bỏ các chỉnh sửa chưa lưu của bạn.\n\nCó = Lưu trước · Không = Bỏ · Hủy = ở lại.",
+        "git.reload.confirmBody" => "Hành động Git này tải lại tài liệu từ đĩa và loại bỏ các chỉnh sửa chưa lưu của bạn.",
         "git.gitError.notFound" => "Git chưa được cài đặt — hãy cài Git để dùng kiểm soát phiên bản.",
         "git.gitError.notARepo" => "Không phải kho git: {{detail}}",
         "git.gitError.commandFailed" => "Lệnh git thất bại:\n{{detail}}",

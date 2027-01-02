@@ -124,6 +124,14 @@ pub(crate) fn drain(app: &mut DesktopApp) -> bool {
             .take()
         {
             changed = true;
+            if import_audio_picker_pending(app) {
+                app.host
+                    .editor_state_mut()
+                    .editor_ui
+                    .motion_timeline
+                    .audio_request = Some(request);
+                return true;
+            }
             if request.document_generation != app.host.editor_state().document_generation()
                 || !allowed(app)
             {
@@ -139,71 +147,134 @@ pub(crate) fn drain(app: &mut DesktopApp) -> bool {
                 );
                 return true;
             }
-            let path = if request.text.is_none() {
-                rfd::FileDialog::new()
-                    .set_title(op_i18n::translate(
-                        app.host.editor_state().editor_ui.locale,
-                        "audio.import",
-                    ))
-                    .add_filter(
-                        "Audio",
-                        &["wav", "mp3", "m4a", "aac", "aif", "aiff", "ogg", "flac"],
-                    )
-                    .pick_file()
-            } else {
-                None
-            };
-            if request.text.is_none() && path.is_none() {
+            if request.text.is_none() {
+                let title =
+                    op_i18n::translate(app.host.editor_state().editor_ui.locale, "audio.import")
+                        .to_string();
+                let _ = app.start_pick_file(
+                    crate::file_dialog::DialogPurpose::ImportAudio { request },
+                    Some(title),
+                    vec![(
+                        "Audio".to_string(),
+                        vec![
+                            "wav".to_string(),
+                            "mp3".to_string(),
+                            "m4a".to_string(),
+                            "aac".to_string(),
+                            "aif".to_string(),
+                            "aiff".to_string(),
+                            "ogg".to_string(),
+                            "flac".to_string(),
+                        ],
+                    )],
+                );
+                if changed {
+                    app.host.mark_editor_state_dirty();
+                }
                 return true;
             }
-            let (tx, rx) = mpsc::channel();
-            let text = request.text.clone();
-            let provider = request.provider;
-            let proxy = app.mcp_wake_proxy.clone();
-            match std::thread::Builder::new()
-                .name("op-voiceover".into())
-                .spawn(move || {
-                    let id = op_audio::new_track_id();
-                    let result = match (text, provider, path) {
-                        (Some(text), Some(provider), _) => {
-                            let rate = match provider {
-                                op_editor_core::audio_request::VoiceoverProvider::System => 200,
-                                op_editor_core::audio_request::VoiceoverProvider::Neural => 190,
-                            };
-                            op_audio::generate_voiceover_with_provider(
-                                &text, None, rate, provider, &id,
-                            )
-                            .map(|mut track| {
-                                track.name = text.chars().take(24).collect();
-                                track
-                            })
-                        }
-                        (_, _, Some(path)) => op_audio::import_audio(&path, &id),
-                        _ => return,
-                    };
-                    let _ = tx.send(result);
-                    if let Some(proxy) = proxy {
-                        let _ = proxy.send_event(DesktopEvent::AudioReady);
-                    }
-                }) {
-                Ok(_) => {
-                    app.host
-                        .editor_state_mut()
-                        .editor_ui
-                        .motion_timeline
-                        .audio_busy = true;
-                    app.voiceover_job = Some(AudioJob {
-                        epoch: app.host.document_epoch(),
-                        request,
-                        result: rx,
-                    });
-                }
-                Err(error) => show_error(app, &error.to_string()),
-            }
+            spawn_audio_job(app, request, None);
         }
     }
     if changed {
         app.host.mark_editor_state_dirty();
     }
     changed
+}
+
+pub(crate) fn finish_import_audio(
+    app: &mut DesktopApp,
+    request: NativeAudioRequest,
+    result: crate::file_dialog::DialogResult,
+) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
+        return;
+    };
+    if app.voiceover_job.is_some() {
+        show_error(app, "An audio job is already running.");
+        return;
+    }
+    spawn_audio_job(app, request, Some(path));
+}
+
+fn import_audio_picker_pending(app: &DesktopApp) -> bool {
+    matches!(
+        app.file_dialogs.active_purpose(),
+        Some(crate::file_dialog::DialogPurpose::ImportAudio { .. })
+    )
+}
+
+fn spawn_audio_job(
+    app: &mut DesktopApp,
+    request: NativeAudioRequest,
+    path: Option<std::path::PathBuf>,
+) {
+    if app.voiceover_job.is_some() {
+        show_error(app, "An audio job is already running.");
+        return;
+    }
+    let (tx, rx) = mpsc::channel();
+    let text = request.text.clone();
+    let provider = request.provider;
+    let proxy = app.mcp_wake_proxy.clone();
+    match std::thread::Builder::new()
+        .name("op-voiceover".into())
+        .spawn(move || {
+            let id = op_audio::new_track_id();
+            let result = match (text, provider, path) {
+                (Some(text), Some(provider), _) => {
+                    let rate = match provider {
+                        op_editor_core::audio_request::VoiceoverProvider::System => 200,
+                        op_editor_core::audio_request::VoiceoverProvider::Neural => 190,
+                    };
+                    op_audio::generate_voiceover_with_provider(&text, None, rate, provider, &id)
+                        .map(|mut track| {
+                            track.name = text.chars().take(24).collect();
+                            track
+                        })
+                }
+                (_, _, Some(path)) => op_audio::import_audio(&path, &id),
+                _ => return,
+            };
+            let _ = tx.send(result);
+            if let Some(proxy) = proxy {
+                let _ = proxy.send_event(DesktopEvent::AudioReady);
+            }
+        }) {
+        Ok(_) => {
+            app.host
+                .editor_state_mut()
+                .editor_ui
+                .motion_timeline
+                .audio_busy = true;
+            app.voiceover_job = Some(AudioJob {
+                epoch: app.host.document_epoch(),
+                request,
+                result: rx,
+            });
+        }
+        Err(error) => show_error(app, &error.to_string()),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn install_dummy_audio_job(app: &mut DesktopApp) {
+    let (_tx, rx) = mpsc::channel();
+    app.voiceover_job = Some(AudioJob {
+        epoch: app.host.document_epoch(),
+        request: NativeAudioRequest {
+            document_generation: app.host.editor_state().document_generation(),
+            node_id: "n".into(),
+            text: None,
+            provider: None,
+            start_ms: 0,
+            trigger: jian_core::motion::ClipTrigger::Mount,
+        },
+        result: rx,
+    });
+}
+
+#[cfg(test)]
+pub(crate) fn audio_job_is_active(app: &DesktopApp) -> bool {
+    app.voiceover_job.is_some()
 }

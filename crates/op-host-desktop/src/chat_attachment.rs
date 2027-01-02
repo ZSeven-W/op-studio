@@ -15,14 +15,33 @@ use op_host_services::chat_attachment::media_type_for_path;
 /// button): open a native image picker and stage the chosen files on
 /// `chat.pending_attachments`. Returns true when an attachment was
 /// added (the caller redraws).
-pub fn drain_attachment_pick(host: &mut WidgetHostNative) -> bool {
-    if !std::mem::take(&mut host.editor_state_mut().chat.pending_attachment_pick) {
+pub fn drain_attachment_pick(app: &mut crate::DesktopApp) -> bool {
+    if !std::mem::take(&mut app.host.editor_state_mut().chat.pending_attachment_pick) {
         return false;
     }
-    let Some(paths) = rfd::FileDialog::new()
-        .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "svg"])
-        .pick_files()
-    else {
+    let _ = app.start_pick_files(
+        crate::file_dialog::DialogPurpose::ChatAttachments,
+        None,
+        vec![(
+            "Images".to_string(),
+            vec![
+                "png".to_string(),
+                "jpg".to_string(),
+                "jpeg".to_string(),
+                "gif".to_string(),
+                "webp".to_string(),
+                "svg".to_string(),
+            ],
+        )],
+    );
+    false
+}
+
+pub(crate) fn finish_attachment_pick(
+    host: &mut WidgetHostNative,
+    result: crate::file_dialog::DialogResult,
+) -> bool {
+    let crate::file_dialog::DialogResult::Paths(paths) = result else {
         return false;
     };
     stage_images(host, paths.iter().map(|path| path.as_path()))

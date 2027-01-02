@@ -95,6 +95,8 @@ impl DesktopApp {
                 true
             }
             A::Open => {
+                // The async picker returns Noop while the sheet is open.
+                // `poll_file_dialog` loads the document and marks it saved.
                 let ok = self.run_file_action(op_editor_core::editor_ui_state::FileAction::Open)
                     == op_host_services::doc_io::ActionOutcome::Saved;
                 if ok {
@@ -239,7 +241,7 @@ impl DesktopApp {
                 // Route through the unsaved-changes prompt — Cancel
                 // there aborts the quit.
                 if self.confirm_close() {
-                    event_loop.exit();
+                    self.exit_after_close(event_loop);
                 }
                 false
             }

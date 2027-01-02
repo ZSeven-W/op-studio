@@ -12,17 +12,24 @@ use std::path::Path;
 /// Default file name offered by the save picker.
 const DEFAULT_FILE_NAME: &str = "openpencil-deck.pptx";
 
-/// Run the whole flow: save picker → export → report.
-pub fn handle_export_pptx(host: &mut WidgetHostNative) {
-    let locale = host.editor_state().editor_ui.locale;
-    let Some(path) = rfd::FileDialog::new()
-        .set_title(op_i18n::translate(locale, "dialog.pptxTitle"))
-        .add_filter("PowerPoint", &["pptx"])
-        .set_file_name(DEFAULT_FILE_NAME)
-        .save_file()
-    else {
+/// Start the PowerPoint save picker.
+pub fn start_export_pptx(app: &mut crate::DesktopApp) {
+    let locale = app.host.editor_state().editor_ui.locale;
+    let title = op_i18n::translate(locale, "dialog.pptxTitle").to_string();
+    let _ = app.start_save_file(
+        crate::file_dialog::DialogPurpose::ExportPptx,
+        Some(title),
+        vec![("PowerPoint".to_string(), vec!["pptx".to_string()])],
+        Some(DEFAULT_FILE_NAME.to_string()),
+    );
+}
+
+/// Export after the save picker returns. Cancel is silent.
+pub fn finish_export_pptx(host: &mut WidgetHostNative, result: crate::file_dialog::DialogResult) {
+    let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
+    let locale = host.editor_state().editor_ui.locale;
 
     match export_deck_pptx(host.editor_state(), &path) {
         // The dialog reports slides only. The structured / rastered node
@@ -72,12 +79,7 @@ fn failure_body(locale: Locale, error: &op_host_services::export::ExportError) -
 /// Pop the same style of native dialog `persistence::show_error_dialog`
 /// uses, at a caller-chosen level (the happy path is not an error).
 fn info_dialog(title: &str, body: String, level: rfd::MessageLevel) {
-    rfd::MessageDialog::new()
-        .set_title(title)
-        .set_description(&body)
-        .set_level(level)
-        .set_buttons(rfd::MessageButtons::Ok)
-        .show();
+    crate::message_dialog::alert(title, &body, level);
 }
 
 #[cfg(test)]

@@ -411,7 +411,7 @@ pub fn lookup(key: &str) -> Option<&'static str> {
         "home.nav.settings" => "Settings",
         "collab.chat.imageGenName" => "AI image generation",
         "collab.chat.imageGenConfigure" => "Set up an image generation model",
-        "dialog.replaceBody" => "\"{{name}}\" has unsaved changes. Opening another document discards them.\n\nYes = Save first, No = Discard changes, Cancel = Keep editing.",
+        "dialog.replaceBody" => "“{{name}}” has unsaved changes. Opening another document discards them.",
         "workspace.quality.chip" => "QA: {{fixed}} fixed · {{remaining}} to review",
         "workspace.quality.chipClean" => "QA: {{fixed}} fixed · nothing to review",
         "workspace.quality.title" => "Quality report",

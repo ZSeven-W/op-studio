@@ -118,8 +118,7 @@ impl DesktopApp {
         }
         // Drain a pending Download / Export-Bundle from the Code
         // panel — pops a native save dialog + writes the file(s).
-        if crate::codegen_export::drain_codegen_file_actions(&mut self.host, &self.codegen_results)
-        {
+        if crate::codegen_export::drain_codegen_file_actions(self) {
             self.redraw_dirty = true;
         }
         // Drain a finished background `.fig` parse — applies
