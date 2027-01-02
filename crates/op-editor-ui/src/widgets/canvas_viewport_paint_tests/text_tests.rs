@@ -186,7 +186,7 @@ fn text_wrap_is_stable_across_canvas_zoom() {
 }
 
 #[test]
-fn text_node_uses_viewport_transform_instead_of_zoomed_font_size() {
+fn text_node_paints_at_zoomed_font_size_and_world_origin() {
     let mut node = SceneNode::leaf("t", NodeKind::Text);
     node.bounds = Rect::xywh(12.0, 24.0, 100.0, 40.0);
     node.text = Some("Zoom".to_string());
@@ -208,13 +208,17 @@ fn text_node_uses_viewport_transform_instead_of_zoomed_font_size() {
 
     assert_eq!(
         backend.font_sizes,
-        vec![20.0],
-        "canvas zoom should be a transform; text layout keeps the authored font size"
+        vec![40.0],
+        "canvas zoom must paint glyphs at their on-screen font size so crisp rasters are built"
     );
-    assert_eq!(backend.translates, vec![viewport_origin]);
     assert_eq!(
-        backend.scales,
-        vec![(Point2D::new(2.0, 2.0), Point2D::ZERO)]
+        backend.origins,
+        vec![Point2D::new(104.0, 118.0)],
+        "text runs are placed in world coordinates"
+    );
+    assert!(
+        backend.translates.is_empty() && backend.scales.is_empty(),
+        "text must not be painted under a zoom transform that scales fixed-size glyph rasters"
     );
 }
 

@@ -192,11 +192,11 @@ fn paint_is_clip_isolated_save_clip_then_restore() {
     let saves = backend.ops.iter().filter(|o| **o == Op::Save).count();
     let restores = backend.ops.iter().filter(|o| **o == Op::Restore).count();
     assert_eq!(saves, restores, "balanced save/restore");
-    // One outer canvas Save/Clip wraps the whole paint; on top of it
-    // each Text node opens its own save/translate/scale/restore for
-    // the viewport transform (flip/rotate nodes do the same). This
-    // fixture paints two Text nodes, so 1 canvas + 2 text = 3 saves.
-    assert_eq!(saves, 3);
+    // One outer canvas Save/Clip wraps the whole paint. Text paint works
+    // in world coordinates at zoom-scaled font sizes (crisp glyph rasters),
+    // so it opens no viewport-transform save of its own unless a node is
+    // flipped/rotated. This fixture has no transformed nodes.
+    assert_eq!(saves, 1);
 }
 
 #[test]

@@ -9,9 +9,9 @@
 //! (`canvas_viewport_overlay::wrap_text`), same wrap-width tolerance,
 //! same per-line alignment, same letter-spacing advance model.
 //!
-//! All geometry is in DOCUMENT space (the painter applies the
-//! viewport transform as a canvas transform); the host converts
-//! screen presses to doc points before calling [`TextEditLayout::offset_at_point`].
+//! All geometry is in DOCUMENT space (the painter scales it into viewport
+//! space when drawing); the host converts screen presses to doc points
+//! before calling [`TextEditLayout::offset_at_point`].
 
 use crate::layout_scene::{SceneNode, SceneTextAlign};
 use crate::{Point2D, Rect, RenderBackend};

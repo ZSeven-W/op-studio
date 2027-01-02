@@ -275,6 +275,15 @@ fn decorate_slice(
 /// translucent bar ("greeking") instead of running the full layout.
 const GREEK_TEXT_MAX_DEVICE_PX: f32 = 3.0;
 
+/// Convert a document-space point into the viewport-space coordinates the
+/// caller paints `world_rect` at.
+fn doc_to_world(point: Point2D, doc_origin: Point2D, world_rect: Rect, zoom: f32) -> Point2D {
+    Point2D::new(
+        world_rect.origin.x + (point.x - doc_origin.x) * zoom,
+        world_rect.origin.y + (point.y - doc_origin.y) * zoom,
+    )
+}
+
 pub fn paint_text_node(
     cx: &mut PaintCx<'_>,
     node: &SceneNode,
@@ -346,8 +355,9 @@ pub fn paint_text_node(
     // click-to-caret geometry always matches the painted glyphs.
     // Wrapping is authored DOCUMENT geometry, not viewport geometry:
     // measuring at the zoomed font size could shift CJK line breaks,
-    // so the layout works in doc space and the caller applies the
-    // viewport scale as a canvas transform. The layout (and therefore
+    // so the layout works in doc space and the painter scales its output
+    // into viewport space (at a zoom-scaled font size, so glyph rasters
+    // stay crisp). The layout (and therefore
     // the text editor) works on the FLAT string with node-level
     // metrics; styled runs only restyle the painted slices.
     let layout = text_edit_layout(cx.backend, paint_node);
@@ -364,9 +374,16 @@ pub fn paint_text_node(
                 .filter(|(start, end)| start != end)
         })?
     });
+    let doc_origin = paint_node.bounds.origin;
     if let (Some(c), Some((sel_start, sel_end))) = (editing, selection) {
         for hl in layout.selection_rects(cx.backend, sel_start, sel_end) {
-            cx.backend.fill_round_rect(hl, 2.0, c.selection_color);
+            let origin = doc_to_world(hl.origin, doc_origin, world_rect, zoom);
+            let hl = Rect {
+                origin,
+                size: hl.size * zoom,
+            };
+            cx.backend
+                .fill_round_rect(hl, 2.0 * zoom, c.selection_color);
         }
     }
     if !text.is_empty() {
@@ -388,7 +405,7 @@ pub fn paint_text_node(
         } else {
             cx.backend.text_ascent_family(font_size, family, weight)
         };
-        let first_baseline_y = world_rect.origin.y + baseline_offset;
+        let first_baseline_y = world_rect.origin.y + baseline_offset * zoom;
         let last_line = layout.lines.len().saturating_sub(1);
         for (idx, line) in layout.lines.iter().enumerate() {
             if line.is_empty() {
@@ -408,37 +425,41 @@ pub fn paint_text_node(
                 family,
                 letter_spacing,
             );
-            let x0 = match paint_node.text_align {
-                SceneTextAlign::Center => {
-                    world_rect.origin.x + (layout.align_width - line_w).max(0.0) / 2.0
-                }
-                SceneTextAlign::Right => {
-                    world_rect.origin.x + (layout.align_width - line_w).max(0.0)
-                }
-                SceneTextAlign::Left | SceneTextAlign::Justify => world_rect.origin.x,
-            };
+            // Alignment offsets are computed in document space so wrapping
+            // and line breaks stay viewport-independent, then scaled into
+            // viewport space before painting.
+            let x0 = world_rect.origin.x
+                + match paint_node.text_align {
+                    SceneTextAlign::Center => (layout.align_width - line_w).max(0.0) / 2.0,
+                    SceneTextAlign::Right => (layout.align_width - line_w).max(0.0),
+                    SceneTextAlign::Left | SceneTextAlign::Justify => 0.0,
+                } * zoom;
             // Justify spreads the residual width across space gaps on
             // every line except the last (TS Justify parity).
             let justify_extra =
                 if paint_node.text_align == SceneTextAlign::Justify && idx != last_line {
-                    justify_extra_per_gap((layout.align_width - line_w).max(0.0), line)
+                    justify_extra_per_gap((layout.align_width - line_w).max(0.0), line) * zoom
                 } else {
                     0.0
                 };
-            let baseline_y = first_baseline_y + idx as f32 * layout.line_h;
+            let baseline_y = first_baseline_y + idx as f32 * layout.line_h * zoom;
             let mut x = x0;
             for_each_slice_range(
                 &paint_node.text_runs,
                 line_start,
                 line_end,
                 |start, end, run| {
-                    let style = resolved_slice_style(
+                    let mut style = resolved_slice_style(
                         paint_node,
                         font_size,
                         weight,
                         ink,
                         run.map(|i| &paint_node.text_runs[i]),
                     );
+                    // Draw glyphs at their viewport font size instead of
+                    // scaling a fixed-size glyph raster; this keeps text
+                    // crisp at every canvas zoom.
+                    style.font_size *= zoom;
                     let slice = &text[start..end];
                     let slice_x0 = x;
                     let (next_x, glyph_end) = draw_slice(
@@ -448,7 +469,7 @@ pub fn paint_text_node(
                         family,
                         x,
                         baseline_y,
-                        letter_spacing,
+                        letter_spacing * zoom,
                         justify_extra,
                     );
                     decorate_slice(cx.backend, style, slice_x0, glyph_end, baseline_y);
@@ -458,12 +479,14 @@ pub fn paint_text_node(
         }
     }
     if let Some((start, end, _)) = composition_range {
-        let thickness = (1.0 / zoom).max(1.0);
+        // Preserve the previous logical stroke width across zoom levels.
+        let thickness = (1.0 / zoom).max(1.0) * zoom;
         for rect in layout.selection_rects(cx.backend, start, end) {
-            let y = rect.origin.y + font_size * 1.12;
+            let y = world_rect.origin.y + (rect.origin.y + font_size * 1.12 - doc_origin.y) * zoom;
+            let x0 = world_rect.origin.x + (rect.origin.x - doc_origin.x) * zoom;
             cx.backend.stroke_line(
-                Point2D::new(rect.origin.x, y),
-                Point2D::new(rect.origin.x + rect.size.x, y),
+                Point2D::new(x0, y),
+                Point2D::new(x0 + rect.size.x * zoom, y),
                 ink,
                 thickness,
             );
@@ -478,8 +501,11 @@ pub fn paint_text_node(
                 .unwrap_or_else(|| c.input.caret().min(text.len()));
             let (caret_x, line_top) = layout.caret_position(cx.backend, caret_byte);
             let caret = Rect {
-                origin: Point2D::new(caret_x, line_top + 2.0),
-                size: Point2D::new((1.0 / zoom).max(1.0), font_size * 1.15),
+                origin: Point2D::new(
+                    world_rect.origin.x + (caret_x - doc_origin.x) * zoom,
+                    world_rect.origin.y + (line_top - doc_origin.y) * zoom + 2.0 * zoom,
+                ),
+                size: Point2D::new((1.0 / zoom).max(1.0) * zoom, font_size * 1.15 * zoom),
             };
             cx.backend.fill_rect(caret, ink);
         }

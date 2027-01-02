@@ -736,11 +736,10 @@ fn paint_node_inner<'a>(
                 // painted
             } else {
                 let zoom = zoom.max(0.0001);
-                cx.backend.save();
-                cx.backend.translate(viewport_origin);
-                cx.backend.scale(Point2D::new(zoom, zoom), Point2D::ZERO);
-                paint_text_node(cx, node, node.bounds, zoom, edit_caret);
-                cx.backend.restore();
+                // Text is painted in world coordinates at a zoom-scaled
+                // font size so the glyph rasterizer draws at the actual
+                // on-screen size; wrapping stays in document space.
+                paint_text_node(cx, node, world_rect, zoom, edit_caret);
             }
         }
     }
