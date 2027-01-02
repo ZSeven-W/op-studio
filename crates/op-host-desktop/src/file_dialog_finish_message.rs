@@ -43,6 +43,8 @@ impl crate::DesktopApp {
         &mut self,
         follow_up: crate::git_host::GitReloadFollowUp,
     ) -> bool {
+        // Bind first so a drain-time error alert can start, then write host
+        // fields and rebind before `ask_three` reconstructs the host pointer.
         self.bind_dialog_context();
         if self.file_dialogs.reload_preconfirmed {
             return true;
@@ -58,6 +60,7 @@ impl crate::DesktopApp {
             return false;
         }
         self.capture_prompt_revision();
+        self.bind_dialog_context();
         let locale = self.host.editor_state().editor_ui.locale;
         let _ = crate::message_dialog::ask_three(
             crate::file_dialog::DialogPurpose::ConfirmReload { follow_up },
@@ -85,6 +88,8 @@ impl crate::DesktopApp {
     /// and returns `false` so the close path does not exit yet. A dirty
     /// document starts the unsaved-changes prompt and returns `false`.
     pub(crate) fn confirm_close(&mut self) -> bool {
+        // Bind first so a drain-time error alert can start, then write host
+        // fields and rebind before `ask_three` reconstructs the host pointer.
         self.bind_dialog_context();
         if self.save_session.is_active() && !self.finish_background_saves() {
             return false;
@@ -96,6 +101,7 @@ impl crate::DesktopApp {
             return false;
         }
         self.capture_prompt_revision();
+        self.bind_dialog_context();
         let locale = self.host.editor_state().editor_ui.locale;
         let name = self
             .current_path
@@ -119,7 +125,6 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn begin_figma_import_async(&mut self, path: std::path::PathBuf) -> bool {
-        self.bind_dialog_context();
         if !self.host.gate_collaboration_action(
             op_editor_core::CollabGateAction::ReplaceDocument,
             op_editor_core::CollabEditSource::Import,
@@ -145,6 +150,7 @@ impl crate::DesktopApp {
             }
             Ok(true) => {
                 self.file_dialogs.pending_figma_path = Some(path.clone());
+                self.bind_dialog_context();
                 let locale = self.host.editor_state().editor_ui.locale;
                 let output_path = crate::figma_import_session::adjacent_op_path_for_prompt(&path)
                     .unwrap_or_else(|_| path.clone());
@@ -171,6 +177,7 @@ impl crate::DesktopApp {
                 false
             }
             Err(error) => {
+                self.bind_dialog_context();
                 crate::persistence::show_error_dialog_public(
                     &self.host,
                     op_host_services::doc_io::ErrorKind::Save,
@@ -467,6 +474,7 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn continue_figma_import_after_output_mode(&mut self, path: std::path::PathBuf) {
+        self.bind_dialog_context();
         if !crate::persistence_replace_guard::drain_before_replace_for_app(self) {
             self.clear_pending_import_replace();
             return;
@@ -561,7 +569,8 @@ impl crate::DesktopApp {
         }
     }
 
-    fn authorize_exit_after_close(&mut self) {
+    pub(crate) fn authorize_exit_after_close(&mut self) {
+        self.host.commit_pending_input_pub();
         self.file_dialogs.exit_after_close_prompt = true;
         self.file_dialogs.exit_after_close_snapshot = Some((
             self.live_document_identity(),
@@ -569,26 +578,47 @@ impl crate::DesktopApp {
         ));
     }
 
+    pub(crate) fn cancel_exit_after_close(&mut self) {
+        self.pending_close_after_save = false;
+        self.file_dialogs.exit_after_close_prompt = false;
+        self.file_dialogs.exit_after_close_snapshot = None;
+    }
+
     pub(crate) fn take_exit_after_close_prompt(&mut self) -> bool {
-        if self.file_dialogs.exit_after_close_prompt && !self.file_dialogs.is_pending() {
-            self.host.commit_pending_input_pub();
-            let approved = self.file_dialogs.exit_after_close_snapshot;
-            let live_identity = self.live_document_identity();
-            let live_revision = self.host.editor_state().document_revision();
-            let stale = self.document_is_dirty()
-                && approved.is_some_and(|(identity, revision)| {
-                    identity != live_identity || live_revision != revision
-                });
-            self.file_dialogs.exit_after_close_prompt = false;
-            self.file_dialogs.exit_after_close_snapshot = None;
-            if stale {
-                let _ = self.confirm_close();
-                return false;
-            }
-            true
-        } else {
-            false
+        if !self.file_dialogs.exit_after_close_prompt {
+            return false;
         }
+        if self.save_session.is_active() && !self.finish_background_saves() {
+            self.cancel_exit_after_close();
+            return false;
+        }
+        if self.save_session.is_active() || self.file_dialogs.is_pending() {
+            return false;
+        }
+        self.host.commit_pending_input_pub();
+        let approved = self.file_dialogs.exit_after_close_snapshot;
+        let live_identity = self.live_document_identity();
+        let live_revision = self.host.editor_state().document_revision();
+        let identity_changed = approved.is_some_and(|(identity, _)| identity != live_identity);
+        let revision_changed = approved.is_some_and(|(_, revision)| live_revision != revision);
+        self.file_dialogs.exit_after_close_prompt = false;
+        self.file_dialogs.exit_after_close_snapshot = None;
+        if identity_changed {
+            // A replacement document, even a clean one, invalidates the
+            // previous close decision. Re-prompt only if the new document
+            // is dirty and close is still requested.
+            self.pending_close_after_save = false;
+            if self.document_is_dirty() {
+                let _ = self.confirm_close();
+            }
+            return false;
+        }
+        if self.document_is_dirty() && revision_changed {
+            self.pending_close_after_save = false;
+            let _ = self.confirm_close();
+            return false;
+        }
+        true
     }
 
     pub(crate) fn take_exit_after_alert(&mut self) -> bool {

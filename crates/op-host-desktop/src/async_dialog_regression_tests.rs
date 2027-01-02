@@ -12,11 +12,16 @@ impl FixtureDir {
     fn new() -> Self {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target");
         std::fs::create_dir_all(&root).unwrap();
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let serial = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let nonce = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = root.join(format!("op-dialog-test-{}-{nonce}", std::process::id()));
+        let path = root.join(format!(
+            "op-dialog-test-{}-{nonce}-{serial}",
+            std::process::id()
+        ));
         std::fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -293,4 +298,199 @@ fn drain_opened_files_waits_for_the_window() {
     let mut app = DesktopApp::new(None);
     assert!(app.window.is_none());
     assert!(!app.drain_opened_files());
+}
+
+fn queue_info(app: &mut DesktopApp) {
+    crate::message_dialog::alert("queued", "info", rfd::MessageLevel::Info);
+    app.file_dialogs.set_test_alert(true);
+    app.poll_file_dialog();
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::Alert)
+    ));
+}
+
+fn poll_save_ready(app: &mut DesktopApp) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.save_session.is_active() {
+        assert!(std::time::Instant::now() < deadline, "save timed out");
+        if !app.poll_background_save() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+}
+
+fn close_save_as_during_alert(app: &mut DesktopApp, fixture: &FixtureDir) {
+    let doc = jian_ops_schema::load_str(
+        r#"{"version":"1.0.0","children":[{"type":"rectangle","id":"n1","name":"Original","x":0,"y":0,"width":40,"height":40}]}"#,
+    )
+    .unwrap()
+    .value;
+    assert!(app
+        .host
+        .replace_editor_state(EditorState::from_document(doc)));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Yes));
+    assert!(!app.confirm_close());
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(fixture.0.join("Saved.op")));
+    app.poll_file_dialog();
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::SaveAs { .. })
+    ));
+    queue_info(app);
+    assert!(app.save_session.is_active());
+    poll_save_ready(app);
+    assert!(fixture.0.join("Saved.op").is_file());
+    assert!(!app.document_is_dirty());
+    assert!(!app.take_exit_after_close_save());
+}
+
+#[test]
+fn followup_close_save_as_flushes_late_rename() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    close_save_as_during_alert(&mut app, &fixture);
+    assert!(app
+        .host
+        .editor_state_mut()
+        .start_rename_layer(NodeId::new("n1")));
+    assert!(app.host.editor_state_mut().rename_append(" Draft"));
+    assert!(!app.document_is_dirty());
+    app.poll_file_dialog();
+    assert!(
+        !app.take_exit_after_close_save(),
+        "exit authorized with pending rename after Save As"
+    );
+}
+
+#[test]
+fn followup_close_save_as_does_not_exit_on_later_save() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    close_save_as_during_alert(&mut app, &fixture);
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Cancel));
+    app.poll_file_dialog();
+    assert!(!app.take_exit_after_close_save());
+    if app.file_dialogs.is_pending() {
+        app.poll_file_dialog();
+    }
+    assert!(app.request_background_save());
+    poll_save_ready(&mut app);
+    assert!(
+        !app.take_exit_after_close_save(),
+        "later normal save unexpectedly exits the editor"
+    );
+}
+
+#[test]
+fn followup_close_does_not_exit_after_clean_replacement() {
+    let mut app = DesktopApp::new(None);
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::No));
+    assert!(!app.confirm_close());
+    queue_info(&mut app);
+    assert!(!app.take_exit_after_close_save());
+    assert!(app.host.replace_editor_state(EditorState::new()));
+    app.host.editor_state_mut().mark_saved_revision();
+    app.poll_file_dialog();
+    assert!(
+        !app.take_exit_after_close_save(),
+        "old decision closed a different document"
+    );
+}
+
+#[test]
+fn followup_close_drains_save_requested_during_alert() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    app.current_path = Some(fixture.0.join("missing").join("cannot-save.op"));
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::No));
+    assert!(!app.confirm_close());
+    queue_info(&mut app);
+    assert!(!app.take_exit_after_close_save());
+    assert!(app.request_background_save());
+    assert!(app.save_session.is_active());
+    app.poll_file_dialog();
+    let exit = app.take_exit_after_close_save();
+    let active = app.save_session.is_active();
+    if active {
+        let _ = app.finish_background_saves();
+    }
+    assert!(!exit, "authorized exit before processing the new save");
+}
+
+#[test]
+fn followup_figma_prompt_waits_for_alert() {
+    let mut app = DesktopApp::new(None);
+    let fixture = FixtureDir::new();
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../op-editor-core/assets/scene_templates/coffee-order-app.fig");
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::No));
+    app.begin_figma_import_async(path.clone());
+    app.file_dialogs.set_test_choice(Some(Choice::Yes));
+    app.poll_file_dialog();
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(fixture.0.join("save.op")));
+    app.poll_file_dialog();
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::SaveAs { .. })
+    ));
+    queue_info(&mut app);
+    assert!(app.save_session.is_active());
+    app.host.editor_state_mut().mark_document_changed();
+    app.file_dialogs.set_test_choice(Some(Choice::Cancel));
+    poll_save_ready(&mut app);
+    app.poll_file_dialog();
+    if matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::ConfirmReplace { .. })
+    ) {
+        app.poll_file_dialog();
+    }
+    assert!(!app.file_dialogs.is_pending());
+    app.begin_figma_import_async(path);
+    assert!(
+        matches!(
+            app.file_dialogs.active_purpose(),
+            Some(DialogPurpose::FigmaOverwrite { .. })
+        ),
+        "cannot retry after alert interrupted Save As, pending path {:?}",
+        app.file_dialogs.pending_figma_path
+    );
+}
+
+#[test]
+fn followup_batch_export_preserves_other_page_selection() {
+    let mut app = DesktopApp::new(None);
+    let doc = jian_ops_schema::load_str(r##"{"version":"1.0.0","pages":[
+        {"id":"aa","name":"A","children":[{"type":"frame","id":"first","name":"First","x":0,"y":0,"width":40,"height":40,"fill":[{"type":"solid","color":"#ff0000"}]}]},
+        {"id":"bb","name":"B","children":[{"type":"frame","id":"second","name":"Second","x":0,"y":0,"width":120,"height":120,"fill":[{"type":"solid","color":"#00ff00"}]}]}
+    ]}"##).unwrap().value;
+    let mut state = EditorState::from_document(doc);
+    assert!(state.set_active_page(0));
+    assert!(app.host.replace_editor_state(state));
+    let fixture = FixtureDir::new();
+    app.file_dialogs
+        .set_test_result(DialogResult::Path(fixture.0.clone()));
+    crate::persistence_export_batch::start_export_all_frames(&mut app);
+    assert!(app.file_dialogs.is_pending());
+    assert!(app.host.editor_state_mut().set_active_page(1));
+    app.host
+        .editor_state_mut()
+        .set_single_selection(NodeId::new("second"));
+    let selected = app.host.editor_state().selection.clone();
+    app.file_dialogs.set_test_alert(true);
+    app.poll_file_dialog();
+    assert_eq!(app.host.editor_state().ui.active_page_index, 1);
+    assert_eq!(
+        app.host.editor_state().selection,
+        selected,
+        "batch export cleared the current selection"
+    );
 }

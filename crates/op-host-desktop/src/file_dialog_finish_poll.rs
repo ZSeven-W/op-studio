@@ -6,6 +6,7 @@ impl crate::DesktopApp {
     pub(crate) fn poll_file_dialog(&mut self) {
         self.bind_dialog_context();
         let Some((purpose, result)) = self.file_dialogs.poll() else {
+            self.retry_parked_save_as_follow_up();
             self.retry_parked_post_pull_reload();
             return;
         };
@@ -16,6 +17,7 @@ impl crate::DesktopApp {
         if purpose.document_bound() && completed_identity != self.live_document_identity() {
             self.drop_stale_dialog_completion(purpose);
             self.show_queued_alert_if_idle();
+            self.retry_parked_save_as_follow_up();
             self.retry_parked_post_pull_reload();
             return;
         }
@@ -37,8 +39,18 @@ impl crate::DesktopApp {
             self.apply_dialog_completion(purpose, result);
         }
         self.show_queued_alert_if_idle();
+        self.retry_parked_save_as_follow_up();
         self.retry_parked_post_pull_reload();
         self.request_redraw(true);
+    }
+
+    fn retry_parked_save_as_follow_up(&mut self) {
+        if self.pending_save_as_after.is_some()
+            && !self.file_dialogs.is_pending()
+            && !self.save_session.is_active()
+        {
+            self.continue_after_save_as_write(true);
+        }
     }
 
     fn drop_stale_dialog_completion(&mut self, purpose: DialogPurpose) {

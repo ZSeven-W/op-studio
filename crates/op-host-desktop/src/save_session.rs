@@ -608,6 +608,10 @@ impl crate::DesktopApp {
                 Some(&path),
                 &error.to_string(),
             );
+            // A failed write after close was authorized must not exit.
+            if self.file_dialogs.exit_after_close_prompt || self.pending_close_after_save {
+                self.cancel_exit_after_close();
+            }
             return false;
         }
 

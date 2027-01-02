@@ -27,6 +27,9 @@ pub(crate) mod message_dialog_async;
 
 thread_local! {
     static BOUND_HOST: RefCell<Option<*mut FileDialogHost>> = const { RefCell::new(None) };
+    // Rebind from DesktopApp on every UI-thread turn. Storing the window
+    // without a raw pointer would require threading it through every
+    // persistence helper; rebind-every-turn remains the mitigation.
     static BOUND_WINDOW: Cell<*const Window> = const { Cell::new(std::ptr::null()) };
 }
 

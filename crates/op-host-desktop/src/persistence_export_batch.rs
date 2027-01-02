@@ -67,6 +67,7 @@ pub fn finish_export_all_frames(
     };
     let live_page = host.editor_state().ui.active_page_index;
     let live_scale = host.editor_state().editor_ui.export_scale;
+    let live_selection = host.editor_state().selection.clone();
     let _ = host.editor_state_mut().set_active_page(index);
     host.editor_state_mut().editor_ui.export_scale = scale;
     // Keep the start-time plan. Missing frames fail in the exporter;
@@ -76,6 +77,7 @@ pub fn finish_export_all_frames(
         let state = host.editor_state_mut();
         let _ = state.set_active_page(live_page);
         state.editor_ui.export_scale = live_scale;
+        state.selection = live_selection;
     }
 
     for (name, detail) in &report.failed {

@@ -122,11 +122,11 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn start_open_document_dialog(&mut self) -> bool {
-        self.bind_dialog_context();
         if self.file_dialogs.is_pending() {
             return false;
         }
         self.capture_prompt_revision();
+        self.bind_dialog_context();
         self.start_pick_file_dialog(
             DialogPurpose::OpenDocument,
             vec![(
@@ -328,17 +328,32 @@ impl crate::DesktopApp {
         match after {
             SaveAsAfter::Stay => {}
             SaveAsAfter::CloseWindow => {
+                if self.file_dialogs.is_pending() {
+                    // An alert (or another prompt) still owns the host. Keep
+                    // the close follow-up until the host is idle.
+                    self.pending_save_as_after = Some(after);
+                    return;
+                }
                 self.host.commit_pending_input_pub();
                 if self.document_is_dirty() {
                     self.pending_close_after_save = false;
                     let _ = self.confirm_close();
+                } else {
+                    // Authorize through the same identity/revision snapshot as
+                    // a named close so a later draft or edit cannot exit.
+                    self.pending_close_after_save = false;
+                    self.authorize_exit_after_close();
                 }
-                // Otherwise leave `pending_close_after_save` set so the event
-                // loop can exit the same way `on_close_requested` does.
             }
             SaveAsAfter::OpenDocument => {
                 self.host.commit_pending_input_pub();
                 if self.document_is_dirty() {
+                    if self.file_dialogs.is_pending() {
+                        // Keep the replace follow-up until the host is idle so
+                        // a queued alert cannot drop the second prompt.
+                        self.pending_save_as_after = Some(after);
+                        return;
+                    }
                     if let Some(follow_up) = self.pending_replace_after_save.take() {
                         if crate::persistence_replace_guard::confirm_replace_for_app(
                             self,
@@ -417,17 +432,31 @@ impl crate::DesktopApp {
     }
 
     pub(crate) fn take_exit_after_close_save(&mut self) -> bool {
+        let close_exit_pending =
+            self.file_dialogs.exit_after_close_prompt || self.pending_close_after_save;
+        if close_exit_pending && self.save_session.is_active() && !self.finish_background_saves() {
+            self.cancel_exit_after_close();
+            return false;
+        }
+        if close_exit_pending && self.save_session.is_active() {
+            return false;
+        }
         if self.take_exit_after_close_prompt() || self.take_exit_after_alert() {
             true
         } else if self.pending_close_after_save
             && self.pending_save_as_after.is_none()
             && !self.file_dialogs.is_pending()
-            && !self.save_session.is_active()
             && self.current_path.is_some()
-            && !self.document_is_dirty()
         {
-            self.pending_close_after_save = false;
-            true
+            self.host.commit_pending_input_pub();
+            if self.document_is_dirty() {
+                self.pending_close_after_save = false;
+                let _ = self.confirm_close();
+                false
+            } else {
+                self.pending_close_after_save = false;
+                true
+            }
         } else {
             false
         }
@@ -533,243 +562,5 @@ impl crate::DesktopApp {
 mod review_tests;
 
 #[cfg(test)]
-mod tests {
-    use crate::file_dialog::DialogResult;
-    use crate::message_dialog::Choice;
-    use op_editor_core::editor_ui_state::FileAction;
-    use op_host_services::doc_io::ActionOutcome;
-    use std::path::PathBuf;
-
-    fn desktop_op_fixture() -> PathBuf {
-        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../op-editor-core/assets/scene_templates/coffee-order-app.op")
-    }
-
-    fn dirty_untitled_app() -> crate::DesktopApp {
-        let mut app = crate::DesktopApp::new(None);
-        app.current_path = None;
-        app.host.editor_state_mut().mark_document_changed();
-        assert!(app.document_is_dirty());
-        app
-    }
-
-    #[test]
-    fn cancelled_open_leaves_current_path_unchanged() {
-        let mut app = crate::DesktopApp::new(None);
-        let before = Some(PathBuf::from("/tmp/already-open.op"));
-        app.current_path = before.clone();
-        app.file_dialogs.set_test_result(DialogResult::Cancelled);
-        assert_eq!(app.run_file_action(FileAction::Open), ActionOutcome::Noop);
-        app.poll_file_dialog();
-        assert_eq!(app.current_path, before);
-    }
-
-    #[test]
-    fn open_poll_loads_existing_desktop_op_fixture() {
-        let fixture = desktop_op_fixture();
-        assert!(
-            fixture.is_file(),
-            "missing desktop .op fixture {}",
-            fixture.display()
-        );
-        let mut app = crate::DesktopApp::new(None);
-        app.current_path = Some(PathBuf::from("/tmp/already-open.op"));
-        app.file_dialogs
-            .set_test_result(DialogResult::Path(fixture.clone()));
-        assert_eq!(app.run_file_action(FileAction::Open), ActionOutcome::Noop);
-        assert_eq!(
-            app.current_path,
-            Some(PathBuf::from("/tmp/already-open.op")),
-            "picker completion must wait for poll"
-        );
-        app.poll_file_dialog();
-        assert_eq!(app.current_path.as_deref(), Some(fixture.as_path()));
-    }
-
-    #[test]
-    fn untitled_save_as_cancel_does_not_change_current_path() {
-        let mut app = dirty_untitled_app();
-        app.file_dialogs.set_test_result(DialogResult::Cancelled);
-        assert!(app.request_background_save_as());
-        app.poll_file_dialog();
-        assert_eq!(app.current_path, None);
-    }
-
-    #[test]
-    fn untitled_close_save_cancel_clears_pending_close_and_keeps_running() {
-        let mut app = dirty_untitled_app();
-        app.file_dialogs.set_test_result(DialogResult::Cancelled);
-        assert!(!app.confirm_close_with(|_, _, _| Some(Choice::Yes)));
-        assert!(app.pending_close_after_save);
-        app.poll_file_dialog();
-        assert!(
-            !app.pending_close_after_save,
-            "cancelled untitled close-save must clear pending_close_after_save"
-        );
-        assert!(!app.take_exit_after_close_save());
-        assert_eq!(app.current_path, None);
-        assert!(app.document_is_dirty());
-    }
-
-    #[test]
-    fn untitled_git_reload_save_cancel_does_not_run_git_action() {
-        let mut app = dirty_untitled_app();
-        app.file_dialogs.set_test_result(DialogResult::Cancelled);
-        assert!(!app
-            .confirm_document_reload_with(crate::git_host::GitReloadFollowUp::Pull, |_, _, _| {
-                Some(Choice::Yes)
-            },));
-        assert_eq!(
-            app.pending_git_reload_follow_up,
-            Some(crate::git_host::GitReloadFollowUp::Pull)
-        );
-        app.poll_file_dialog();
-        assert_eq!(app.pending_git_reload_follow_up, None);
-        assert!(
-            app.git_pull_job.is_none(),
-            "cancelled Save As must not pull"
-        );
-        assert_eq!(app.current_path, None);
-        assert!(app.document_is_dirty());
-    }
-
-    #[test]
-    fn untitled_git_reload_save_resumes_track_and_open() {
-        let fixture = desktop_op_fixture();
-        assert!(fixture.is_file(), "missing desktop .op fixture");
-        let save_path = std::env::temp_dir().join(format!(
-            "op-git-save-as-{}-{}.op",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_nanos()
-        ));
-        let mut app = dirty_untitled_app();
-        app.file_dialogs
-            .set_test_result(DialogResult::Path(save_path.clone()));
-        assert!(!app.confirm_document_reload_with(
-            crate::git_host::GitReloadFollowUp::TrackAndOpen {
-                path: fixture.to_string_lossy().into_owned(),
-            },
-            |_, _, _| Some(Choice::Yes),
-        ));
-        app.poll_file_dialog();
-        assert!(app.finish_background_saves());
-        assert_eq!(app.pending_git_reload_follow_up, None);
-        assert_eq!(
-            app.current_path.as_deref(),
-            Some(fixture.as_path()),
-            "successful untitled Git Save As must resume track-and-open"
-        );
-        let _ = std::fs::remove_file(&save_path);
-    }
-
-    #[test]
-    fn dirty_merge_resolution_dont_save_restores_pending_before_reentry() {
-        let mut app = crate::DesktopApp::new(None);
-        app.current_path = Some(PathBuf::from("/tmp/op-merge-resolve-dirty.op"));
-        app.host.editor_state_mut().mark_document_changed();
-        assert!(app.document_is_dirty());
-        app.host
-            .editor_state_mut()
-            .editor_ui
-            .git_panel
-            .merge_resolve = Some(op_editor_core::MergeResolveState {
-            branch: "feature".into(),
-            files: Vec::new(),
-        });
-        app.file_dialogs.set_test_choice(Some(Choice::No));
-        app.host
-            .editor_state_mut()
-            .editor_ui
-            .git_panel
-            .pending_action = Some(op_editor_core::GitPanelAction::ApplyMergeResolution);
-        app.drain_git_action();
-
-        assert!(
-            app.host
-                .editor_state()
-                .editor_ui
-                .git_panel
-                .merge_resolve
-                .is_none(),
-            "first apply takes merge_resolve off the panel"
-        );
-        assert!(
-            app.file_dialogs.pending_merge_resolve.is_some(),
-            "dirty apply parks the resolution while the reload prompt runs"
-        );
-        assert!(app.file_dialogs.is_pending());
-
-        app.poll_file_dialog();
-
-        assert!(
-            app.file_dialogs.pending_merge_resolve.is_none(),
-            "Don't Save must restore pending_merge_resolve before re-entry so apply can consume it"
-        );
-        assert!(!app.file_dialogs.is_pending(), "reload prompt completed");
-    }
-
-    #[test]
-    fn dirty_merge_resolution_untitled_save_as_cancel_restores_panel() {
-        let mut app = dirty_untitled_app();
-        app.host
-            .editor_state_mut()
-            .editor_ui
-            .git_panel
-            .merge_resolve = Some(op_editor_core::MergeResolveState {
-            branch: "feature".into(),
-            files: Vec::new(),
-        });
-        app.file_dialogs.set_test_choice(Some(Choice::Yes));
-        app.host
-            .editor_state_mut()
-            .editor_ui
-            .git_panel
-            .pending_action = Some(op_editor_core::GitPanelAction::ApplyMergeResolution);
-        app.drain_git_action();
-
-        assert!(
-            app.host
-                .editor_state()
-                .editor_ui
-                .git_panel
-                .merge_resolve
-                .is_none(),
-            "first apply takes merge_resolve off the panel"
-        );
-        assert!(app.file_dialogs.pending_merge_resolve.is_some());
-        assert!(app.file_dialogs.is_pending());
-
-        app.file_dialogs.set_test_result(DialogResult::Cancelled);
-        app.poll_file_dialog();
-        assert_eq!(
-            app.pending_git_reload_follow_up,
-            Some(crate::git_host::GitReloadFollowUp::ApplyMergeResolution)
-        );
-        assert!(
-            app.file_dialogs.is_pending(),
-            "Yes on an untitled document must start Save As"
-        );
-
-        app.poll_file_dialog();
-
-        assert_eq!(
-            app.host
-                .editor_state()
-                .editor_ui
-                .git_panel
-                .merge_resolve
-                .as_ref()
-                .map(|state| state.branch.as_str()),
-            Some("feature"),
-            "cancelled untitled Save As must restore the resolution view"
-        );
-        assert!(app.file_dialogs.pending_merge_resolve.is_none());
-        assert_eq!(app.pending_git_reload_follow_up, None);
-        assert_eq!(app.current_path, None);
-        assert!(app.document_is_dirty());
-        assert!(!app.file_dialogs.is_pending());
-    }
-}
+#[path = "file_dialog_finish_tests.rs"]
+mod tests;

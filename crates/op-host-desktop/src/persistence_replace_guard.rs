@@ -65,7 +65,6 @@ pub(crate) fn confirm_replace_for_app(
     app: &mut crate::DesktopApp,
     follow_up: ReplaceFollowUp,
 ) -> bool {
-    app.bind_dialog_context();
     if app.file_dialogs.is_pending() {
         return false;
     }
@@ -75,6 +74,9 @@ pub(crate) fn confirm_replace_for_app(
         return true;
     }
     app.capture_prompt_revision();
+    // Bind after host field writes so `ask_three` does not overlap a live
+    // mutable borrow of `file_dialogs`.
+    app.bind_dialog_context();
     let locale = app.host.editor_state().editor_ui.locale;
     let name = app
         .current_path
