@@ -390,3 +390,23 @@ fn home_settings_scrim_keeps_hover_and_press_off_the_home_composer() {
     assert!(!host.editor_state().editor_ui.home.composer_focused);
     assert_eq!(host.editor_state().editor_ui.home.pressed, None);
 }
+
+/// Home owns its whole frame, so it paints the toast and takes its press too.
+#[test]
+fn a_toast_over_home_paints_and_dismisses() {
+    let mut host = host_with_home();
+    host.editor_state_mut().editor_ui.show_toast(
+        "collab.gate.leaveSessionFirst",
+        Vec::new(),
+        op_editor_core::editor_toast::EditorToastLevel::Warn,
+        0,
+    );
+    let mut frame = jian_render::PainterSceneAdapter::new(W as u32, H as u32, 1.0);
+    host.paint(&mut frame, W, H);
+
+    let toast = host.toast_rect.expect("painted over Home");
+    let x = toast.origin.x + toast.size.x - 26.0;
+    assert!(host.apply_press(x, toast.origin.y + toast.size.y / 2.0, W, H));
+    assert!(host.editor_state().editor_ui.editor_toast.is_none());
+    assert!(host.home_visible());
+}

@@ -32,6 +32,9 @@ impl WidgetHostNative {
         if !self.home_visible() {
             return None;
         }
+        if self.press_home_toast_shared(x, y) {
+            return Some(true);
+        }
         let (settings_open, login_open, account_menu_open, account_ui) = {
             let ui = &self.editor_state.editor_ui;
             (
@@ -90,7 +93,7 @@ impl WidgetHostNative {
     }
 
     /// Paint bottom to top, reversing the press / hover order: model
-    /// picker, account menu, sign-in, then the settings modal.
+    /// picker, account menu, sign-in, the settings modal, then the toast.
     pub(in crate::widget_host) fn paint_home_overlays(
         &mut self,
         frame: &mut dyn RenderBackend,
@@ -109,6 +112,13 @@ impl WidgetHostNative {
         self.paint_account_menu_overlay(frame, viewport_width, viewport_height);
         self.paint_login_modal_overlay(frame, viewport_width, viewport_height);
         self.paint_agent_settings_modal_overlay(frame, viewport_width, viewport_height);
+        self.toast_rect = op_editor_ui::widgets::editor_toast_flow::paint(
+            &mut PaintCx { backend: frame },
+            &self.editor_state,
+            viewport_width,
+            viewport_height,
+            self.now_ms,
+        );
     }
 
     /// The signed-in account dropdown. Home paints it for the same

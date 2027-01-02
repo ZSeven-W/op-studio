@@ -22,6 +22,9 @@ impl WidgetHostNative {
         else {
             return false;
         };
+        if !self.collab_allows_home_replacement() {
+            return true;
+        }
         self.home_site_import_queue_shared(&url)
     }
 
