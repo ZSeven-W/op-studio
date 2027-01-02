@@ -44,18 +44,12 @@ pub(crate) fn bind_dialog_context(host: &mut FileDialogHost, window: Option<&Win
     });
 }
 
-/// Drop the thread-local binding when it still points at `host`.
-/// Called from `DesktopApp`'s drop so a reused test thread cannot
-/// dereference a freed host.
-pub(crate) fn unbind_dialog_context(host: &FileDialogHost) {
-    let host_ptr = host as *const FileDialogHost as *mut FileDialogHost;
-    BOUND_HOST.with(|slot| {
-        let mut slot = slot.borrow_mut();
-        if *slot == Some(host_ptr) {
-            *slot = None;
-            BOUND_WINDOW.with(|window| window.set(std::ptr::null()));
-        }
-    });
+/// Drop the thread-local binding. Called from `DesktopApp`'s drop so a
+/// reused test thread cannot dereference a freed host. Always clears
+/// both slots: moving the app must not leave a stale pointer behind.
+pub(crate) fn unbind_dialog_context() {
+    BOUND_HOST.with(|slot| *slot.borrow_mut() = None);
+    BOUND_WINDOW.with(|slot| slot.set(std::ptr::null()));
 }
 
 pub(crate) fn with_bound_host<R>(
@@ -555,3 +549,7 @@ mod tests {
         assert!(!alert_was_displayed(-1));
     }
 }
+
+#[cfg(test)]
+#[path = "async_dialog_regression_tests.rs"]
+mod async_dialog_regression_tests;

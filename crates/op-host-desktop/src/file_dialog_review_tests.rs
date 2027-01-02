@@ -106,7 +106,13 @@ fn replace_save_as_with_newer_edits_reruns_the_replacement_guard() {
         app.file_dialogs.is_pending(),
         "Save As must reconfirm before discarding newer edits"
     );
-    assert_eq!(app.pending_replace_after_save, Some(ReplaceFollowUp::New));
+    assert_eq!(app.pending_replace_after_save, None);
+    assert!(matches!(
+        app.file_dialogs.active_purpose(),
+        Some(DialogPurpose::ConfirmReplace {
+            follow_up: ReplaceFollowUp::New
+        })
+    ));
 }
 
 #[test]

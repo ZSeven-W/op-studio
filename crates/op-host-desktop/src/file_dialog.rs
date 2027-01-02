@@ -55,7 +55,11 @@ pub(crate) enum DialogPurpose {
     ExportDeckPdfSelection {
         boards: Vec<String>,
     },
-    ExportAllFrames,
+    ExportAllFrames {
+        plan: Vec<op_editor_core::export_batch::FrameExportTarget>,
+        page: CapturedPage,
+        scale: f32,
+    },
     ExportSlideshowHtml,
     ExportPptx,
     Share,
@@ -246,6 +250,8 @@ pub(crate) struct FileDialogHost {
     pub(crate) pending_html_path: Option<PathBuf>,
     pub(crate) pending_merge_resolve: Option<op_editor_core::MergeResolveState>,
     pub(crate) exit_after_close_prompt: bool,
+    /// Document identity and revision approved when exit was authorized.
+    pub(crate) exit_after_close_snapshot: Option<(DocumentIdentity, u64)>,
     pub(crate) exit_after_alert: bool,
     pub(crate) reload_preconfirmed: bool,
     pub(crate) pending_alert_text: Option<(String, String)>,
@@ -279,6 +285,7 @@ impl FileDialogHost {
             pending_html_path: None,
             pending_merge_resolve: None,
             exit_after_close_prompt: false,
+            exit_after_close_snapshot: None,
             exit_after_alert: false,
             reload_preconfirmed: false,
             pending_alert_text: None,

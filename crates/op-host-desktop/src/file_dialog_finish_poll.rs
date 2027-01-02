@@ -50,6 +50,28 @@ impl crate::DesktopApp {
         if matches!(purpose, DialogPurpose::ConfirmReload { .. }) {
             self.file_dialogs.pending_merge_resolve = None;
         }
+        if matches!(
+            purpose,
+            DialogPurpose::FigmaOverwrite { .. } | DialogPurpose::ImportFigma
+        ) {
+            self.file_dialogs.pending_figma_path = None;
+            self.file_dialogs.pending_figma_output = None;
+        }
+        if matches!(purpose, DialogPurpose::ImportHtml) {
+            self.file_dialogs.pending_html_path = None;
+        }
+        if let DialogPurpose::ConfirmReplace { follow_up } = &purpose {
+            match follow_up {
+                crate::persistence_replace_guard::ReplaceFollowUp::FigmaImport(_) => {
+                    self.file_dialogs.pending_figma_path = None;
+                    self.file_dialogs.pending_figma_output = None;
+                }
+                crate::persistence_replace_guard::ReplaceFollowUp::HtmlImport(_) => {
+                    self.file_dialogs.pending_html_path = None;
+                }
+                _ => {}
+            }
+        }
     }
 
     fn retry_parked_post_pull_reload(&mut self) {

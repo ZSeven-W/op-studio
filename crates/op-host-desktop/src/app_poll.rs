@@ -110,7 +110,12 @@ impl DesktopApp {
             self.reload_tracked_document();
             return;
         }
-        if self.reload_prompt_is_pending() {
+        if matches!(
+            self.file_dialogs.active_purpose(),
+            Some(crate::file_dialog::DialogPurpose::ConfirmReload {
+                follow_up: crate::git_host::GitReloadFollowUp::PostPullReload
+            })
+        ) {
             return;
         }
         self.file_dialogs.pending_post_pull_reload = Some(self.live_document_identity());

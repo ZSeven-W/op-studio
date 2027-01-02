@@ -10,7 +10,10 @@ impl crate::DesktopApp {
     pub(crate) fn bind_dialog_context(&mut self) {
         self.file_dialogs
             .set_document_identity(self.live_document_identity());
-        crate::message_dialog::bind_dialog_context(&mut self.file_dialogs, self.window.as_ref());
+        crate::message_dialog::bind_dialog_context(
+            self.file_dialogs.as_mut(),
+            self.window.as_ref(),
+        );
     }
 
     pub(crate) fn live_document_identity(&self) -> crate::file_dialog::DocumentIdentity {
@@ -151,7 +154,7 @@ impl crate::DesktopApp {
                     .unwrap_or_else(|| output_path.display().to_string());
                 let body =
                     op_i18n::translate(locale, "figma.overwriteBody").replace("{{name}}", &name);
-                let _ = crate::message_dialog::ask_three(
+                if !crate::message_dialog::ask_three(
                     crate::file_dialog::DialogPurpose::FigmaOverwrite { path },
                     op_i18n::translate(locale, "figma.overwriteTitle"),
                     &body,
@@ -161,7 +164,10 @@ impl crate::DesktopApp {
                         no: op_i18n::translate(locale, "dialog.keepBoth"),
                         cancel: op_i18n::translate(locale, "common.cancel"),
                     },
-                );
+                ) {
+                    self.file_dialogs.pending_figma_path = None;
+                    self.file_dialogs.pending_figma_output = None;
+                }
                 false
             }
             Err(error) => {
@@ -226,7 +232,7 @@ impl crate::DesktopApp {
         match choice {
             Some(Choice::Yes) | None => {
                 if self.save_before_follow_up(SaveAsAfter::CloseWindow) {
-                    self.file_dialogs.exit_after_close_prompt = true;
+                    self.authorize_exit_after_close();
                 }
             }
             Some(Choice::No) => {
@@ -236,7 +242,7 @@ impl crate::DesktopApp {
                 if self.save_session.is_active() && !self.finish_background_saves() {
                     return;
                 }
-                self.file_dialogs.exit_after_close_prompt = true;
+                self.authorize_exit_after_close();
             }
             Some(Choice::Cancel) => {}
         }
@@ -555,9 +561,30 @@ impl crate::DesktopApp {
         }
     }
 
+    fn authorize_exit_after_close(&mut self) {
+        self.file_dialogs.exit_after_close_prompt = true;
+        self.file_dialogs.exit_after_close_snapshot = Some((
+            self.live_document_identity(),
+            self.host.editor_state().document_revision(),
+        ));
+    }
+
     pub(crate) fn take_exit_after_close_prompt(&mut self) -> bool {
         if self.file_dialogs.exit_after_close_prompt && !self.file_dialogs.is_pending() {
+            self.host.commit_pending_input_pub();
+            let approved = self.file_dialogs.exit_after_close_snapshot;
+            let live_identity = self.live_document_identity();
+            let live_revision = self.host.editor_state().document_revision();
+            let stale = self.document_is_dirty()
+                && approved.is_some_and(|(identity, revision)| {
+                    identity != live_identity || live_revision != revision
+                });
             self.file_dialogs.exit_after_close_prompt = false;
+            self.file_dialogs.exit_after_close_snapshot = None;
+            if stale {
+                let _ = self.confirm_close();
+                return false;
+            }
             true
         } else {
             false

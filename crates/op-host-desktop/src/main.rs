@@ -377,7 +377,7 @@ struct DesktopApp {
     image_decodes: image_decode_host::ImageDecodeHost,
     /// Cross-thread wake handle used by live MCP connection threads.
     mcp_wake_proxy: Option<EventLoopProxy<DesktopEvent>>,
-    file_dialogs: file_dialog::FileDialogHost,
+    file_dialogs: Box<file_dialog::FileDialogHost>,
     pending_close_after_save: bool,
     pending_save_as_after: Option<file_dialog::SaveAsAfter>,
     pending_replace_after_save: Option<persistence_replace_guard::ReplaceFollowUp>,

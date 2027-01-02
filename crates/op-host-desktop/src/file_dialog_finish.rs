@@ -39,8 +39,14 @@ impl crate::DesktopApp {
             DialogPurpose::ExportDeckPdfSelection { boards } => {
                 persistence::finish_export_deck_pdf(&mut self.host, &boards, result);
             }
-            DialogPurpose::ExportAllFrames => {
-                crate::persistence_export_batch::finish_export_all_frames(&mut self.host, result);
+            DialogPurpose::ExportAllFrames { plan, page, scale } => {
+                crate::persistence_export_batch::finish_export_all_frames(
+                    &mut self.host,
+                    &plan,
+                    &page,
+                    scale,
+                    result,
+                );
             }
             DialogPurpose::ExportSlideshowHtml => {
                 crate::persistence_export_html::finish_export_slideshow_html(
@@ -333,10 +339,21 @@ impl crate::DesktopApp {
             SaveAsAfter::OpenDocument => {
                 self.host.commit_pending_input_pub();
                 if self.document_is_dirty() {
-                    if let Some(follow_up) = self.pending_replace_after_save.clone() {
-                        let _ = crate::persistence_replace_guard::confirm_replace_for_app(
-                            self, follow_up,
-                        );
+                    if let Some(follow_up) = self.pending_replace_after_save.take() {
+                        if crate::persistence_replace_guard::confirm_replace_for_app(
+                            self,
+                            follow_up.clone(),
+                        ) {
+                            self.apply_replace_follow_up(follow_up);
+                        } else if !self.file_dialogs.is_pending() {
+                            if matches!(follow_up, ReplaceFollowUp::FigmaImport(_)) {
+                                self.file_dialogs.pending_figma_path = None;
+                                self.file_dialogs.pending_figma_output = None;
+                            }
+                            if matches!(follow_up, ReplaceFollowUp::HtmlImport(_)) {
+                                self.file_dialogs.pending_html_path = None;
+                            }
+                        }
                         return;
                     }
                 }

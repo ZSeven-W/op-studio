@@ -208,7 +208,7 @@ impl DesktopApp {
             collab_avatars: collab_avatar_host::CollabAvatarHost::new(),
             image_decodes: image_decode_host::ImageDecodeHost::new(),
             mcp_wake_proxy: None,
-            file_dialogs: crate::file_dialog::FileDialogHost::new(),
+            file_dialogs: Box::new(crate::file_dialog::FileDialogHost::new()),
             pending_close_after_save: false,
             pending_save_as_after: None,
             pending_replace_after_save: None,
@@ -613,6 +613,12 @@ impl DesktopApp {
     /// document and logs any extras. Returns `true` when a document
     /// was opened. A no-op on non-macOS (the buffer is always empty).
     pub(crate) fn drain_opened_files(&mut self) -> bool {
+        // Finder / Apple-event opens can arrive before `resumed` creates
+        // the window. Leave them in the platform buffer until a parent
+        // window exists so overwrite prompts can actually start.
+        if self.window.is_none() {
+            return false;
+        }
         self.bind_dialog_context();
         #[cfg(target_os = "macos")]
         {
@@ -738,7 +744,7 @@ impl DesktopApp {
 
 impl Drop for DesktopApp {
     fn drop(&mut self) {
-        crate::message_dialog::unbind_dialog_context(&self.file_dialogs);
+        crate::message_dialog::unbind_dialog_context();
     }
 }
 

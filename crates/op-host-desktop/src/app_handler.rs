@@ -87,7 +87,7 @@ impl ApplicationHandler<DesktopEvent> for DesktopApp {
         // macOS open-documents Apple event — a Finder double-click /
         // `open file` / Dock drop on the already-running app. The
         // AppKit event wakes the loop, so draining here is prompt.
-        if self.drain_opened_files() {
+        if self.window.is_some() && self.drain_opened_files() {
             self.request_redraw(true);
         }
         // Keep the native File ▸ Open Recent submenu in sync with the recent

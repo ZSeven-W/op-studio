@@ -290,6 +290,12 @@ pub(crate) fn install_legacy_open(
     mut pending: crate::file_dialog::PendingLegacyOpen,
     choice: Option<crate::message_dialog::Choice>,
 ) -> bool {
+    if !app.host.gate_collaboration_action(
+        op_editor_core::CollabGateAction::ReplaceDocument,
+        op_editor_core::CollabEditSource::User,
+    ) {
+        return false;
+    }
     let bound_path = match crate::legacy_op_upgrade::apply_upgrade_choice(
         &mut pending.state,
         &pending.source_path,
@@ -626,13 +632,20 @@ pub(crate) fn finish_export_image(
     let crate::file_dialog::DialogResult::Path(path) = result else {
         return;
     };
+    let Some(index) = snapshot.page.resolve_index(host.editor_state()) else {
+        show_error_dialog(
+            host,
+            ErrorKind::Export,
+            Some(&path),
+            "the captured export page is no longer in the document",
+        );
+        return;
+    };
     let live_format = host.editor_state().editor_ui.export_format;
     let live_scale = host.editor_state().editor_ui.export_scale;
     let live_page = host.editor_state().ui.active_page_index;
     let live_selection = host.editor_state().selection.clone();
-    if let Some(index) = snapshot.page.resolve_index(host.editor_state()) {
-        let _ = host.editor_state_mut().set_active_page(index);
-    }
+    let _ = host.editor_state_mut().set_active_page(index);
     {
         let state = host.editor_state_mut();
         state.editor_ui.export_format = snapshot.format;

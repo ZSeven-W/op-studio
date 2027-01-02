@@ -32,8 +32,14 @@ pub fn start_export_all_frames(app: &mut crate::DesktopApp) {
         return;
     }
     let title = op_i18n::translate(locale, "dialog.pickerExportFolderTitle").to_string();
+    let page = crate::file_dialog::CapturedPage::capture(app.host.editor_state());
+    let scale = app.host.editor_state().editor_ui.export_scale;
     let _ = app.start_pick_folder(
-        crate::file_dialog::DialogPurpose::ExportAllFrames,
+        crate::file_dialog::DialogPurpose::ExportAllFrames {
+            plan: targets,
+            page,
+            scale,
+        },
         Some(title),
     );
 }
@@ -41,14 +47,36 @@ pub fn start_export_all_frames(app: &mut crate::DesktopApp) {
 /// Export after the folder picker returns. Cancel is silent.
 pub fn finish_export_all_frames(
     host: &mut WidgetHostNative,
+    plan: &[op_editor_core::export_batch::FrameExportTarget],
+    page: &crate::file_dialog::CapturedPage,
+    scale: f32,
     result: crate::file_dialog::DialogResult,
 ) {
     let crate::file_dialog::DialogResult::Path(directory) = result else {
         return;
     };
     let locale = host.editor_state().editor_ui.locale;
-    let targets = plan_frame_exports(host.editor_state(), BATCH_EXTENSION);
-    let report = export_frames_to_dir(host.editor_state(), &directory, &targets);
+    let Some(index) = page.resolve_index(host.editor_state()) else {
+        crate::persistence::show_error_dialog_public(
+            host,
+            op_host_services::doc_io::ErrorKind::Export,
+            Some(&directory),
+            "the captured export page is no longer in the document",
+        );
+        return;
+    };
+    let live_page = host.editor_state().ui.active_page_index;
+    let live_scale = host.editor_state().editor_ui.export_scale;
+    let _ = host.editor_state_mut().set_active_page(index);
+    host.editor_state_mut().editor_ui.export_scale = scale;
+    // Keep the start-time plan. Missing frames fail in the exporter;
+    // do not replan from the live selection.
+    let report = export_frames_to_dir(host.editor_state(), &directory, plan);
+    {
+        let state = host.editor_state_mut();
+        let _ = state.set_active_page(live_page);
+        state.editor_ui.export_scale = live_scale;
+    }
 
     for (name, detail) in &report.failed {
         eprintln!("[export-all-frames] {name}: {detail}");
